@@ -80,7 +80,7 @@ export function setStatus(msg, isError) {
  * 为什么样式写在 JS 里、不改 `src/template.html`：`template.html` 是**两端共享**的模板，往里加
  *   原生专用 CSS = 动了 Web 的样式表（本卡要求 **Web 侧一字不动**）；而浮层**本来就只在原生分支创建**
  *   ⇒ 元素与样式一起**懒创建**，差异全部留在 `src/` 里可读（与卡 010「一处真相」同口径）。
- * ⚠️ 只在**原生壳的「保存」回话**里调用 —— Web 侧浏览器**自带**下载完成反馈，再加一层就是
+ * ⚠️ **保存**时只在原生壳调用 —— Web 侧浏览器**自带**下载完成反馈，再加一层就是
  *   一个动作两条成功提示（用户已明确否掉）。
  */
 const TOAST_MS = 3200; // 2026-10-18（真机反馈）：6s → 3.2s —— 「存完想立刻点底栏，却被浮层挡着看不着」
@@ -218,6 +218,7 @@ export async function copyText(text, btn) {
     ta.remove();
     if (!ok) throw new Error('复制失败：剪贴板不可用');
   }
+  if (!btn) return;
   const old = btn.textContent;
   btn.textContent = '✅ 已复制';
   setTimeout(() => { btn.textContent = old; }, 1500);
@@ -362,6 +363,8 @@ export async function saveAllArtifacts(items) {
 const resultRows = [];
 let nextRowId = 1;
 let openRowMenu = null;
+let batchCopyPending = false;
+let batchSavePending = false;
 
 function selectedRows() {
   return resultRows.filter((r) => r.selected);
@@ -375,15 +378,18 @@ function closeRowMenu() {
   openRowMenu.btn.setAttribute('aria-expanded', 'false');
   openRowMenu = null;
 }
+function syncBatchActions() {
+  const hasSelectedSuccess = selectedSuccessRows().length > 0;
+  batchCopy.disabled = batchCopyPending || !hasSelectedSuccess;
+  batchSave.disabled = batchSavePending || !hasSelectedSuccess;
+}
 function syncBatchBar() {
   const selected = selectedRows();
-  const successes = selectedSuccessRows();
   selectedCountEl.textContent = String(selected.length);
   batchCount.textContent = String(selected.length);
   const show = selected.length > 0;
   batchBar.hidden = !show;
-  batchCopy.disabled = successes.length === 0;
-  batchSave.disabled = successes.length === 0;
+  syncBatchActions();
   batchSpacer.style.height = show ? batchBar.offsetHeight + 'px' : '0px';
   document.body.classList.toggle('has-batch', show);
 }
@@ -429,7 +435,6 @@ function updateResultsChrome() {
   syncBatchBar();
 }
 function setRowSelected(row, on, defer) {
-  if (!row.success) return;
   row.selected = on;
   row.checkbox.checked = on;
   row.el.classList.toggle('selected', on);
@@ -463,26 +468,30 @@ async function copySelected() {
   const text = rows.length === 1
     ? rows[0].text
     : rows.map((r) => '===== ' + r.file.name + ' =====\n\n' + r.text).join('\n\n');
-  batchCopy.disabled = true;
+  batchCopyPending = true;
+  syncBatchActions();
   try {
     await copyText(text, batchCopy);
     setStatus('✅ 已复制 ' + rows.length + ' 个文件的内容' + (rows.length > 1 ? '（按文件名分段）' : ''));
   } catch {
     setStatus('复制失败：剪贴板不可用', true);
   } finally {
-    batchCopy.disabled = false;
+    batchCopyPending = false;
+    syncBatchActions();
   }
 }
 async function saveSelected() {
   const rows = selectedSuccessRows();
   if (!rows.length) return;
-  batchSave.disabled = true;
+  batchSavePending = true;
+  syncBatchActions();
   try {
     await saveAllArtifacts(rows.map((r) => ({ text: r.text, fileName: r.file.name })));
   } catch {
     setStatus('批量保存失败', true);
   } finally {
-    batchSave.disabled = false;
+    batchSavePending = false;
+    syncBatchActions();
   }
 }
 /** 一批转换结束（app.js 固定调用一次）：只把最后一行带进视口；不再创建批量卡。 */
@@ -516,7 +525,10 @@ function initResultsControls() {
     if (openRowMenu && !e.target.closest('.row-menu') && !e.target.closest('.row-menu-btn')) closeRowMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeRowMenu();
+    if (e.key !== 'Escape' || !openRowMenu) return;
+    const { btn } = openRowMenu;
+    closeRowMenu();
+    btn.focus();
   });
 }
 /* ── 卡 042（`R9-5`）：导出的「缺图」从静默 → 有信号 ────────────────────────────────
@@ -909,7 +921,38 @@ export function openExternalDocument(payload) {
   return { ok: true, mode: mode, truncated: truncated };
 }
 
-/** 三点菜单：查看 / 复制 / 下载（失败文件不生成菜单）。 */
+function showResultError(row, copyFailed = false) {
+  const dialog = $('#resultErrorDialog');
+  if (dialog.open) return;
+  $('#resultErrorFile').textContent = row.file.name;
+  $('#resultErrorText').textContent = row.result.error;
+  $('#resultErrorCopyHint').hidden = !copyFailed;
+  row.menuBtn.focus({ preventScroll: true });
+  dialog.showModal();
+}
+
+async function copyResultError(row) {
+  row.menuBtn.focus({ preventScroll: true });
+  try {
+    await copyText(row.result.error);
+    showToast('已复制错误', false);
+  } catch {
+    if (row.el.isConnected) showResultError(row, true);
+  }
+}
+
+function removeResultRow(row) {
+  const index = resultRows.indexOf(row);
+  if (index === -1) return;
+  resultRows.splice(index, 1);
+  row.el.remove();
+  updateResultsChrome();
+  const next = resultRows.slice(index).find((item) => !item.el.hidden) ||
+    resultRows.findLast((item) => !item.el.hidden);
+  (next?.menuBtn || pickBtn).focus({ preventScroll: true });
+}
+
+/** 结果行共用菜单，只有成功结果提供 Markdown 操作。 */
 function buildRowMenu(row) {
   const menu = document.createElement('div');
   menu.className = 'row-menu';
@@ -928,18 +971,24 @@ function buildRowMenu(row) {
     });
     menu.appendChild(btn);
   };
-  add('查看 Markdown', () => openMarkdownViewer({ fileName: row.file.name, text: row.text }, row.menuBtn));
-  add('复制 Markdown', (btn) => {
-    copyText(row.text, btn)
-      .then(() => setStatus('✅ 已复制：' + row.file.name))
-      .catch(() => setStatus('复制失败：剪贴板不可用', true));
-  });
-  const assets = row.result.meta.assets || [];
-  if (assets.length) add('下载 .md + 图片（zip）', (btn) => { downloadZip(row.text, row.file.name, assets, btn); });
-  add(assets.length ? '下载 .md（图片内嵌）' : '下载 .md', (btn) => {
-    if (assets.length) downloadMdEmbedded(row.text, row.file.name, assets, btn);
-    else downloadMd(row.text, row.file.name);
-  });
+  if (row.success) {
+    add('查看 Markdown', () => openMarkdownViewer({ fileName: row.file.name, text: row.text }, row.menuBtn));
+    add('复制 Markdown', (btn) => {
+      copyText(row.text, btn)
+        .then(() => setStatus('✅ 已复制：' + row.file.name))
+        .catch(() => setStatus('复制失败：剪贴板不可用', true));
+    });
+    const assets = row.result.meta.assets || [];
+    if (assets.length) add('下载 .md + 图片（zip）', (btn) => { downloadZip(row.text, row.file.name, assets, btn); });
+    add(assets.length ? '下载 .md（图片内嵌）' : '下载 .md', (btn) => {
+      if (assets.length) downloadMdEmbedded(row.text, row.file.name, assets, btn);
+      else downloadMd(row.text, row.file.name);
+    });
+  } else {
+    add('查看错误', () => showResultError(row));
+    add('复制错误', () => { copyResultError(row); });
+  }
+  add('移除', () => removeResultRow(row));
   return menu;
 }
 function toggleRowMenu(row) {
@@ -972,7 +1021,6 @@ function makeRowHead(row) {
   const checkbox = document.createElement('input');
   checkbox.type = 'checkbox';
   checkbox.className = 'row-select';
-  checkbox.disabled = !row.success;
   checkbox.setAttribute('aria-label', '选择 ' + row.file.name);
   row.checkbox = checkbox;
   const name = document.createElement('span');
@@ -1030,7 +1078,7 @@ function makeRowBody(row) {
   }
   return body;
 }
-function wireSuccessRow(row, card, head) {
+function wireResultRow(row, card, head) {
   const menuBtn = document.createElement('button');
   menuBtn.type = 'button';
   menuBtn.className = 'row-menu-btn';
@@ -1044,6 +1092,7 @@ function wireSuccessRow(row, card, head) {
   row.menuBtn = menuBtn;
   row.menu = buildRowMenu(row);
   card.appendChild(row.menu);
+  if (!row.success) return;
   card.addEventListener('click', (e) => {
     if (e.target.closest('button,input,textarea,.row-menu')) return;
     openMarkdownViewer({ fileName: row.file.name, text: row.text }, card);
@@ -1138,7 +1187,7 @@ function createResultRow(file, result) {
   const body = makeRowBody(row);
   card.appendChild(head);
   card.appendChild(body);
-  if (success) wireSuccessRow(row, card, head);
+  wireResultRow(row, card, head);
   row.checkbox.addEventListener('click', (e) => e.stopPropagation());
   row.checkbox.addEventListener('change', () => setRowSelected(row, row.checkbox.checked));
   resultRows.push(row);
@@ -1497,7 +1546,7 @@ function swipeBlocked(target) {
   const searchPage = document.getElementById('searchPage');
   if (searchPage && !searchPage.hidden) return true;
   if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .search-page, .dialog, .row-menu, .navbar')) return true;
-  if (document.querySelector('.dialog:not([hidden])')) return true;
+  if (document.querySelector('.dialog:not([hidden]), dialog[open]')) return true;
   return hasHorizontalScroller(target);
 }
 function markerRectOf(tab) {

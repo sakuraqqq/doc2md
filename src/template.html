@@ -529,6 +529,11 @@
   .dialog-box h2 { margin: 0 0 8px; font-size: 16px; }
   .dialog-box p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .result-error-dialog { width: min(360px, calc(100% - 32px)); max-height: calc(100% - 32px);
+    color: var(--ink); overflow: auto; overflow-wrap: anywhere; }
+  .result-error-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  .result-error-dialog pre { white-space: pre-wrap; user-select: text; }
+  .result-error-dialog button { min-height: 44px; }
   .btn.danger { border-color: var(--warm-ink); color: var(--warm-ink); }
   /* 卡 060 / A16：文件行线性图标（取 v8 原型：文档 / 压缩包 / 丢失 / 分享 / 删除） */
   .file-icon svg, .file-share svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -876,7 +881,7 @@
   .result-row-sub .err { color: var(--warm-ink); white-space: nowrap; }
   .row-preview { color: var(--primary); font-size: 12px; padding: 4px 2px; min-height: 44px; }
   .result-row .warnings { margin: 2px 0; }
-  .result-row.failed .row-error { color: var(--warm-ink); }
+  .result-row.failed .row-error { color: var(--warm-ink); overflow-wrap: anywhere; }
   .result-row.failed { background: color-mix(in srgb, var(--result-surface) 72%, transparent); }
   .row-menu { top: 56px; right: 8px; border-color: var(--card-border); background: var(--settings-surface); }
 
@@ -1273,6 +1278,16 @@
     </div>
   </div>
 </div>
+
+<dialog class="dialog-box result-error-dialog" id="resultErrorDialog" aria-labelledby="resultErrorTitle">
+  <h2 id="resultErrorTitle">查看错误</h2>
+  <p id="resultErrorFile"></p>
+  <p id="resultErrorCopyHint" hidden>复制失败。请在此手动选择并复制错误文本。</p>
+  <pre id="resultErrorText"></pre>
+  <form class="dialog-actions" method="dialog">
+    <button class="btn" type="submit">关闭</button>
+  </form>
+</dialog>
 
 <!-- 卡 060 / A9：清除记录确认框（focus trap + Esc 取消；⛔ 只删记录不删文件） -->
 <div class="dialog" id="clearDialog" role="alertdialog" aria-modal="true" aria-labelledby="clearTitle" aria-describedby="clearDesc" hidden>

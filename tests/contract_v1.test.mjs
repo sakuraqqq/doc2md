@@ -7706,7 +7706,7 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         await page.locator('#batchClose').click();
       });
 
-      await t.test('Z8-4 失败行：无菜单/选择框禁用；批量保存只处理成功行；全失败时列表可见（F1）', async () => {
+      await t.test('Z8-4 卡077 结果卡：失败行可选择和操作，无预览；批量只处理成功行；全失败列表可见（F1）', async () => {
         await page.setInputFiles('input[type=file]', {
           name: 'z8-broken.docx',
           mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -7717,12 +7717,14 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
           const row = document.querySelector('#results .result-row.failed');
           return {
             checkboxDisabled: row.querySelector('.row-select').disabled,
-            menu: row.querySelectorAll('.row-menu-btn').length,
+            menuButtons: row.querySelectorAll('.row-menu-btn').length,
+            actions: [...row.querySelectorAll('.row-menu button')].map((item) => item.textContent),
             preview: row.querySelectorAll('.row-preview').length,
           };
         });
-        assert.equal(failed.checkboxDisabled, true, '失败行选择框未禁用');
-        assert.equal(failed.menu, 0, '失败行仍有三点菜单（不得提供复制/下载）');
+        assert.equal(failed.checkboxDisabled, false, '失败行选择框应启用');
+        assert.equal(failed.menuButtons, 1, '失败行应有一个三点菜单入口');
+        assert.deepEqual(failed.actions, ['查看错误', '复制错误', '移除'], '失败行菜单应仅包含三项');
         assert.equal(failed.preview, 0, '失败行仍有预览入口');
         await page.evaluate(() => {
           window.__saved = [];
@@ -7732,6 +7734,9 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
           };
         });
         await page.locator('#selectAllBtn').click();
+        const failedCheck = page.locator('#results .result-row.failed .row-select');
+        await failedCheck.check();
+        assert.equal(await page.locator('#selectedCount').textContent(), '101', '批量保存用例应显式混选失败行');
         await page.locator('#batchSave').click();
         await page.waitForFunction(() => window.__saved.length >= 100, null, { timeout: 30000 });
         const saved = await page.evaluate(() => window.__saved);
@@ -7742,8 +7747,7 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         /* 卡 066 · R1（F1 回归）：**只有失败文件**时结果列表不得整体隐藏 ——
          * 报告样本：内容 `%PDF-1.7\nbroken\n%%EOF` 的 broken.pdf ⇒ PDF.js 报 `Invalid PDF structure`。
          * 病（改前 `paintSearchChrome` 只数 `r.success`）：visibleCount=0 ⇒ `#results` 整块 display:none，
-         * 用户只看到「完成：0 成功 / 1 失败」，看不到文件名与原因（blocker）。
-         * 断言只**新增**：上面 Z8-4 原有判据一字未改。 */
+         * 用户只看到「完成：0 成功 / 1 失败」，看不到文件名与原因（blocker）。 */
         const ctxFail = await browser.newContext({ acceptDownloads: true });
         const pFail = await ctxFail.newPage();
         try {
@@ -7774,6 +7778,7 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         } finally {
           await ctxFail.close();
         }
+        await verifyResultCardActions(browser, server.base);
       });
 
       await t.test('Z8-5 搜索：按文件名过滤；全选只作用于可见成功行', async () => {
@@ -7802,6 +7807,119 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
     await server.close();
   }
 });
+
+async function verifyResultCardActions(browser, base) {
+  const ctx = await browser.newContext({
+    viewport: { width: 320, height: 700 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    acceptDownloads: true,
+  });
+  try {
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      window.__clip = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { window.__clip = text; } },
+      });
+    });
+    await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
+    await page.setInputFiles('input[type=file]', [
+      { name: 'kept.txt', mimeType: 'text/plain', buffer: Buffer.from('kept Markdown') },
+      { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nbroken\n%%EOF\n') },
+    ]);
+    const failed = page.locator('.result-row.failed');
+    const success = page.locator('.result-row:not(.failed)');
+    await failed.waitFor();
+    const menuBtn = failed.locator('.row-menu-btn');
+    assert.equal(await menuBtn.count(), 1, '失败行缺菜单入口');
+    assert.deepEqual(await success.getByRole('menuitem', { includeHidden: true }).allTextContents(),
+      ['查看 Markdown', '复制 Markdown', '下载 .md', '移除'], '无资产成功行保留现有操作并追加移除');
+
+    const failedCheck = failed.getByRole('checkbox');
+    await failedCheck.press('Space');
+    assert.equal(await failedCheck.isChecked(), true);
+    assert.match(await failed.getAttribute('class'), /\bselected\b/);
+    assert.equal(await page.locator('#batchCopy').isDisabled(), true);
+    assert.equal(await page.locator('#batchSave').isDisabled(), true);
+    await failedCheck.uncheck();
+    assert.equal(await page.locator('#batchBar').isVisible(), false);
+    await failedCheck.check();
+    await success.getByRole('checkbox').check();
+    const markdown = await success.locator('textarea.md').inputValue();
+    assert.match(markdown, /kept Markdown/);
+    await page.locator('#batchCopy').click();
+    await page.waitForFunction((text) => window.__clip === text, markdown);
+
+    const errorText = (await failed.locator('.row-error').textContent()).replace(/^❌ /, '');
+    assert.match(errorText, /Invalid PDF structure/);
+    await failed.locator('.name').click();
+    assert.equal(await page.locator('#mdViewer').isVisible(), false, '点击失败行不应开启预览');
+    await menuBtn.press('Enter');
+    const menu = failed.getByRole('menu');
+    const menuBox = await menu.boundingBox();
+    const failTrigger = await menuBtn.boundingBox();
+    const successTrigger = await success.locator('.row-menu-btn').boundingBox();
+    assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= 320, '320px 下失败菜单横向溢出');
+    assert.ok(failTrigger.width >= successTrigger.width && failTrigger.height >= successTrigger.height, '失败行菜单触控目标偏小');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: '查看错误' });
+    await dialog.waitFor();
+    assert.equal(await dialog.getByText('broken.pdf', { exact: true }).isVisible(), true);
+    assert.equal(await dialog.locator('pre').textContent(), errorText);
+    const dialogBox = await dialog.boundingBox();
+    assert.ok(dialogBox.x >= 0 && dialogBox.x + dialogBox.width <= 320, '320px 下错误面板横向溢出');
+    assert.equal(await page.locator('#mdViewer').isVisible(), false);
+    await page.keyboard.press('Escape');
+    assert.equal(await dialog.isVisible(), false);
+    assert.equal(await menuBtn.evaluate((el) => el === document.activeElement), true, '关闭错误面板应回到菜单按钮');
+
+    await clickRowMenuAction(page, failed, '复制错误');
+    await page.waitForFunction((raw) => window.__clip === raw, errorText);
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => { throw new Error('denied'); };
+      document.execCommand = () => false;
+    });
+    await clickRowMenuAction(page, failed, '复制错误');
+    await dialog.getByText('复制失败', { exact: false }).waitFor();
+    assert.match(await dialog.innerText(), /手动.*复制/);
+    await dialog.getByRole('button', { name: '关闭' }).click();
+
+    const downloaded = page.waitForEvent('download');
+    await clickRowMenuAction(page, success, '下载 .md');
+    const download = await downloaded;
+    assert.equal(download.suggestedFilename(), 'kept.md');
+    await page.evaluate(() => {
+      window.__clip = '';
+      navigator.clipboard.writeText = (text) => new Promise((resolve) => {
+        window.__finishCopy = () => { window.__clip = text; resolve(); };
+      });
+    });
+    await page.locator('#batchCopy').click();
+    assert.equal(await page.locator('#batchCopy').isDisabled(), true);
+    await clickRowMenuAction(page, success, '移除');
+    await page.evaluate(() => window.__finishCopy());
+    await page.waitForFunction((text) => window.__clip === text, markdown);
+    assert.equal(await success.count(), 0);
+    assert.equal(fs.readFileSync(await download.path(), 'utf8'), markdown, '移除结果卡不影响已下载文件');
+    assert.equal(await failedCheck.isChecked(), true);
+    assert.equal(await page.locator('#selectedCount').textContent(), '1');
+    assert.equal(await page.locator('#batchCopy').isDisabled(), true);
+    assert.equal(await page.locator('#batchSave').isDisabled(), true);
+    assert.equal(await page.locator('#results').isVisible(), true);
+    await clickRowMenuAction(page, failed, '移除');
+    assert.equal(await failed.count(), 0);
+    assert.equal(await page.locator('#resultsPanel').isVisible(), false);
+    assert.equal(await page.locator('#batchBar').isVisible(), false);
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+}
 
 // ---------------------------------------------------------------------------
 // 契约组 Z9：用本 App 打开 .md（卡 059 · B018 / A7.6-A7）—— 先红
