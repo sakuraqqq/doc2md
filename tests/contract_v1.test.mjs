@@ -9251,3 +9251,205 @@ test('卡073 原始 TextItem 投影边界、全篇投票与边带负例', async 
   ] }));
   assert.deepEqual(repeatedMargins(doc), [new Set([0, 1]), new Set([0, 1])]);
 });
+
+test('卡 079 返回层级与结果去向', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+
+    async function withPage(run, android = true) {
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      try {
+        if (android) await page.addInitScript(() => {
+          const probe = window.card079 = { listeners: [], exits: 0, saves: [], actions: [], legacy: false };
+          window.Capacitor = {
+            getPlatform: () => 'android',
+            Plugins: {
+              App: {
+                async addListener(event, listener) { probe.listeners.push({ event, listener }); },
+                exitApp() { probe.exits += 1; return Promise.resolve(); },
+              },
+              Doc2mdNative: {
+                async saveText({ filename, text }) {
+                  const n = probe.saves.push(filename);
+                  return {
+                    filename, bytes: text.length,
+                    ...(probe.legacy ? { path: '/downloads/' + filename } : { uri: 'content://media/results/' + n }),
+                  };
+                },
+                async share(args) { probe.actions.push({ action: 'share', ...args }); return { ok: true }; },
+                async open(args) { probe.actions.push({ action: 'open', ...args }); return { ok: true }; },
+              },
+            },
+          };
+        });
+        await page.goto(server.base + '/index.html');
+        await run(page);
+      } finally {
+        await page.close();
+      }
+    }
+
+    const back = (page) => page.evaluate(() => window.__doc2md.back());
+    const tab = (page) => page.locator('[role=tab][aria-selected=true]').getAttribute('id');
+    const viewDocument = (page) => page.evaluate(() =>
+      window.__doc2md.openExternal({ name: 'from-files.md', text: '# 卡 079' }));
+    const result = (page, name) => page.locator('#results .result-row', { hasText: name });
+    const txt = (name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('# Card 079\n') });
+    const convert = async (page, inputs) => {
+      await page.setInputFiles('#fileInput', inputs);
+      await page.waitForFunction((n) => document.querySelectorAll('#results .result-row').length === n, inputs.length);
+    };
+
+    await t.test('079-1 搜索中的行菜单先退，第二次收搜索并清掉关键词', () => withPage(async (page) => {
+      await convert(page, [txt('search-hit.txt'), txt('another.txt')]);
+      await page.locator('#filesSearchBtn').click();
+      await page.locator('#filesSearch').fill('search-hit');
+      await result(page, 'search-hit.txt').locator('.row-menu-btn').click();
+      assert.equal(await page.locator('.row-menu:visible').count(), 1);
+      await back(page);
+      assert.equal(await page.locator('.row-menu:visible').count(), 0);
+      assert.equal(await page.locator('#filesSearchBar').isVisible(), true);
+      assert.equal(await page.locator('#filesSearch').inputValue(), 'search-hit');
+      await back(page);
+      assert.equal(await page.locator('#filesSearchBar').isVisible(), false);
+      assert.equal(await page.locator('#filesSearch').inputValue(), '');
+      assert.equal(await result(page, 'another.txt').isVisible(), true);
+      assert.equal(await tab(page), 'tab-convert');
+    }));
+
+    await t.test('079-2 连按三次依次关闭预览菜单、预览和搜索，文件 Tab 留在前台', () => withPage(async (page) => {
+      await page.locator('#tab-files').click();
+      await page.locator('#filesSearchBtn').click();
+      await viewDocument(page);
+      await page.locator('#mdViewerMore').click();
+      const states = await page.evaluate(() => {
+        const layers = ['#mdViewerMenu', '#mdViewer', '#filesSearchBar'];
+        const snapshot = () => layers.map((sel) => !document.querySelector(sel).hidden);
+        const states = [snapshot()];
+        for (let i = 0; i < 3; i += 1) {
+          window.__doc2md.back();
+          states.push(snapshot());
+        }
+        return states;
+      });
+      assert.deepEqual(states, [[true, true, true], [false, true, true], [false, false, true], [false, false, false]]);
+      assert.equal(await tab(page), 'tab-files');
+      await back(page);
+      assert.equal(await tab(page), 'tab-convert');
+      assert.equal(await back(page), 'exit');
+    }));
+
+    await t.test('079-3 viewer → 错误对话框，第一次只关对话框，第二次才关预览', () => withPage(async (page) => {
+      await convert(page, [
+        txt('preview.txt'),
+        { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nbroken\n%%EOF\n') },
+      ]);
+      await result(page, 'preview.txt').locator('.row-preview').click();
+      const viewError = result(page, 'broken.pdf').getByRole('menuitem', { name: '查看错误', includeHidden: true });
+      await viewError.evaluate((button) => button.click());
+      const dialog = page.locator('#resultErrorDialog');
+      const viewer = page.locator('#mdViewer');
+      assert.equal(await dialog.isVisible(), true);
+      assert.equal(await viewer.isVisible(), true);
+      await back(page);
+      assert.equal(await dialog.isVisible(), false);
+      assert.equal(await viewer.isVisible(), true);
+      await back(page);
+      assert.equal(await viewer.isVisible(), false);
+      assert.equal(await tab(page), 'tab-convert');
+    }));
+
+    await t.test('079-4 清除确认框只关闭，记录保留，设置 Tab 下次才退', () => withPage(async (page) => {
+      await page.evaluate(async () => {
+        const history = window.__doc2md.history;
+        history.__reset();
+        history.__setBackend('memory', { json: '' });
+        await history.load();
+        await history.append({ name: 'keep.md', uri: 'content://media/results/keep', bytes: 9, kind: 'md' });
+        await history.refresh();
+      });
+      await page.locator('#tab-settings').click();
+      await page.locator('#clearHistoryBtn').click();
+      assert.equal(await page.locator('#clearDialog').isVisible(), true);
+      await back(page);
+      assert.equal(await page.locator('#clearDialog').isVisible(), false);
+      assert.equal(await page.evaluate(() => window.__doc2md.history.getState().records.length), 1);
+      assert.equal(await tab(page), 'tab-settings');
+      await back(page);
+      assert.equal(await tab(page), 'tab-convert');
+    }));
+
+    await t.test('079-5 Android 监听只注册一次，非根不退出，根层连按只调用一次 exitApp', () => withPage(async (page) => {
+      const listeners = await page.evaluate(() => window.card079.listeners.map(({ event }) => event));
+      assert.deepEqual(listeners, ['backButton']);
+      await page.locator('#tab-settings').click();
+      const onBack = (n) => page.evaluate((count) => {
+        const [{ listener }] = window.card079.listeners;
+        for (let i = 0; i < count; i += 1) listener({});
+        return window.card079.exits;
+      }, n);
+      assert.equal(await onBack(1), 0);
+      assert.equal(await tab(page), 'tab-convert');
+      assert.equal(await onBack(2), 1);
+      assert.equal(await onBack(1), 1);
+    }));
+
+    await t.test('079-6 分享与打开复用各结果的已保存 .md，支持批量保存和关闭历史', () => withPage(async (page) => {
+      await page.evaluate(async () => {
+        const history = window.__doc2md.history;
+        history.__reset();
+        history.__setBackend('memory', { json: '' });
+        await history.load();
+        await history.setKeep(false);
+      });
+      await convert(page, [txt('same.txt'), txt('same.html')]);
+      const first = result(page, 'same.txt');
+      const second = result(page, 'same.html');
+      await clickRowMenuAction(page, first, '分享 .md');
+      assert.match(await page.locator('#toast').innerText(), /先下载/);
+      await clickRowMenuAction(page, first, '下载 .md');
+      await page.waitForFunction(() => document.getElementById('status').textContent.includes('已保存'));
+      await second.getByRole('checkbox').check();
+      await page.locator('#batchSave').click();
+      await page.waitForFunction(() => document.getElementById('status').textContent.includes('1'));
+      await clickRowMenuAction(page, first, '分享 .md');
+      await clickRowMenuAction(page, second, '用其他 App 打开');
+      const state = await page.evaluate(() => ({
+        saves: window.card079.saves, actions: window.card079.actions, history: window.__doc2md.history.getState().records,
+      }));
+      assert.deepEqual(state.saves, ['same.md', 'same.md']);
+      assert.deepEqual(state.history, []);
+      assert.deepEqual(state.actions.map(({ action, uri, mime }) => [action, uri, mime]), [
+        ['share', 'content://media/results/1', 'application/octet-stream'],
+        ['open', 'content://media/results/2', 'text/markdown'],
+      ]);
+    }));
+
+    await t.test('079-7 legacy 保存没有 URI，分享和打开有可见提示且不调用桥', () => withPage(async (page) => {
+      await page.evaluate(() => { window.card079.legacy = true; });
+      await convert(page, [txt('legacy.txt')]);
+      const row = result(page, 'legacy.txt');
+      await clickRowMenuAction(page, row, '下载 .md');
+      await page.waitForFunction(() => document.getElementById('status').textContent.includes('已保存'));
+      for (const [action, error] of [['分享 .md', /无法分享.*下载/], ['用其他 App 打开', /无法打开.*下载/]]) {
+        await clickRowMenuAction(page, row, action);
+        assert.match(await page.locator('#toast').innerText(), error);
+      }
+      assert.deepEqual(await page.evaluate(() => window.card079.actions), []);
+    }));
+
+    await t.test('079-8 Web 保持原结果菜单，浏览器后退事件不消费 App 层级', () => withPage(async (page) => {
+      await convert(page, [txt('web.txt')]);
+      const row = result(page, 'web.txt');
+      const menu = row.getByRole('menu');
+      await row.locator('.row-menu-btn').click();
+      assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['查看 Markdown', '复制 Markdown', '下载 .md', '移除']);
+      await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
+      assert.equal(await menu.isVisible(), true);
+    }, false));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
