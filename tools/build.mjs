@@ -19,6 +19,35 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MARKER = '<!-- __APP_BUNDLE__ -->';
 
+const comparablePath = (p) => process.platform === 'win32' ? p.toLowerCase() : p;
+
+function resolveOutputDir(dir) {
+  const requested = path.resolve(dir);
+  let ancestor = requested;
+  while (!fs.lstatSync(ancestor, { throwIfNoEntry: false })) ancestor = path.dirname(ancestor);
+
+  // 先解析现有父目录，避免经由目录链接把尚不存在的目标建进仓库。
+  const realAncestor = fs.realpathSync.native(ancestor);
+  const output = path.resolve(realAncestor, path.relative(ancestor, requested));
+  const realRoot = fs.realpathSync.native(ROOT);
+  const relative = path.relative(comparablePath(realRoot), comparablePath(output));
+  if (!relative || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`))) {
+    throw new Error('[build] --out 必须位于仓库外：' + dir);
+  }
+  if (!fs.statSync(realAncestor).isDirectory()) throw new Error('[build] --out 目标不是目录：' + dir);
+  return output;
+}
+
+function parseOutputDir([flag, dir, ...extra]) {
+  if (flag === undefined) return null;
+  if (flag !== '--out' || !dir?.trim() || dir.startsWith('--') || extra.length) {
+    throw new Error('用法：node tools/build.mjs [--out <dir>]');
+  }
+  return resolveOutputDir(dir);
+}
+
+const outputDir = parseOutputDir(process.argv.slice(2));
+
 const result = await build({
   entryPoints: [path.resolve(ROOT, 'src', 'app.js')],
   bundle: true,
@@ -41,6 +70,18 @@ if (template.split(MARKER).length !== 2) throw new Error('构建标记必须唯�
 // 注意：replace 必须用**函数形式**的替换器——字符串 replacement 会展开 $ 模板
 // （bundle 中的 "$$" 会被折叠成 "$"，导致产物与源码脱节，2026-09-06 排查定位）
 const html = template.replace(MARKER, () => '<script>\n' + bundleJs + '\n</script>');
+if (outputDir) {
+  fs.mkdirSync(outputDir, { recursive: true });
+  const output = path.join(outputDir, 'index.html');
+  const existing = fs.lstatSync(output, { throwIfNoEntry: false });
+  if (existing && (!existing.isFile() || existing.nlink !== 1)) {
+    throw new Error('[build] --out 的 index.html 不是独立的普通文件：' + output);
+  }
+  fs.writeFileSync(output, html, 'utf8');
+  console.log('[build] ok — isolated index.html ' + html.length + ' chars');
+  process.exit(0);
+}
+
 fs.writeFileSync(path.join(ROOT, 'index.html'), html, 'utf8');
 
 /* ── 甲（卡 052 · 2026-10-10 用户拍「甲」）：构建时【同时】把交付面镜像进 `www/` ──

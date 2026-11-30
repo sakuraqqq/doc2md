@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import nodePath from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
@@ -116,24 +117,30 @@ const REAL_CASES = [
 // 契约组 T — 产物一致性（防「本地陈旧产物陷阱」；2026-09-12 用户拍板纳入 v0.1.3）
 // 症状：`npm test` 断的是**已构建的 index.html**——只改 src/ 忘了 `npm run build` 时，本地会对着旧产物
 //   全绿（CI 有 `build && git diff --exit-code index.html` 拦，本地没有）。
-// 断言：现场重建一次产物，字节必须与磁盘一致；不一致 = 产物陈旧（true 先红，build 后绿）。
+// 断言：在系统临时目录重建一次产物，字节必须与工作树产物一致；不一致 = 产物陈旧。
 // 代价：需要能 spawn esbuild（与 C/M 组需浏览器同级的前置条件）；受限环境请改用 CI 或用户机复跑。
 // ---------------------------------------------------------------------------
 test('契约组 T：产物一致性（src → index.html，防陈旧产物陷阱）', async () => {
-  const before = crypto.createHash('sha256').update(fs.readFileSync(PAGE)).digest('hex');
-  let buildFailed = null;
+  const before = sha256(PAGE);
+  const tmp = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'doc2md-t-'));
   try {
-    execFileSync(process.execPath, [nodePath.join(ROOT, 'tools', 'build.mjs')], { cwd: ROOT, stdio: 'pipe' });
-  } catch (e) {
-    buildFailed = e;
+    console.log('[契约组 T] 临时输出目录 ' + tmp);
+    let buildFailed = null;
+    try {
+      execFileSync(process.execPath, [nodePath.join(ROOT, 'tools', 'build.mjs'), '--out', tmp], { cwd: ROOT, stdio: 'pipe' });
+    } catch (e) {
+      buildFailed = e;
+    }
+    assert.equal(buildFailed, null, `无法重建产物（需 esbuild / 允许 spawn）：${buildFailed && buildFailed.message}`);
+    const after = sha256(nodePath.join(tmp, 'index.html'));
+    assert.equal(
+      after,
+      before,
+      'index.html 与 src/ 不一致（产物陈旧）——请跑 `npm run build` 并提交产物后再测试'
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
-  assert.equal(buildFailed, null, `无法重建产物（需 esbuild / 允许 spawn）：${buildFailed && buildFailed.message}`);
-  const after = crypto.createHash('sha256').update(fs.readFileSync(PAGE)).digest('hex');
-  assert.equal(
-    after,
-    before,
-    'index.html 与 src/ 不一致（产物陈旧）——请跑 `npm run build` 并提交产物后再测试'
-  );
 });
 test('契约组 A：网页版就绪（当前红——A线未交付 index.html；实现后自动转绿，无需改测试）', async (t) => {
   await t.test('A0 目标页面 index.html 存在', () => {
@@ -6727,28 +6734,73 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
       });
 
 
-      await t.test('Z6-11 monochrome / Splash 不得来自默认模板（对抗测试 F1/P0 守卫）', () => {
-        /* 卡 057 · 返工 R1：drawable-v24/ic_launcher_foreground.xml 是 **Android Studio 默认模板（机器人）**，
-         * 曾被 @drawable 解析命中 ⇒ Splash 与 monochrome 都成了机器人。此处三条守卫：
-         * ① 模板文件必须不存在；② monochrome 不得含机器人路径特征；③ Splash 必须引用 mipmap 真图标。 */
+      await t.test('Z6-11 monochrome / Splash 不得来自默认模板（对抗测试 F1/P0 守卫）', (t) => {
         const RES = nodePath.join(ROOT, 'android', 'app', 'src', 'main', 'res');
-        const legacy = nodePath.join(RES, 'drawable-v24', 'ic_launcher_foreground.xml');
-        assert.equal(fs.existsSync(legacy), false, '机器人模板 drawable-v24/ic_launcher_foreground.xml 仍存在（会被 @drawable 命中，再次变成机器人）');
+        const byteMismatches = [];
+        const diagnostics = [];
+        const checkBytes = (file, expected) => {
+          let bytes;
+          try {
+            bytes = fs.readFileSync(nodePath.join(RES, file));
+          } catch (e) {
+            byteMismatches.push(`${file} SHA256 无法计算（${e.code ?? e.message}）`);
+            return null;
+          }
+          const actual = crypto.createHash('sha256').update(bytes).digest('hex');
+          if (actual !== expected) byteMismatches.push(`${file} SHA256 实测 ${actual}，冻结值 ${expected}`);
+          return bytes;
+        };
+        const diagnose = (check) => {
+          try {
+            check();
+          } catch (e) {
+            diagnostics.push(e.message);
+          }
+        };
 
-        const monoPath = nodePath.join(RES, 'drawable', 'ic_launcher_monochrome.xml');
-        assert.ok(fs.existsSync(monoPath), 'monochrome 矢量不存在');
-        const mono = fs.readFileSync(monoPath, 'utf8');
-        for (const sig of ['M66.94,46.02', '62.94,56.92', '45.06,56.92']) {
-          assert.ok(!mono.includes(sig), 'monochrome 含机器人路径特征（默认模板残留）：' + sig);
+        const monoFile = 'drawable/ic_launcher_monochrome.xml';
+        const monoBytes = checkBytes(monoFile, '6da7a1d97f38917636136cd3dd084a03cdc4bf8fcfec30f2e2b87b80feb933db');
+        const foregroundHashes = {
+          mdpi: '2260af9c62a87bbec078184dc3e3c431ab951cf2a4bff6df2009e1e9e4a3821e',
+          hdpi: 'b69d736fe30d2cb8014733f3e0e1e21341048ee2a15813f9690dc29f1a6fceee',
+          xhdpi: 'fc213469bd1f98c2192092bceef106949eb01c7277056cc3e559c38da2087ff3',
+          xxhdpi: '7690ed315ff75d22e0853a530f806f05cabf8c8d672563783a831e52fd85fcbc',
+          xxxhdpi: 'e8e7e54fb2916ebfd6d967976684426e5bd7f98220e513d209c73e3a900840a4',
+        };
+        for (const [density, expected] of Object.entries(foregroundHashes)) {
+          checkBytes(`mipmap-${density}/ic_launcher_foreground.png`, expected);
         }
-        const pd = (mono.match(/android:pathData="([^"]+)"/) || [])[1] || '';
-        assert.ok(pd.length > 20 && pd.length < 400, 'monochrome pathData 长度异常（' + pd.length + '；机器人那条是 642 字符）');
+
+        // 先收集诊断，确保字节锁和旧断言同时失败时也能看到所有线索。
+        const legacy = nodePath.join(RES, 'drawable-v24', 'ic_launcher_foreground.xml');
+        diagnose(() => assert.equal(fs.existsSync(legacy), false, '机器人模板 drawable-v24/ic_launcher_foreground.xml 仍存在（会被 @drawable 命中，再次变成机器人）'));
+
+        diagnose(() => assert.ok(fs.existsSync(nodePath.join(RES, monoFile)), 'monochrome 矢量不存在'));
+        if (monoBytes) {
+          const mono = monoBytes.toString('utf8');
+          for (const sig of ['M66.94,46.02', '62.94,56.92', '45.06,56.92']) {
+            diagnose(() => assert.ok(!mono.includes(sig), 'monochrome 含机器人路径特征（默认模板残留）：' + sig));
+          }
+          const pd = (mono.match(/android:pathData="([^"]+)"/) || [])[1] || '';
+          diagnose(() => assert.ok(pd.length > 20 && pd.length < 400, 'monochrome pathData 长度异常（' + pd.length + '；机器人那条是 642 字符）'));
+          diagnose(() => assert.equal(
+            pd.trim().replace(/\s+/g, ' '),
+            'M30,76 V32 H46 L54,58 L62,32 L78,42 V76 H67 V54 L56,72 H52 L41,54 V76 Z',
+            'monochrome 规范化 pathData 与冻结值不同'
+          ));
+        }
 
         for (const f of ['values', 'values-night']) {
-          const styles = fs.readFileSync(nodePath.join(RES, f, 'styles.xml'), 'utf8');
-          assert.ok(!/@drawable\/ic_launcher_foreground</.test(styles), f + '/styles.xml 的 Splash 仍引用 @drawable/ic_launcher_foreground（会命中模板）');
-          assert.match(styles, /windowSplashScreenAnimatedIcon">@mipmap\/ic_launcher_foreground</, f + '/styles.xml 的 Splash 没有引用 mipmap 真图标');
+          diagnose(() => {
+            const styles = fs.readFileSync(nodePath.join(RES, f, 'styles.xml'), 'utf8');
+            diagnose(() => assert.ok(!/@drawable\/ic_launcher_foreground</.test(styles), f + '/styles.xml 的 Splash 仍引用 @drawable/ic_launcher_foreground（会命中模板）'));
+            diagnose(() => assert.match(styles, /windowSplashScreenAnimatedIcon">@mipmap\/ic_launcher_foreground</, f + '/styles.xml 的 Splash 没有引用 mipmap 真图标'));
+          });
         }
+
+        for (const message of diagnostics) t.diagnostic(message);
+        assert.equal(byteMismatches.length, 0, 'Z6-11 图标字节冻结不一致\n' + byteMismatches.join('\n'));
+        assert.equal(diagnostics.length, 0, 'Z6-11 图标诊断断言失败\n' + diagnostics.join('\n'));
       });
 
       await ctx.close();

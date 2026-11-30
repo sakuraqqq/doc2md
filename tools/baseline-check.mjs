@@ -427,6 +427,14 @@ function runCheck() {
   const data = readBaseline();
   if (!data) return 1;
   const { errors, checks } = checkBaseline(data, loadActual(data));
+  try {
+    execFileSync(process.execPath, [path.join(ROOT, 'tools', 'gen-handoff-baseline.mjs'), '--check'], { cwd: ROOT, stdio: 'inherit' });
+    checks.push('docs/HANDOFF-主开发线.md 的生成块与 BASELINE.json 一致');
+  } catch (e) {
+    errors.push(e.status === 1
+      ? '生成块过期，跑 `node tools/gen-handoff-baseline.mjs`'
+      : `生成块校验未完成：${e.message}`);
+  }
   for (const c of checks) console.log('  ok  ' + c);
   if (!errors.length) {
     console.log(`[baseline] PASS —— ${checks.length} 项与仓库实际一致（docs/BASELINE.json）`);
