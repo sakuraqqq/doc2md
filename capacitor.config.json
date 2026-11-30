@@ -5,6 +5,9 @@
   "server": {
     "androidScheme": "https"
   },
+  "android": {
+    "loggingBehavior": "none"
+  },
   "plugins": {
     "SystemBars": {
       "style": "DEFAULT",
