@@ -529,6 +529,11 @@
   .dialog-box h2 { margin: 0 0 8px; font-size: 16px; }
   .dialog-box p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .result-error-dialog { width: min(360px, calc(100% - 32px)); max-height: calc(100% - 32px);
+    color: var(--ink); overflow: auto; overflow-wrap: anywhere; }
+  .result-error-dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  .result-error-dialog pre { white-space: pre-wrap; user-select: text; }
+  .result-error-dialog button { min-height: 44px; }
   .btn.danger { border-color: var(--warm-ink); color: var(--warm-ink); }
   /* 卡 060 / A16：文件行线性图标（取 v8 原型：文档 / 压缩包 / 丢失 / 分享 / 删除） */
   .file-icon svg, .file-share svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -876,7 +881,7 @@
   .result-row-sub .err { color: var(--warm-ink); white-space: nowrap; }
   .row-preview { color: var(--primary); font-size: 12px; padding: 4px 2px; min-height: 44px; }
   .result-row .warnings { margin: 2px 0; }
-  .result-row.failed .row-error { color: var(--warm-ink); }
+  .result-row.failed .row-error { color: var(--warm-ink); overflow-wrap: anywhere; }
   .result-row.failed { background: color-mix(in srgb, var(--result-surface) 72%, transparent); }
   .row-menu { top: 56px; right: 8px; border-color: var(--card-border); background: var(--settings-surface); }
 
@@ -1273,6 +1278,16 @@
     </div>
   </div>
 </div>
+
+<dialog class="dialog-box result-error-dialog" id="resultErrorDialog" aria-labelledby="resultErrorTitle">
+  <h2 id="resultErrorTitle">查看错误</h2>
+  <p id="resultErrorFile"></p>
+  <p id="resultErrorCopyHint" hidden>复制失败。请在此手动选择并复制错误文本。</p>
+  <pre id="resultErrorText"></pre>
+  <form class="dialog-actions" method="dialog">
+    <button class="btn" type="submit">关闭</button>
+  </form>
+</dialog>
 
 <!-- 卡 060 / A9：清除记录确认框（focus trap + Esc 取消；⛔ 只删记录不删文件） -->
 <div class="dialog" id="clearDialog" role="alertdialog" aria-modal="true" aria-labelledby="clearTitle" aria-describedby="clearDesc" hidden>
@@ -3869,6 +3884,7 @@ ${xlsxRowsToMd(kept)}`);
       ta.remove();
       if (!ok) throw new Error("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528");
     }
+    if (!btn) return;
     const old = btn.textContent;
     btn.textContent = "\u2705 \u5DF2\u590D\u5236";
     setTimeout(() => {
@@ -3966,6 +3982,8 @@ ${xlsxRowsToMd(kept)}`);
   var resultRows = [];
   var nextRowId = 1;
   var openRowMenu = null;
+  var batchCopyPending = false;
+  var batchSavePending = false;
   function selectedRows() {
     return resultRows.filter((r) => r.selected);
   }
@@ -3978,15 +3996,18 @@ ${xlsxRowsToMd(kept)}`);
     openRowMenu.btn.setAttribute("aria-expanded", "false");
     openRowMenu = null;
   }
+  function syncBatchActions() {
+    const hasSelectedSuccess = selectedSuccessRows().length > 0;
+    batchCopy.disabled = batchCopyPending || !hasSelectedSuccess;
+    batchSave.disabled = batchSavePending || !hasSelectedSuccess;
+  }
   function syncBatchBar() {
     const selected = selectedRows();
-    const successes = selectedSuccessRows();
     selectedCountEl.textContent = String(selected.length);
     batchCount.textContent = String(selected.length);
     const show = selected.length > 0;
     batchBar.hidden = !show;
-    batchCopy.disabled = successes.length === 0;
-    batchSave.disabled = successes.length === 0;
+    syncBatchActions();
     batchSpacer.style.height = show ? batchBar.offsetHeight + "px" : "0px";
     document.body.classList.toggle("has-batch", show);
   }
@@ -4021,7 +4042,6 @@ ${xlsxRowsToMd(kept)}`);
     syncBatchBar();
   }
   function setRowSelected(row, on, defer) {
-    if (!row.success) return;
     row.selected = on;
     row.checkbox.checked = on;
     row.el.classList.toggle("selected", on);
@@ -4052,26 +4072,30 @@ ${xlsxRowsToMd(kept)}`);
     const rows = selectedSuccessRows();
     if (!rows.length) return;
     const text = rows.length === 1 ? rows[0].text : rows.map((r) => "===== " + r.file.name + " =====\n\n" + r.text).join("\n\n");
-    batchCopy.disabled = true;
+    batchCopyPending = true;
+    syncBatchActions();
     try {
       await copyText(text, batchCopy);
       setStatus("\u2705 \u5DF2\u590D\u5236 " + rows.length + " \u4E2A\u6587\u4EF6\u7684\u5185\u5BB9" + (rows.length > 1 ? "\uFF08\u6309\u6587\u4EF6\u540D\u5206\u6BB5\uFF09" : ""));
     } catch {
       setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true);
     } finally {
-      batchCopy.disabled = false;
+      batchCopyPending = false;
+      syncBatchActions();
     }
   }
   async function saveSelected() {
     const rows = selectedSuccessRows();
     if (!rows.length) return;
-    batchSave.disabled = true;
+    batchSavePending = true;
+    syncBatchActions();
     try {
       await saveAllArtifacts(rows.map((r) => ({ text: r.text, fileName: r.file.name })));
     } catch {
       setStatus("\u6279\u91CF\u4FDD\u5B58\u5931\u8D25", true);
     } finally {
-      batchSave.disabled = false;
+      batchSavePending = false;
+      syncBatchActions();
     }
   }
   function revealResultsTail() {
@@ -4109,7 +4133,10 @@ ${xlsxRowsToMd(kept)}`);
       if (openRowMenu && !e.target.closest(".row-menu") && !e.target.closest(".row-menu-btn")) closeRowMenu();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeRowMenu();
+      if (e.key !== "Escape" || !openRowMenu) return;
+      const { btn } = openRowMenu;
+      closeRowMenu();
+      btn.focus();
     });
   }
   var ASSET_FAIL_TEXT = {
@@ -4455,6 +4482,33 @@ ${xlsxRowsToMd(kept)}`);
     setStatus(truncated ? "\u5DF2\u6253\u5F00\uFF08\u5927\u6587\u4EF6\uFF1A\u4EC5\u9884\u89C8\u524D 4 Mi \u5B57\u7B26\uFF09\uFF1A" + name : "\u5DF2\u6253\u5F00\uFF1A" + name);
     return { ok: true, mode, truncated };
   }
+  function showResultError(row, copyFailed = false) {
+    const dialog = $("#resultErrorDialog");
+    if (dialog.open) return;
+    $("#resultErrorFile").textContent = row.file.name;
+    $("#resultErrorText").textContent = row.result.error;
+    $("#resultErrorCopyHint").hidden = !copyFailed;
+    row.menuBtn.focus({ preventScroll: true });
+    dialog.showModal();
+  }
+  async function copyResultError(row) {
+    row.menuBtn.focus({ preventScroll: true });
+    try {
+      await copyText(row.result.error);
+      showToast("\u5DF2\u590D\u5236\u9519\u8BEF", false);
+    } catch {
+      if (row.el.isConnected) showResultError(row, true);
+    }
+  }
+  function removeResultRow(row) {
+    const index = resultRows.indexOf(row);
+    if (index === -1) return;
+    resultRows.splice(index, 1);
+    row.el.remove();
+    updateResultsChrome();
+    const next = resultRows.slice(index).find((item) => !item.el.hidden) || resultRows.findLast((item) => !item.el.hidden);
+    (next?.menuBtn || pickBtn).focus({ preventScroll: true });
+  }
   function buildRowMenu(row) {
     const menu = document.createElement("div");
     menu.className = "row-menu";
@@ -4473,18 +4527,26 @@ ${xlsxRowsToMd(kept)}`);
       });
       menu.appendChild(btn);
     };
-    add("\u67E5\u770B Markdown", () => openMarkdownViewer({ fileName: row.file.name, text: row.text }, row.menuBtn));
-    add("\u590D\u5236 Markdown", (btn) => {
-      copyText(row.text, btn).then(() => setStatus("\u2705 \u5DF2\u590D\u5236\uFF1A" + row.file.name)).catch(() => setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
-    });
-    const assets = row.result.meta.assets || [];
-    if (assets.length) add("\u4E0B\u8F7D .md + \u56FE\u7247\uFF08zip\uFF09", (btn) => {
-      downloadZip(row.text, row.file.name, assets, btn);
-    });
-    add(assets.length ? "\u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09" : "\u4E0B\u8F7D .md", (btn) => {
-      if (assets.length) downloadMdEmbedded(row.text, row.file.name, assets, btn);
-      else downloadMd(row.text, row.file.name);
-    });
+    if (row.success) {
+      add("\u67E5\u770B Markdown", () => openMarkdownViewer({ fileName: row.file.name, text: row.text }, row.menuBtn));
+      add("\u590D\u5236 Markdown", (btn) => {
+        copyText(row.text, btn).then(() => setStatus("\u2705 \u5DF2\u590D\u5236\uFF1A" + row.file.name)).catch(() => setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
+      });
+      const assets = row.result.meta.assets || [];
+      if (assets.length) add("\u4E0B\u8F7D .md + \u56FE\u7247\uFF08zip\uFF09", (btn) => {
+        downloadZip(row.text, row.file.name, assets, btn);
+      });
+      add(assets.length ? "\u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09" : "\u4E0B\u8F7D .md", (btn) => {
+        if (assets.length) downloadMdEmbedded(row.text, row.file.name, assets, btn);
+        else downloadMd(row.text, row.file.name);
+      });
+    } else {
+      add("\u67E5\u770B\u9519\u8BEF", () => showResultError(row));
+      add("\u590D\u5236\u9519\u8BEF", () => {
+        copyResultError(row);
+      });
+    }
+    add("\u79FB\u9664", () => removeResultRow(row));
     return menu;
   }
   function toggleRowMenu(row) {
@@ -4519,7 +4581,6 @@ ${xlsxRowsToMd(kept)}`);
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "row-select";
-    checkbox.disabled = !row.success;
     checkbox.setAttribute("aria-label", "\u9009\u62E9 " + row.file.name);
     row.checkbox = checkbox;
     const name = document.createElement("span");
@@ -4576,7 +4637,7 @@ ${xlsxRowsToMd(kept)}`);
     }
     return body;
   }
-  function wireSuccessRow(row, card, head) {
+  function wireResultRow(row, card, head) {
     const menuBtn = document.createElement("button");
     menuBtn.type = "button";
     menuBtn.className = "row-menu-btn";
@@ -4593,6 +4654,7 @@ ${xlsxRowsToMd(kept)}`);
     row.menuBtn = menuBtn;
     row.menu = buildRowMenu(row);
     card.appendChild(row.menu);
+    if (!row.success) return;
     card.addEventListener("click", (e) => {
       if (e.target.closest("button,input,textarea,.row-menu")) return;
       openMarkdownViewer({ fileName: row.file.name, text: row.text }, card);
@@ -4678,7 +4740,7 @@ ${xlsxRowsToMd(kept)}`);
     const body = makeRowBody(row);
     card.appendChild(head);
     card.appendChild(body);
-    if (success) wireSuccessRow(row, card, head);
+    wireResultRow(row, card, head);
     row.checkbox.addEventListener("click", (e) => e.stopPropagation());
     row.checkbox.addEventListener("change", () => setRowSelected(row, row.checkbox.checked));
     resultRows.push(row);
@@ -4990,7 +5052,7 @@ ${xlsxRowsToMd(kept)}`);
     const searchPage = document.getElementById("searchPage");
     if (searchPage && !searchPage.hidden) return true;
     if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .search-page, .dialog, .row-menu, .navbar')) return true;
-    if (document.querySelector(".dialog:not([hidden])")) return true;
+    if (document.querySelector(".dialog:not([hidden]), dialog[open]")) return true;
     return hasHorizontalScroller(target);
   }
   function markerRectOf(tab) {
