@@ -220,6 +220,12 @@ export async function copyText(text, btn) {
     if (!ok) throw new Error('复制失败：剪贴板不可用');
   }
   if (!btn) return;
+  // 卡 081：顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，改用一帧高亮。
+  if (!btn.textContent.trim()) {
+    btn.classList.add('is-copied');
+    setTimeout(() => btn.classList.remove('is-copied'), 1500);
+    return;
+  }
   const old = btn.textContent;
   btn.textContent = '✅ 已复制';
   setTimeout(() => { btn.textContent = old; }, 1500);

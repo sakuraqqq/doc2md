@@ -381,7 +381,7 @@
   /* R3：查看器内所有控件触控 ≥48（B084 判据）；闭合键原为 34.7×38。 */
   .md-viewer-close { display: grid; place-items: center; min-width: 48px; min-height: 48px;
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-size: 18px; line-height: 1; padding: 10px; cursor: pointer; }
-  .md-viewer-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .md-viewer-name { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .md-viewer-body { flex: 1; overflow: auto; padding: 14px 16px; }
   .md-viewer-body[data-mode="raw"] { display: flex; flex-direction: column; overflow: hidden; }
   .md-viewer .md-preview { border: 0; border-radius: 0; background: transparent; min-height: 0; padding: 0; }
@@ -397,10 +397,17 @@
     background: var(--icon-bg); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .md-viewer-mode[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
   .md-viewer-mode:disabled { opacity: .55; cursor: default; }
-  /* 卡 059：外部打开时才有「复制/下载原文」（A7）——其余场景保持原查看器布局不变 */
-  .md-viewer-ext { display: flex; gap: 8px; margin-bottom: 10px; }
+  /* 卡 081（B104 退修）：复制/下载原文 = 顶栏右侧两个图标按钮（⛔ 底栏不再有第二行）；
+   * 只有「系统打开方式」进来时才出现（卡 059 A7 口径不变，仍由 #mdViewerExt[hidden] 控制）。
+   * 44×44 与浅色 close 同径；底栏模式键的 ≥48 是另一条（R3/B084），别互相套用。 */
+  .md-viewer-ext { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
   .md-viewer-ext[hidden] { display: none; }
-  .md-viewer-ext .btn { flex: 1 1 auto; }
+  .md-viewer-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; padding: 0;
+    border: 0; border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; }
+  .md-viewer-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .md-viewer-icon:active { background: var(--icon-bg); }
+  .md-viewer-icon.is-copied { background: var(--icon-bg); color: var(--success); }
+  .md-viewer-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .batch-bar { position: fixed; left: 12px; right: 12px; z-index: 15; bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px); margin: 0 auto; max-width: 928px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
   .batch-spacer { flex: 0 0 auto; }
 
@@ -1271,14 +1278,18 @@
   <header class="md-viewer-bar">
     <button class="md-viewer-close" id="mdViewerClose" type="button" aria-label="关闭预览">✕</button>
     <span class="md-viewer-name" id="mdViewerName"></span>
+    <div class="md-viewer-ext" id="mdViewerExt" hidden>
+      <button class="md-viewer-icon" type="button" id="mdViewerCopy" aria-label="复制原文" title="复制原文">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg>
+      </button>
+      <button class="md-viewer-icon" type="button" id="mdViewerDownload" aria-label="下载原文" title="下载原文">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5.5 19.5h13"/></svg>
+      </button>
+    </div>
   </header>
   <div id="mdViewerStatus" class="md-viewer-status" role="status" aria-live="polite"></div>
   <div class="md-viewer-body" id="mdViewerBody"></div>
   <div class="md-viewer-foot">
-    <div class="md-viewer-ext" id="mdViewerExt" hidden>
-      <button class="btn" type="button" id="mdViewerCopy">复制原文</button>
-      <button class="btn" type="button" id="mdViewerDownload">下载原文</button>
-    </div>
     <div class="md-viewer-actions" role="group" aria-label="查看模式">
       <button class="md-viewer-mode" type="button" id="mdViewerPreview" aria-controls="mdViewerBody" aria-pressed="true" data-ripple>预览</button>
       <button class="md-viewer-mode" type="button" id="mdViewerRaw" aria-controls="mdViewerBody" aria-pressed="false" data-ripple>原文</button>

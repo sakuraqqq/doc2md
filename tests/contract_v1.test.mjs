@@ -9733,3 +9733,110 @@ test('卡 080 查看器与结果菜单', async (t) => {
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+
+/* 卡 081 · 预览器操作区收口（B104 退修）
+ * 口径（2026-12-03 拍板）：复制/下载原文进 .md-viewer-bar 右侧并图标化（ID 不变）；
+ * .md-viewer-foot 只留「预览 | 原文」一行 ⇒ foot 高度由 123px 降到 ≤83px，正文多出 ≥40px。
+ * ⚠️ 只量「位置与尺寸」，不量具体像素色值 —— 颜色归 080-5 / 080-6 / 080-7。 */
+test('卡 081 预览器操作区收口', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html');
+
+    const measure = () =>
+      page.evaluate(() => {
+        const box = (el) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { w: +r.width.toFixed(1), h: +r.height.toFixed(1), x: +r.x.toFixed(1), y: +r.y.toFixed(1), bottom: +r.bottom.toFixed(1), right: +r.right.toFixed(1) };
+        };
+        const foot = document.querySelector('.md-viewer-foot');
+        const segments = [...document.querySelectorAll('.md-viewer-actions button')].map(box);
+        return {
+          theme: document.documentElement.dataset.theme,
+          bar: box(document.querySelector('.md-viewer-bar')),
+          name: box(document.getElementById('mdViewerName')),
+          nameText: document.getElementById('mdViewerName').textContent,
+          copy: box(document.getElementById('mdViewerCopy')),
+          download: box(document.getElementById('mdViewerDownload')),
+          extInBar: !!document.querySelector('.md-viewer-bar #mdViewerExt'),
+          extInFoot: !!document.querySelector('.md-viewer-foot #mdViewerExt'),
+          labels: ['mdViewerCopy', 'mdViewerDownload'].map((id) => document.getElementById(id)?.getAttribute('aria-label') || ''),
+          foot: box(foot),
+          footGroups: [...foot.children].filter((child) => !child.hidden && child.getBoundingClientRect().height > 0).length,
+          segments,
+          menuCount: document.querySelectorAll('#mdViewerMore, #mdViewerMenu').length,
+          body: box(document.getElementById('mdViewerBody')),
+        };
+      });
+
+    for (const theme of ['dark', 'light']) {
+      await t.test('081-' + (theme === 'dark' ? '1' : '4') + ' ' + theme + '：复制/下载在顶栏右侧，各 ≥44×44', async () => {
+        await closeViewer(page);
+        if (theme === 'light') {
+          await page.click('#tab-settings');
+          await page.emulateMedia({ colorScheme: 'light' });
+          await page.click('[data-theme-set="light"]');
+          await page.waitForTimeout(80);
+          await page.click('#tab-convert');
+        }
+        await openExternalInPage(page, { name: 'card081.md', text: '# 标题\n\n正文' });
+        await page.waitForTimeout(80);
+        const m = await measure();
+        assert.equal(m.theme, theme, '主题未落定：' + m.theme);
+        assert.ok(m.copy && m.download, '复制/下载按钮缺失');
+        for (const [id, rect] of [['mdViewerCopy', m.copy], ['mdViewerDownload', m.download]]) {
+          assert.ok(rect.w >= 44 && rect.h >= 44, id + ' 触控不足：' + rect.w + '×' + rect.h);
+          assert.ok(rect.y >= m.bar.y - 0.5 && rect.bottom <= m.bar.bottom + 0.5,
+            id + ' 不在顶栏内：rect ' + rect.y + '–' + rect.bottom + ' vs bar ' + m.bar.y + '–' + m.bar.bottom);
+          assert.ok(rect.x >= m.bar.x && rect.right <= m.bar.right + 0.5, id + ' 超出顶栏横向范围');
+        }
+        assert.ok(m.copy.x > m.name.x, '图标未排在文件名右侧');
+        assert.ok(m.name.w >= 100, '文件名被挤到 ' + m.name.w + 'px（两行/单行规则被破坏）');
+        assert.equal(m.nameText, 'card081.md');
+        assert.equal(m.extInBar, true, '#mdViewerCopy/#mdViewerDownload 容器不在 .md-viewer-bar 里');
+        assert.deepEqual(m.labels, ['复制原文', '下载原文'], '图标缺 aria-label：' + JSON.stringify(m.labels));
+      });
+
+      await t.test('081-' + (theme === 'dark' ? '2' : '5') + ' ' + theme + '：底栏只剩一行且 ≤83px，两段等宽', async () => {
+        const m = await measure();
+        assert.equal(m.extInFoot, false, '#mdViewerExt 仍在 .md-viewer-foot 内');
+        assert.equal(m.footGroups, 1, '底栏有 ' + m.footGroups + ' 组可见行（只允许「预览 | 原文」一组）');
+        assert.ok(m.foot.h <= 83, '底栏高度 ' + m.foot.h + ' > 83（基线 123，需 −≥40）');
+        assert.equal(m.segments.length, 2, '模式按钮不是两个：' + m.segments.length);
+        const [left, right] = m.segments;
+        assert.equal(left.y, right.y, '模式按钮未并排');
+        assert.ok(Math.abs(left.w - right.w) <= 2, '两段宽度差 ' + Math.abs(left.w - right.w) + ' > 2');
+        assert.ok(left.h >= 44 && right.h >= 44, '模式按钮触控不足：' + left.h + ' / ' + right.h);
+        assert.equal(m.menuCount, 0, '#mdViewerMore / #mdViewerMenu 仍有 DOM');
+        assert.ok(m.body.h >= m.foot.h * 6, '正文区被底栏挤压：body ' + m.body.h);
+      });
+    }
+
+    await t.test('081-3 内部打开（非外部）不显示复制/下载，外部打开显示', async () => {
+      await closeViewer(page);
+      const internal = await page.evaluate(() => {
+        const ext = document.getElementById('mdViewerExt');
+        return { hiddenAfterClose: ext.hidden };
+      });
+      assert.equal(internal.hiddenAfterClose, true, '关闭查看器后复制/下载应保持隐藏');
+      await openExternalInPage(page, { name: 'card081b.md', text: 'plain' });
+      const shown = await page.evaluate(() => ({
+        hidden: document.getElementById('mdViewerExt').hidden,
+        visible: [...document.querySelectorAll('#mdViewerCopy, #mdViewerDownload')].every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        }),
+      }));
+      assert.equal(shown.hidden, false, '外部打开时复制/下载未显示');
+      assert.equal(shown.visible, true, '复制/下载不可见（尺寸为 0）');
+    });
+
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
