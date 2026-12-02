@@ -9740,6 +9740,8 @@ test('卡 080 查看器与结果菜单', async (t) => {
  * .md-viewer-foot 只留「预览 | 原文」一行 ⇒ foot 高度由 123px 降到 ≤83px，正文多出 ≥40px。
  * ⚠️ 只量「位置与尺寸」，不量具体像素色值 —— 颜色归 080-5 / 080-6 / 080-7。 */
 test('卡 081 预览器操作区收口', async (t) => {
+  // 深浅两态的正文容器必须同一套排版（第 4 项之二）：深色实测值在 081-1 里取，浅色在 081-6 里比对。
+  let darkPaperPad = null;
   const server = await startServer(ROOT);
   let browser;
   try {
@@ -9771,6 +9773,12 @@ test('卡 081 预览器操作区收口', async (t) => {
           segments,
           menuCount: document.querySelectorAll('#mdViewerMore, #mdViewerMenu').length,
           body: box(document.getElementById('mdViewerBody')),
+          paper: (() => {
+            const el = document.querySelector('#mdViewerBody .md-preview');
+            if (!el) return null;
+            const s = getComputedStyle(el);
+            return { bg: s.backgroundColor, bw: s.borderTopWidth, bs: s.borderTopStyle, br: s.borderTopLeftRadius, shadow: s.boxShadow, pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].join(' ') };
+          })(),
         };
       });
 
@@ -9800,6 +9808,7 @@ test('卡 081 预览器操作区收口', async (t) => {
         assert.equal(m.nameText, 'card081.md');
         assert.equal(m.extInBar, true, '#mdViewerCopy/#mdViewerDownload 容器不在 .md-viewer-bar 里');
         assert.deepEqual(m.labels, ['复制原文', '下载原文'], '图标缺 aria-label：' + JSON.stringify(m.labels));
+        if (theme === 'dark') darkPaperPad = m.paper && m.paper.pad;
       });
 
       await t.test('081-' + (theme === 'dark' ? '2' : '5') + ' ' + theme + '：底栏只剩一行且 ≤83px，两段等宽', async () => {
@@ -9866,7 +9875,10 @@ test('卡 081 预览器操作区收口', async (t) => {
         assert.ok(m.borderWidth === '0px' || m.borderStyle === 'none', label + ' 仍有边框：' + m.borderWidth + ' / ' + m.borderStyle);
         assert.equal(m.radius, '0px', label + ' 仍有圆角：' + m.radius);
         assert.equal(m.shadow, 'none', label + ' 仍有投影：' + m.shadow);
-        assert.equal(m.padding, '20px 18px 20px 18px', label + ' 内边距被改动：' + m.padding);
+        // 卡 081 第 4 项之二（2026-12-03 真机复验）：内边距必须与深色一致 —— 两边都是 0，
+        // 排版由 .md-viewer-body 统一负责；留 20px/18px 会让正文比「已打开：…」行右移且顶部更高。
+        assert.equal(m.padding, '0px 0px 0px 0px', label + ' 内边距未与深色对齐（应为 0）：' + m.padding);
+        assert.equal(m.padding, darkPaperPad, label + ' 内边距与深色不一致：' + m.padding + ' vs 深色 ' + darkPaperPad);
       };
       const preview = await flatOf('#mdViewerBody .md-preview');
       assertFlat('预览', preview);
