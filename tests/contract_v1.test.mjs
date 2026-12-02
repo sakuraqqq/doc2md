@@ -9972,6 +9972,67 @@ test('卡 081 预览器操作区收口', async (t) => {
       });
     });
 
+    /* 卡 081 · 复制成功的图标态反馈（2026-12-03 真机要求）：
+     * 判据 —— 复制成功后按钮进 .is-copied 态：**复制图标让位给对勾**、底色高亮、浮层报「已复制」；
+     *        约 1.5s 后自动还原（对勾收起、复制图标回来、底色回常态）。 */
+    await t.test('081-8 复制成功的图标态反馈：对勾 + 高亮，约 1.5s 后还原', async () => {
+      await closeViewer(page);
+      await page.click('#tab-convert');
+      await page.evaluate(() => {
+        window.__copied = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: (t) => { window.__copied = t; return Promise.resolve(); } },
+        });
+      });
+      const previewLink = page.locator('#results .row-preview').first();
+      await previewLink.waitFor({ state: 'visible', timeout: 8000 });
+      await previewLink.click();
+      await page.waitForSelector('#mdViewer:not([hidden])');
+      await page.waitForTimeout(80);
+      await page.click('#mdViewerCopy');
+      await page.waitForTimeout(250);
+      const after = await page.evaluate(() => {
+        const copy = document.getElementById('mdViewerCopy');
+        const download = document.getElementById('mdViewerDownload');
+        const toasts = [...document.querySelectorAll('[role="status"]')]
+          .filter((el) => el.style && el.style.position === 'fixed')
+          .map((el) => ({ text: el.textContent, visible: getComputedStyle(el).display !== 'none' }));
+        return {
+          copyClass: copy.className,
+          copyStyle: copy.getAttribute('style') || '',
+          downloadClass: download.className,
+          copyBg: getComputedStyle(copy).backgroundColor,
+          downloadBg: getComputedStyle(download).backgroundColor,
+          copyIcon: getComputedStyle(copy.querySelector('.icon-copy')).display,
+          checkIcon: getComputedStyle(copy.querySelector('.icon-check')).display,
+          toasts,
+        };
+      });
+      // ① 成功当刻：按钮进 .is-copied 态 ⇒ 复制图标隐藏、对勾显示、底色高亮
+      assert.equal(/is-copied/.test(after.copyClass), true, '复制成功后没有进入 is-copied（对勾）态：' + after.copyClass);
+      assert.equal(after.copyStyle, '', '复制按钮被写入了内联样式：' + after.copyStyle);
+      assert.equal(after.checkIcon, 'block', '复制成功后没有显示对勾图标：' + after.checkIcon);
+      assert.equal(after.copyIcon, 'none', '复制成功后复制图标没让位给对勾：' + after.copyIcon);
+      assert.notEqual(after.copyBg, after.downloadBg, '复制成功的高亮底色没出现：' + after.copyBg + ' vs ' + after.downloadBg);
+      assert.equal(/is-copied/.test(after.downloadClass), false, '下载按钮出现残留状态：' + after.downloadClass);
+      const toast = after.toasts.find((t) => t.visible && /已复制/.test(t.text));
+      assert.ok(toast, '复制成功后没有浮层反馈：' + JSON.stringify(after.toasts));
+      assert.equal(await page.evaluate(() => window.__copied !== null), true, '复制没有写入剪贴板');
+
+      // ② 约 1.5s 后自动还原：对勾收起、复制图标回来、底色回到常态
+      await page.waitForTimeout(1400);
+      const restored = await page.evaluate(() => {
+        const copy = document.getElementById('mdViewerCopy');
+        const shown = (sel) => getComputedStyle(copy.querySelector(sel)).display;
+        return { cls: copy.className, copyIcon: shown('.icon-copy'), checkIcon: shown('.icon-check'), bg: getComputedStyle(copy).backgroundColor };
+      });
+      assert.equal(/is-copied/.test(restored.cls), false, '对勾没有在 ~1.5s 后收起：' + restored.cls);
+      assert.equal(restored.copyIcon, 'block', '复制图标没有还原：' + restored.copyIcon);
+      assert.equal(restored.checkIcon, 'none', '对勾没有收起：' + restored.checkIcon);
+      assert.equal(restored.bg, after.downloadBg, '还原后底色仍与下载不一致：' + restored.bg);
+    });
+
   } finally {
     try { await browser?.close(); } finally { await server.close(); }
   }

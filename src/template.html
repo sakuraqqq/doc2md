@@ -406,7 +406,12 @@
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; }
   .md-viewer-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .md-viewer-icon:active { background: var(--icon-bg); }
+  /* 复制成功：图标当场换成对勾并高亮 ~1.5s 再自动恢复（2026-12-03 真机要求：只有聚焦框不够，
+   * 要有"办成了"的动静）。对勾与复制图标同时在同一按钮里，纯 CSS 切换，不改 DOM 结构。 */
+  .md-viewer-icon .icon-check { display: none; }
   .md-viewer-icon.is-copied { background: var(--icon-bg); color: var(--success); }
+  .md-viewer-icon.is-copied .icon-copy { display: none; }
+  .md-viewer-icon.is-copied .icon-check { display: block; }
   .md-viewer-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .batch-bar { position: fixed; left: 12px; right: 12px; z-index: 15; bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px); margin: 0 auto; max-width: 928px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
   .batch-spacer { flex: 0 0 auto; }
@@ -1286,7 +1291,8 @@
     <span class="md-viewer-name" id="mdViewerName"></span>
     <div class="md-viewer-ext" id="mdViewerExt" hidden>
       <button class="md-viewer-icon" type="button" id="mdViewerCopy" aria-label="复制原文" title="复制原文">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg>
+        <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg>
+        <svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
       </button>
       <button class="md-viewer-icon" type="button" id="mdViewerDownload" aria-label="下载原文" title="下载原文">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5.5 19.5h13"/></svg>

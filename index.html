@@ -406,7 +406,12 @@
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; }
   .md-viewer-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .md-viewer-icon:active { background: var(--icon-bg); }
+  /* 复制成功：图标当场换成对勾并高亮 ~1.5s 再自动恢复（2026-12-03 真机要求：只有聚焦框不够，
+   * 要有"办成了"的动静）。对勾与复制图标同时在同一按钮里，纯 CSS 切换，不改 DOM 结构。 */
+  .md-viewer-icon .icon-check { display: none; }
   .md-viewer-icon.is-copied { background: var(--icon-bg); color: var(--success); }
+  .md-viewer-icon.is-copied .icon-copy { display: none; }
+  .md-viewer-icon.is-copied .icon-check { display: block; }
   .md-viewer-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .batch-bar { position: fixed; left: 12px; right: 12px; z-index: 15; bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px); margin: 0 auto; max-width: 928px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
   .batch-spacer { flex: 0 0 auto; }
@@ -1286,7 +1291,8 @@
     <span class="md-viewer-name" id="mdViewerName"></span>
     <div class="md-viewer-ext" id="mdViewerExt" hidden>
       <button class="md-viewer-icon" type="button" id="mdViewerCopy" aria-label="复制原文" title="复制原文">
-        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg>
+        <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg>
+        <svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
       </button>
       <button class="md-viewer-icon" type="button" id="mdViewerDownload" aria-label="下载原文" title="下载原文">
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5.5 19.5h13"/></svg>
@@ -3912,8 +3918,7 @@ ${xlsxRowsToMd(kept)}`);
     }
     if (!btn) return;
     if (!btn.textContent.trim()) {
-      btn.classList.add("is-copied");
-      setTimeout(() => btn.classList.remove("is-copied"), 1500);
+      flashCopied(btn);
       return;
     }
     const old = btn.textContent;
@@ -4407,6 +4412,19 @@ ${xlsxRowsToMd(kept)}`);
     else renderViewerRaw();
     mdViewerBody.dataset.mode = mode;
   }
+  var COPY_FLASH_MS = 1500;
+  var copyFlashTimers = /* @__PURE__ */ new WeakMap();
+  function flashCopied(btn) {
+    if (!btn) return;
+    btn.classList.add("is-copied");
+    clearTimeout(copyFlashTimers.get(btn));
+    copyFlashTimers.set(btn, setTimeout(() => btn.classList.remove("is-copied"), COPY_FLASH_MS));
+  }
+  function clearCopiedFlash(btn) {
+    if (!btn) return;
+    clearTimeout(copyFlashTimers.get(btn));
+    btn.classList.remove("is-copied");
+  }
   var VIEWER_ACTIONS = {
     convert: { copy: true, download: true, copyLabel: "\u590D\u5236 Markdown", downloadLabel: "\u4E0B\u8F7D Markdown" },
     files: { copy: true, download: false, copyLabel: "\u590D\u5236\u539F\u6587", downloadLabel: "\u4E0B\u8F7D\u539F\u6587" },
@@ -4463,7 +4481,10 @@ ${xlsxRowsToMd(kept)}`);
     searchPage.inert = false;
     document.body.classList.remove("md-viewer-open");
     if (mdViewerExt) mdViewerExt.hidden = true;
-    if (mdViewerCopy) mdViewerCopy.hidden = true;
+    if (mdViewerCopy) {
+      mdViewerCopy.hidden = true;
+      clearCopiedFlash(mdViewerCopy);
+    }
     if (mdViewerDownload) mdViewerDownload.hidden = true;
     viewerState = null;
     restoreViewerFocus();
@@ -5523,23 +5544,32 @@ ${xlsxRowsToMd(kept)}`);
     playReveal(vt, o);
     return vt;
   }
-  function copyViewerRaw() {
-    if (!viewerState) return;
+  function copyExternalOriginalNative() {
     const plugin = nativePluginObject();
-    if (viewerState.entry === "external" && plugin && typeof plugin.copyPendingOriginal === "function") {
-      plugin.copyPendingOriginal().then((res) => {
-        if (res && res.copied) {
-          setStatus(res.verified ? "\u2705 \u5DF2\u590D\u5236\u539F\u6587\uFF08" + res.chars + " \u5B57\u7B26\uFF0C\u56DE\u8BFB\u6821\u9A8C\u901A\u8FC7\uFF09" : "\u590D\u5236\u540E\u56DE\u8BFB\u4E0D\u4E00\u81F4 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u590D\u6838", !res.verified);
-        } else setStatus("\u6587\u4EF6\u8FC7\u5927\uFF0C\u590D\u5236\u5DF2\u53D6\u6D88 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
-      }).catch(() => setStatus("\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true));
-      return;
-    }
+    if (!plugin || typeof plugin.copyPendingOriginal !== "function") return false;
+    plugin.copyPendingOriginal().then((res) => {
+      if (!res || !res.copied) {
+        setStatus("\u6587\u4EF6\u8FC7\u5927\uFF0C\u590D\u5236\u5DF2\u53D6\u6D88 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
+        return;
+      }
+      flashCopied(mdViewerCopy);
+      setStatus(res.verified ? "\u2705 \u5DF2\u590D\u5236\u539F\u6587\uFF08" + res.chars + " \u5B57\u7B26\uFF0C\u56DE\u8BFB\u6821\u9A8C\u901A\u8FC7\uFF09" : "\u590D\u5236\u540E\u56DE\u8BFB\u4E0D\u4E00\u81F4 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u590D\u6838", !res.verified);
+    }).catch(() => setStatus("\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true));
+    return true;
+  }
+  function copyViewerText() {
     if (viewerState.truncated) {
       setStatus("\u6587\u4EF6\u8FC7\u5927\uFF1A\u590D\u5236\u4EC5\u652F\u6301 \u22641 MiB\uFF0C\u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6", true);
       return;
     }
     const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
-    copyText(text, mdViewerCopy).catch(() => setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
+    const done = viewerState.entry === "files" ? "\u2705 \u5DF2\u590D\u5236\u539F\u6587" : "\u2705 \u5DF2\u590D\u5236 Markdown";
+    copyText(text, mdViewerCopy).then(() => nativeNotice(done)).catch(() => nativeNotice("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
+  }
+  function copyViewerRaw() {
+    if (!viewerState) return;
+    if (viewerState.entry === "external" && copyExternalOriginalNative()) return;
+    copyViewerText();
   }
   function handleSavedOriginal(res) {
     const bytes = res && res.bytes || 0;

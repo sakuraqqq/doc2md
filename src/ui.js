@@ -220,10 +220,10 @@ export async function copyText(text, btn) {
     if (!ok) throw new Error('复制失败：剪贴板不可用');
   }
   if (!btn) return;
-  // 卡 081：顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，改用一帧高亮。
+  // 卡 081：顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，
+  // 所以走图标态反馈：复制图标 → 对勾，约 1.5s 后自动还原（2026-12-03 真机要求）。
   if (!btn.textContent.trim()) {
-    btn.classList.add('is-copied');
-    setTimeout(() => btn.classList.remove('is-copied'), 1500);
+    flashCopied(btn);
     return;
   }
   const old = btn.textContent;
@@ -813,6 +813,22 @@ function renderViewerMode(mode) {
   mdViewerBody.dataset.mode = mode;
 }
 
+/* 复制成功的图标态反馈：复制图标 → 对勾（.is-copied 由 CSS 切换图标 + 高亮），1.5s 自动还原。
+ * 只作用于图标按钮；文字按钮仍走「✅ 已复制」文案替换（既有行为不变）。 */
+const COPY_FLASH_MS = 1500;
+const copyFlashTimers = new WeakMap();
+function flashCopied(btn) {
+  if (!btn) return;
+  btn.classList.add('is-copied');
+  clearTimeout(copyFlashTimers.get(btn));
+  copyFlashTimers.set(btn, setTimeout(() => btn.classList.remove('is-copied'), COPY_FLASH_MS));
+}
+function clearCopiedFlash(btn) {
+  if (!btn) return;
+  clearTimeout(copyFlashTimers.get(btn));
+  btn.classList.remove('is-copied');
+}
+
 /* 卡 081 · 三入口的按钮集合（2026-12-03 用户口径）：
  *   · 转换 Tab 进预览 ⇒ 复制 + 下载（下载的是本次转换出的 Markdown，不是源文件）
  *   · 文件 Tab 进预览 ⇒ 只复制（文件本来就在手机公共文件夹里，再给「下载」是重复动作）
@@ -877,7 +893,7 @@ function closeMarkdownViewer() {
   searchPage.inert = false;
   document.body.classList.remove('md-viewer-open');
   if (mdViewerExt) mdViewerExt.hidden = true;
-  if (mdViewerCopy) mdViewerCopy.hidden = true;
+  if (mdViewerCopy) { mdViewerCopy.hidden = true; clearCopiedFlash(mdViewerCopy); }
   if (mdViewerDownload) mdViewerDownload.hidden = true;
   viewerState = null;
   restoreViewerFocus();
@@ -2000,30 +2016,44 @@ export async function switchTheme(choice, btn) {
 }
 /** 三 Tab + 外观 + 文件页空态的接线（模块顶层执行：bundle 注入 body 尾部，DOM 已就绪）
  * ⚠️ 拆成 initTabs / initTheme 三个小函数：合并写时 initShell 的圈复杂度 17（阈值 10）会被 metrics 判红。 */
-function copyViewerRaw() {
-  if (!viewerState) return;
-  // C4：**外部入口**才有原生 pending 原文 ⇒ 只有它走原生剪贴板（≤1 MiB；超限/已截断可见拒绝）。
-  // 转换/文件 Tab 是页面内文本，走通用复制（原生 pending 在这两个入口恒为空）。
+/** C4：外部入口的原生剪贴板（≤1 MiB，写后回读自检）。返回 true = 已接手，调用方别再走通用复制。 */
+function copyExternalOriginalNative() {
   const plugin = nativePluginObject();
-  if (viewerState.entry === 'external' && plugin && typeof plugin.copyPendingOriginal === 'function') {
-    plugin
-      .copyPendingOriginal()
-      .then((res) => {
-        if (res && res.copied) {
-          setStatus(res.verified
-            ? '✅ 已复制原文（' + res.chars + ' 字符，回读校验通过）'
-            : '复制后回读不一致 —— 请用「下载原文」复核', !res.verified);
-        } else setStatus('文件过大，复制已取消 —— 请用「下载原文」', true);
-      })
-      .catch(() => setStatus('复制失败 —— 请用「下载原文」', true));
-    return;
-  }
+  if (!plugin || typeof plugin.copyPendingOriginal !== 'function') return false;
+  plugin
+    .copyPendingOriginal()
+    .then((res) => {
+      if (!res || !res.copied) {
+        setStatus('文件过大，复制已取消 —— 请用「下载原文」', true);
+        return;
+      }
+      flashCopied(mdViewerCopy);
+      setStatus(res.verified
+        ? '✅ 已复制原文（' + res.chars + ' 字符，回读校验通过）'
+        : '复制后回读不一致 —— 请用「下载原文」复核', !res.verified);
+    })
+    .catch(() => setStatus('复制失败 —— 请用「下载原文」', true));
+  return true;
+}
+
+/** 页面内文本（转换 / 文件 Tab）：走通用复制，成功反馈 = 对勾 + 浮层（与「下载」同一套观感）。 */
+function copyViewerText() {
   if (viewerState.truncated) {
     setStatus('文件过大：复制仅支持 ≤1 MiB，请用「下载原文」导出完整文件', true);
     return;
   }
   const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
-  copyText(text, mdViewerCopy).catch(() => setStatus('复制失败：剪贴板不可用', true));
+  const done = viewerState.entry === 'files' ? '✅ 已复制原文' : '✅ 已复制 Markdown';
+  copyText(text, mdViewerCopy)
+    .then(() => nativeNotice(done))
+    .catch(() => nativeNotice('复制失败：剪贴板不可用', true));
+}
+
+function copyViewerRaw() {
+  if (!viewerState) return;
+  // 只有外部入口有原生 pending 原文；转换/文件 Tab 是页面内文本（pending 恒空）
+  if (viewerState.entry === 'external' && copyExternalOriginalNative()) return;
+  copyViewerText();
 }
 function handleSavedOriginal(res) {
   const bytes = (res && res.bytes) || 0;
