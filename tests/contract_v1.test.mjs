@@ -9840,9 +9840,11 @@ test('卡 081 预览器操作区收口', async (t) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.height > 0;
         }),
+        labels: ['mdViewerCopy', 'mdViewerDownload'].map((id) => document.getElementById(id).getAttribute('aria-label')),
       }));
       assert.equal(shown.hidden, false, '外部打开时复制/下载未显示');
       assert.equal(shown.visible, true, '复制/下载不可见（尺寸为 0）');
+      assert.deepEqual(shown.labels, ['复制原文', '下载原文'], '外部入口文案被改：' + JSON.stringify(shown.labels));
     });
     /* 卡 081 追加第 4 项（2026-12-03 用户验收）：浅色**不再保留整块纸页卡片** —— 正文直接铺在页底，
      * 与深色同构。判据是四个"零"（背景透明 / 边框 0 / 圆角 0 / 无投影），不是"看着不显眼"：
@@ -9886,6 +9888,88 @@ test('卡 081 预览器操作区收口', async (t) => {
       const raw = await flatOf('#mdViewerBody .md-viewer-raw');
       assertFlat('原文', raw);
       assert.ok(Math.abs(preview.height - raw.height) <= 2, '两态高度差 ' + Math.abs(preview.height - raw.height) + '（' + preview.height + ' / ' + raw.height + '）');
+    });
+
+    /* 卡 081 · 三入口的按钮集合（2026-12-03 用户口径）：
+     *   转换 Tab ⇒ 复制 + 下载（下载的是转换出的 Markdown）
+     *   文件 Tab ⇒ 只复制（文件已在手机公共文件夹，重复给「下载」没意义）
+     *   外部「打开方式」⇒ 复制 + 下载（081-3 已断言）
+     * ⚠️ 这里断言的是「可见性 + 文案」，不是「元素存在」—— 单按钮入口必须真的只剩一个按钮。 */
+    await t.test('081-7 三入口按钮集合：转换=复制+下载 · 文件=只复制 · 外部=复制+下载', async () => {
+      const buttonState = () =>
+        page.evaluate(() => {
+          const read = (id) => {
+            const el = document.getElementById(id);
+            const r = el.getBoundingClientRect();
+            return { visible: !el.hidden && r.width > 0 && r.height > 0, label: el.getAttribute('aria-label') };
+          };
+          return { ext: document.getElementById('mdViewerExt').hidden, copy: read('mdViewerCopy'), download: read('mdViewerDownload') };
+        });
+
+      // ① 转换 Tab 进预览：复制 + 下载，文案是 Markdown
+      await closeViewer(page);
+      await page.click('#tab-convert');
+      await page.setInputFiles('#fileInput', { name: 'card081-entry.txt', mimeType: 'text/plain', buffer: Buffer.from('# entry') });
+      const previewLink = page.locator('#results .row-preview').first();
+      await previewLink.waitFor({ state: 'visible', timeout: 8000 });
+      await previewLink.click();
+      await page.waitForSelector('#mdViewer:not([hidden])');
+      await page.waitForTimeout(80);
+      const convert = await buttonState();
+      assert.equal(convert.ext, false, '转换入口未显示按钮容器');
+      assert.equal(convert.copy.visible, true, '转换入口缺「复制」');
+      assert.equal(convert.download.visible, true, '转换入口缺「下载」');
+      assert.deepEqual([convert.copy.label, convert.download.label], ['复制 Markdown', '下载 Markdown'], '转换入口文案不是 Markdown：' + JSON.stringify([convert.copy.label, convert.download.label]));
+      assert.equal(await page.evaluate(() => document.getElementById('mdViewerBody').textContent.includes('entry')), true, '转换入口没打开对应内容');
+
+      // ② 文件 Tab 进预览：只剩「复制」（历史记录 = 已在公共文件夹里的 .md）
+      await closeViewer(page);
+      await page.evaluate(async () => {
+        window.__prevCapacitor = window.Capacitor;
+        window.Capacitor = {
+          Plugins: {
+            Doc2mdNative: {
+              historySupport: async () => ({ supported: true, sdkInt: 34 }),
+              historyLoad: async () => ({
+                ok: true,
+                json: JSON.stringify({
+                  schemaVersion: 1,
+                  keepHistory: true,
+                  records: [{ id: '22222222-2222-4222-8222-222222222222', name: 'saved.md', uri: 'content://card081/saved', bytes: 32, mime: 'text/markdown', kind: 'md', createdAt: Date.now() }],
+                }),
+              }),
+              historySave: async () => ({ ok: true }),
+              historyCheck: async ({ uris }) => ({ ok: true, results: uris.map((uri) => ({ uri, exists: true })) }),
+              readContentUri: async () => ({ ok: true, text: '# 已保存\n\n文件 Tab 记录', truncated: false }),
+            },
+          },
+        };
+        const h = window.__doc2md.history;
+        h.__setBackend('native');
+        await h.load();
+        await h.refresh();
+        document.getElementById('tab-files').click();
+        await new Promise((resolve) => setTimeout(resolve, 260));
+      });
+      await page.locator('#filesList .file-row .file-main').first().click();
+      await page.waitForSelector('#mdViewer:not([hidden])');
+      await page.waitForTimeout(80);
+      const files = await buttonState();
+      assert.equal(files.ext, false, '文件入口把按钮容器也藏了（应留「复制」）');
+      assert.equal(files.copy.visible, true, '文件入口缺「复制」');
+      assert.equal(files.download.visible, false, '文件入口仍显示「下载」（文件已在公共文件夹）');
+      assert.equal(files.copy.label, '复制原文');
+      assert.equal(await page.evaluate(() => document.getElementById('mdViewerBody').textContent.includes('文件 Tab 记录')), true, '文件入口没打开记录内容');
+
+      // 还原宿主环境，避免影响后续用例
+      await closeViewer(page);
+      await page.evaluate(async () => {
+        window.Capacitor = window.__prevCapacitor;
+        const h = window.__doc2md.history;
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        await h.refresh();
+      });
     });
 
   } finally {

@@ -4407,12 +4407,40 @@ ${xlsxRowsToMd(kept)}`);
     else renderViewerRaw();
     mdViewerBody.dataset.mode = mode;
   }
+  var VIEWER_ACTIONS = {
+    convert: { copy: true, download: true, copyLabel: "\u590D\u5236 Markdown", downloadLabel: "\u4E0B\u8F7D Markdown" },
+    files: { copy: true, download: false, copyLabel: "\u590D\u5236\u539F\u6587", downloadLabel: "\u4E0B\u8F7D\u539F\u6587" },
+    external: { copy: true, download: true, copyLabel: "\u590D\u5236\u539F\u6587", downloadLabel: "\u4E0B\u8F7D\u539F\u6587" }
+  };
+  function viewerActionsFor(entry) {
+    return VIEWER_ACTIONS[entry] || VIEWER_ACTIONS.external;
+  }
+  function applyViewerActions(entry) {
+    const actions = viewerActionsFor(entry);
+    if (mdViewerExt) mdViewerExt.hidden = !(actions.copy || actions.download);
+    if (mdViewerCopy) {
+      mdViewerCopy.hidden = !actions.copy;
+      mdViewerCopy.setAttribute("aria-label", actions.copyLabel);
+      mdViewerCopy.title = actions.copyLabel;
+    }
+    if (mdViewerDownload) {
+      mdViewerDownload.hidden = !actions.download;
+      mdViewerDownload.setAttribute("aria-label", actions.downloadLabel);
+      mdViewerDownload.title = actions.downloadLabel;
+    }
+  }
+  function markdownNameOf(name) {
+    const base = String(name || "document");
+    const dot = base.lastIndexOf(".");
+    return (dot > 0 ? base.slice(0, dot) : base) + ".md";
+  }
   function openMarkdownViewer(state2, trigger) {
     if (!mdViewer) return;
     viewerState = state2;
+    viewerState.entry = state2.entry || (state2.external ? "external" : "convert");
     viewerTrigger = trigger || document.activeElement;
     if (mdViewerName) mdViewerName.textContent = state2.fileName;
-    if (mdViewerExt) mdViewerExt.hidden = !state2.external;
+    applyViewerActions(viewerState.entry);
     mdViewer.hidden = false;
     searchPage.inert = true;
     document.body.classList.add("md-viewer-open");
@@ -4435,6 +4463,8 @@ ${xlsxRowsToMd(kept)}`);
     searchPage.inert = false;
     document.body.classList.remove("md-viewer-open");
     if (mdViewerExt) mdViewerExt.hidden = true;
+    if (mdViewerCopy) mdViewerCopy.hidden = true;
+    if (mdViewerDownload) mdViewerDownload.hidden = true;
     viewerState = null;
     restoreViewerFocus();
     viewerTrigger = null;
@@ -4601,7 +4631,7 @@ ${xlsxRowsToMd(kept)}`);
       menu.appendChild(btn);
     };
     if (row.success) {
-      add("\u67E5\u770B Markdown", () => openMarkdownViewer({ fileName: row.file.name, text: row.text }, row.menuBtn));
+      add("\u67E5\u770B Markdown", () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, row.menuBtn));
       add("\u590D\u5236 Markdown", (btn) => {
         copyText(row.text, btn).then(() => setStatus("\u2705 \u5DF2\u590D\u5236\uFF1A" + row.file.name)).catch(() => setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
       });
@@ -4688,7 +4718,7 @@ ${xlsxRowsToMd(kept)}`);
       preview.textContent = "\u67E5\u770B\u9884\u89C8 \u203A";
       preview.addEventListener("click", (e) => {
         e.stopPropagation();
-        openMarkdownViewer({ fileName: row.file.name, text: row.text }, preview);
+        openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, preview);
       });
       sub.appendChild(preview);
       const ta = document.createElement("textarea");
@@ -4734,7 +4764,7 @@ ${xlsxRowsToMd(kept)}`);
     if (!row.success) return;
     card.addEventListener("click", (e) => {
       if (e.target.closest("button,input,textarea,.row-menu")) return;
-      openMarkdownViewer({ fileName: row.file.name, text: row.text }, card);
+      openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, card);
     });
   }
   var ROW_ENTER_MS = 240;
@@ -5496,7 +5526,7 @@ ${xlsxRowsToMd(kept)}`);
   function copyViewerRaw() {
     if (!viewerState) return;
     const plugin = nativePluginObject();
-    if (plugin && typeof plugin.copyPendingOriginal === "function") {
+    if (viewerState.entry === "external" && plugin && typeof plugin.copyPendingOriginal === "function") {
       plugin.copyPendingOriginal().then((res) => {
         if (res && res.copied) {
           setStatus(res.verified ? "\u2705 \u5DF2\u590D\u5236\u539F\u6587\uFF08" + res.chars + " \u5B57\u7B26\uFF0C\u56DE\u8BFB\u6821\u9A8C\u901A\u8FC7\uFF09" : "\u590D\u5236\u540E\u56DE\u8BFB\u4E0D\u4E00\u81F4 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u590D\u6838", !res.verified);
@@ -5531,15 +5561,19 @@ ${xlsxRowsToMd(kept)}`);
   function downloadViewerRaw() {
     if (!viewerState) return;
     const plugin = nativePluginObject();
-    if (plugin && typeof plugin.savePendingOriginal === "function") {
-      saveNativeOriginal();
+    if (viewerState.entry === "external") {
+      if (plugin && typeof plugin.savePendingOriginal === "function") {
+        saveNativeOriginal();
+        return;
+      }
+      if (viewerState.truncated) {
+        setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
+        return;
+      }
+      saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
       return;
     }
-    if (viewerState.truncated) {
-      setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
-      return;
-    }
-    saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
+    saveExternalText(markdownNameOf(viewerState.fileName), viewerState.text);
   }
   function onViewerKeydown(e) {
     if (e.key !== "Escape") return;
@@ -5978,7 +6012,7 @@ ${xlsxRowsToMd(kept)}`);
       text,
       raw: text,
       truncated: res.truncated === true,
-      external: true,
+      entry: "files",
       fullText: true,
       defaultMode: "preview"
     }, trigger);

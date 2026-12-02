@@ -813,12 +813,46 @@ function renderViewerMode(mode) {
   mdViewerBody.dataset.mode = mode;
 }
 
+/* 卡 081 · 三入口的按钮集合（2026-12-03 用户口径）：
+ *   · 转换 Tab 进预览 ⇒ 复制 + 下载（下载的是本次转换出的 Markdown，不是源文件）
+ *   · 文件 Tab 进预览 ⇒ 只复制（文件本来就在手机公共文件夹里，再给「下载」是重复动作）
+ *   · 外部「打开方式」进预览 ⇒ 复制 + 下载（复制/保存的是**源文件原文**，走原生 pending 通道） */
+const VIEWER_ACTIONS = {
+  convert: { copy: true, download: true, copyLabel: '复制 Markdown', downloadLabel: '下载 Markdown' },
+  files: { copy: true, download: false, copyLabel: '复制原文', downloadLabel: '下载原文' },
+  external: { copy: true, download: true, copyLabel: '复制原文', downloadLabel: '下载原文' },
+};
+function viewerActionsFor(entry) {
+  return VIEWER_ACTIONS[entry] || VIEWER_ACTIONS.external;
+}
+function applyViewerActions(entry) {
+  const actions = viewerActionsFor(entry);
+  // 容器只在「一个都不显示」时隐藏；单按钮入口（文件 Tab）仍保留容器
+  if (mdViewerExt) mdViewerExt.hidden = !(actions.copy || actions.download);
+  if (mdViewerCopy) {
+    mdViewerCopy.hidden = !actions.copy;
+    mdViewerCopy.setAttribute('aria-label', actions.copyLabel);
+    mdViewerCopy.title = actions.copyLabel;
+  }
+  if (mdViewerDownload) {
+    mdViewerDownload.hidden = !actions.download;
+    mdViewerDownload.setAttribute('aria-label', actions.downloadLabel);
+    mdViewerDownload.title = actions.downloadLabel;
+  }
+}
+/** 转换结果的下载名：源文件扩展名换成 .md（文档→Markdown 才是这次预览的内容）。 */
+function markdownNameOf(name) {
+  const base = String(name || 'document');
+  const dot = base.lastIndexOf('.');
+  return (dot > 0 ? base.slice(0, dot) : base) + '.md';
+}
 function openMarkdownViewer(state, trigger) {
   if (!mdViewer) return;
   viewerState = state;
+  viewerState.entry = state.entry || (state.external ? 'external' : 'convert');
   viewerTrigger = trigger || document.activeElement;
   if (mdViewerName) mdViewerName.textContent = state.fileName;
-  if (mdViewerExt) mdViewerExt.hidden = !state.external;
+  applyViewerActions(viewerState.entry);
   mdViewer.hidden = false;
   searchPage.inert = true;
   document.body.classList.add('md-viewer-open');
@@ -843,6 +877,8 @@ function closeMarkdownViewer() {
   searchPage.inert = false;
   document.body.classList.remove('md-viewer-open');
   if (mdViewerExt) mdViewerExt.hidden = true;
+  if (mdViewerCopy) mdViewerCopy.hidden = true;
+  if (mdViewerDownload) mdViewerDownload.hidden = true;
   viewerState = null;
   restoreViewerFocus();
   viewerTrigger = null;
@@ -1025,7 +1061,7 @@ function buildRowMenu(row) {
     menu.appendChild(btn);
   };
   if (row.success) {
-    add('查看 Markdown', () => openMarkdownViewer({ fileName: row.file.name, text: row.text }, row.menuBtn));
+    add('查看 Markdown', () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, row.menuBtn));
     add('复制 Markdown', (btn) => {
       copyText(row.text, btn)
         .then(() => setStatus('✅ 已复制：' + row.file.name))
@@ -1108,7 +1144,7 @@ function makeRowBody(row) {
     preview.textContent = '查看预览 ›';
     preview.addEventListener('click', (e) => {
       e.stopPropagation();
-      openMarkdownViewer({ fileName: row.file.name, text: row.text }, preview);
+      openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, preview);
     });
     sub.appendChild(preview);
     const ta = document.createElement('textarea');
@@ -1152,7 +1188,7 @@ function wireResultRow(row, card, head) {
   if (!row.success) return;
   card.addEventListener('click', (e) => {
     if (e.target.closest('button,input,textarea,.row-menu')) return;
-    openMarkdownViewer({ fileName: row.file.name, text: row.text }, card);
+    openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, card);
   });
 }
 /* ── 卡 070 · R5：列表错峰入场 ─────────────────────────────────────────────
@@ -1966,9 +2002,10 @@ export async function switchTheme(choice, btn) {
  * ⚠️ 拆成 initTabs / initTheme 三个小函数：合并写时 initShell 的圈复杂度 17（阈值 10）会被 metrics 判红。 */
 function copyViewerRaw() {
   if (!viewerState) return;
-  // C4：原生壳优先走原生剪贴板（≤1 MiB；超限/已截断可见拒绝）。浏览器里退回 JS 剪贴板。
+  // C4：**外部入口**才有原生 pending 原文 ⇒ 只有它走原生剪贴板（≤1 MiB；超限/已截断可见拒绝）。
+  // 转换/文件 Tab 是页面内文本，走通用复制（原生 pending 在这两个入口恒为空）。
   const plugin = nativePluginObject();
-  if (plugin && typeof plugin.copyPendingOriginal === 'function') {
+  if (viewerState.entry === 'external' && plugin && typeof plugin.copyPendingOriginal === 'function') {
     plugin
       .copyPendingOriginal()
       .then((res) => {
@@ -2012,15 +2049,20 @@ function downloadViewerRaw() {
   if (!viewerState) return;
   // A7b/G3：外部原文一律优先走原生 URI 流式（不经 bridge）；仅浏览器回退 saveText。
   const plugin = nativePluginObject();
-  if (plugin && typeof plugin.savePendingOriginal === 'function') {
-    saveNativeOriginal();
+  if (viewerState.entry === 'external') {
+    if (plugin && typeof plugin.savePendingOriginal === 'function') {
+      saveNativeOriginal();
+      return;
+    }
+    if (viewerState.truncated) {
+      setStatus('大文件仅支持在原生壳中「下载原文」', true);
+      return;
+    }
+    saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
     return;
   }
-  if (viewerState.truncated) {
-    setStatus('大文件仅支持在原生壳中「下载原文」', true);
-    return;
-  }
-  saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
+  // 转换 Tab：下载的是本次转换出的 Markdown（源文件本来就在用户手上）
+  saveExternalText(markdownNameOf(viewerState.fileName), viewerState.text);
 }
 function onViewerKeydown(e) {
   if (e.key !== 'Escape') return;
@@ -2535,7 +2577,7 @@ function showHistoryMarkdown(rec, res, trigger) {
     text,
     raw: text,
     truncated: res.truncated === true,
-    external: true,
+    entry: 'files',
     fullText: true,
     defaultMode: 'preview',
   }, trigger);
