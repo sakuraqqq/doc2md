@@ -9593,3 +9593,61 @@ test('卡 080 搜索页', async (t) => {
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+test('卡 080 查看器与结果菜单', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    await page.goto(server.base + '/index.html');
+    await t.test('080-5 原文态主按钮显示切回预览且按下态同步', async () => {
+      await openExternalInPage(page, { name: 'card080.md', text: '# 标题\n\n正文' });
+      const preview = page.locator('#mdViewerPreview');
+      const raw = page.locator('#mdViewerRaw');
+      assert.equal(await preview.innerText(), '预览');
+      assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+      await page.click('#mdViewerMore');
+      await raw.click();
+      assert.match(await preview.innerText(), /^(返回|切回)预览$/);
+      assert.equal(await preview.getAttribute('aria-pressed'), 'false');
+      assert.equal(await raw.getAttribute('aria-pressed'), 'true');
+      await preview.click();
+      assert.equal(await preview.innerText(), '预览');
+      assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+    });
+    await t.test('080-6 浅色纸页短文和长文的两态外框等高', async () => {
+      await closeViewer(page);
+      await page.click('#tab-settings');
+      await page.click('[data-theme-set="light"]');
+      for (const text of ['# 标题\n\n正文', '# 标题\n\n' + '长段落。\n\n'.repeat(120)]) {
+        await openExternalInPage(page, { name: 'card080.md', text });
+        // 入场动画从额外的 18px 顶部内边距开始。等最终布局再比较纸页。
+        await page.locator('#mdViewer').evaluate((viewer) =>
+          Promise.all(viewer.getAnimations().map((animation) => animation.finished)));
+        const preview = await page.locator('#mdViewerBody .md-preview').boundingBox();
+        await page.click('#mdViewerMore');
+        await page.click('#mdViewerRaw');
+        const raw = await page.locator('#mdViewerBody .md-viewer-raw').boundingBox();
+        assert.ok(Math.abs(preview.height - raw.height) <= 2, '外框高度 ' + preview.height + ' / ' + raw.height);
+        await closeViewer(page);
+      }
+    });
+    await t.test('080-7 结果菜单暗色背景不透明，浅色沿用现有底色', async () => {
+      await closeViewer(page);
+      await page.click('#tab-convert');
+      await page.setInputFiles('#fileInput', { name: 'card080.txt', mimeType: 'text/plain', buffer: Buffer.from('# Card 080') });
+      await page.locator('#results .row-menu-btn').click();
+      const menu = page.locator('#results .row-menu:visible');
+      const background = () => menu.evaluate((el) => getComputedStyle(el).backgroundColor);
+      assert.equal(await background(), 'rgb(255, 255, 255)');
+      await page.click('#tab-settings');
+      await page.click('[data-theme-set="dark"]');
+      await page.click('#tab-convert');
+      await page.locator('#results .row-menu-btn').click();
+      assert.equal(await background(), 'rgb(22, 29, 42)');
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});

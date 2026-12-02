@@ -719,6 +719,7 @@
   [data-theme="light"] .md-viewer-body { padding: 14px 16px 22px; }
   [data-theme="light"] .md-viewer-foot { background: var(--bg); border-top-color: var(--border); }
   [data-theme="light"] .md-viewer .md-preview {
+    height: 100%; overflow: auto;
     padding: 20px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
     color: var(--ink);  font-size: 16px; line-height: 1.85;
     box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 20px rgba(70, 50, 30, .05);
@@ -901,7 +902,7 @@
   .result-row .warnings { margin: 2px 0; }
   .result-row.failed .row-error { color: var(--warm-ink); overflow-wrap: anywhere; }
   .result-row.failed { background: color-mix(in srgb, var(--result-surface) 72%, transparent); }
-  .row-menu { top: 56px; right: 8px; border-color: var(--card-border); background: var(--settings-surface); }
+  .row-menu { top: 56px; right: 8px; border-color: var(--card-border); background: rgb(22 29 42); }
 
   /* ── 文件列表（390 下普通行 ~62；长名/失效可撑高）── */
   .files-list { gap: 8px; }

@@ -822,7 +822,10 @@ function renderViewerMode(mode) {
     return;
   }
   const isPreview = mode === 'preview';
-  if (mdViewerPreview) mdViewerPreview.setAttribute('aria-pressed', String(isPreview));
+  if (mdViewerPreview) {
+    mdViewerPreview.textContent = isPreview ? '预览' : '返回预览';
+    mdViewerPreview.setAttribute('aria-pressed', String(isPreview));
+  }
   if (mdViewerRaw) mdViewerRaw.setAttribute('aria-pressed', String(!isPreview));
   mdViewerBody.innerHTML = '';
   if (isPreview) renderViewerPreview();
