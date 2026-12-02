@@ -9642,7 +9642,7 @@ test('卡 080 查看器与结果菜单', async (t) => {
   let browser;
   try {
     browser = await launchBrowser(await loadPlaywright());
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'light' });
     await page.goto(server.base + '/index.html');
     await t.test('080-5 预览与原文等宽并排，选中样式及按下态同步', async () => {
       const preview = page.locator('#mdViewerPreview');
@@ -9656,7 +9656,10 @@ test('卡 080 查看器与结果菜单', async (t) => {
       for (const theme of ['dark', 'light']) {
         await closeViewer(page);
         await page.click('#tab-settings');
+        await page.emulateMedia({ colorScheme: theme });
         await page.click('[data-theme-set="' + theme + '"]');
+        await page.waitForTimeout(80);
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme, '主题未落定：' + theme);
         await openExternalInPage(page, { name: 'card080.md', text: '# 标题\n\n正文' });
         assert.equal(await preview.isVisible(), true);
         assert.equal(await raw.isVisible(), true, '原文按钮未直接显示在底栏');
@@ -9704,6 +9707,12 @@ test('卡 080 查看器与结果菜单', async (t) => {
     });
     await t.test('080-7 结果菜单暗色背景不透明，浅色沿用现有底色', async () => {
       await closeViewer(page);
+      // 主题敏感：浅色断言也显式固定，避免继承上一条/运行环境的系统主题。
+      await page.click('#tab-settings');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.click('[data-theme-set="light"]');
+      await page.waitForTimeout(80);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
       await page.click('#tab-convert');
       await page.setInputFiles('#fileInput', { name: 'card080.txt', mimeType: 'text/plain', buffer: Buffer.from('# Card 080') });
       await page.locator('#results .row-menu-btn').click();
@@ -9711,9 +9720,13 @@ test('卡 080 查看器与结果菜单', async (t) => {
       const background = () => menu.evaluate((el) => getComputedStyle(el).backgroundColor);
       assert.equal(await background(), 'rgb(255, 255, 255)');
       await page.click('#tab-settings');
+      await page.emulateMedia({ colorScheme: 'dark' });
       await page.click('[data-theme-set="dark"]');
+      await page.waitForTimeout(80);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
       await page.click('#tab-convert');
       await page.locator('#results .row-menu-btn').click();
+      await page.waitForTimeout(80);
       assert.equal(await background(), 'rgb(22, 29, 42)');
     });
   } finally {
