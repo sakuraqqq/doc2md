@@ -9835,6 +9835,46 @@ test('卡 081 预览器操作区收口', async (t) => {
       assert.equal(shown.hidden, false, '外部打开时复制/下载未显示');
       assert.equal(shown.visible, true, '复制/下载不可见（尺寸为 0）');
     });
+    /* 卡 081 追加第 4 项（2026-12-03 用户验收）：浅色**不再保留整块纸页卡片** —— 正文直接铺在页底，
+     * 与深色同构。判据是四个"零"（背景透明 / 边框 0 / 圆角 0 / 无投影），不是"看着不显眼"：
+     * 深色对照下，任何一个非零值都会立刻露出那块白卡。padding 保留（可读性），两态仍须等高。 */
+    await t.test('081-6 浅色正文去掉纸页卡片：背景透明 / 边框 0 / 圆角 0 / 无投影', async () => {
+      await closeViewer(page);
+      await page.click('#tab-settings');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.click('[data-theme-set="light"]');
+      await page.waitForTimeout(80);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light', '主题未落定');
+      await page.click('#tab-convert');
+      await openExternalInPage(page, { name: 'card081flat.md', text: '# 标题\n\n正文' });
+      await page.waitForTimeout(80);
+      const flatOf = (selector) =>
+        page.$eval(selector, (el) => {
+          const s = getComputedStyle(el);
+          return {
+            bg: s.backgroundColor,
+            borderWidth: s.borderTopWidth,
+            borderStyle: s.borderTopStyle,
+            radius: s.borderTopLeftRadius,
+            shadow: s.boxShadow,
+            padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].join(' '),
+            height: +el.getBoundingClientRect().height.toFixed(1),
+          };
+        });
+      const assertFlat = (label, m) => {
+        assert.equal(m.bg, 'rgba(0, 0, 0, 0)', label + ' 背景不是透明：' + m.bg);
+        assert.ok(m.borderWidth === '0px' || m.borderStyle === 'none', label + ' 仍有边框：' + m.borderWidth + ' / ' + m.borderStyle);
+        assert.equal(m.radius, '0px', label + ' 仍有圆角：' + m.radius);
+        assert.equal(m.shadow, 'none', label + ' 仍有投影：' + m.shadow);
+        assert.equal(m.padding, '20px 18px 20px 18px', label + ' 内边距被改动：' + m.padding);
+      };
+      const preview = await flatOf('#mdViewerBody .md-preview');
+      assertFlat('预览', preview);
+      await page.click('#mdViewerRaw');
+      const raw = await flatOf('#mdViewerBody .md-viewer-raw');
+      assertFlat('原文', raw);
+      assert.ok(Math.abs(preview.height - raw.height) <= 2, '两态高度差 ' + Math.abs(preview.height - raw.height) + '（' + preview.height + ' / ' + raw.height + '）');
+    });
 
   } finally {
     try { await browser?.close(); } finally { await server.close(); }

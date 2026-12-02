@@ -704,7 +704,8 @@
   [data-theme="light"] .dialog-box h2 { font-size: 17px; }
   [data-theme="light"] .dialog-box p { font-size: 13px; line-height: 1.65; }
 
-  /* ── 查看器 = 纸面阅读（规格 §2 正文 16 serif / 1.85；§4 纸面卡片）── */
+  /* ── 查看器 = 纸面阅读（规格 §2 正文 16 serif / 1.85）。§4 的「纸面卡片」已按卡 081 取消：
+   *    正文直接铺在页底（浅色与深色同构），只保留阅读排版。── */
   [data-theme="light"] .md-viewer-bar { min-height: 60px; padding: 8px 12px; background: var(--bg); border-bottom-color: var(--border); }
   [data-theme="light"] .md-viewer-close { width: 44px; height: 44px; padding: 0; font-size: 20px; color: var(--ink); }
   [data-theme="light"] .md-viewer-name { font-size: 14px; line-height: 1.35; font-weight: 600; }
@@ -712,11 +713,14 @@
   [data-theme="light"] .md-viewer-body { padding: 14px 16px 22px; }
   [data-theme="light"] .md-viewer-foot { background: var(--bg); border-top-color: var(--border); }
   [data-theme="light"] .md-viewer-mode { border-radius: 6px; }
+  /* 卡 081 追加第 4 项（2026-12-03 用户验收）：浅色**不再有整块纸页卡片**。
+   * 判据是计算值四个零 —— background rgba(0,0,0,0) / border 0 / border-radius 0 / box-shadow none；
+   * ⛔ 不要用「调小 padding、缩圆角、换个浅色底」让它看着不显眼：深色对照下那块白卡立刻露出来。
+   * padding 保留（可读性），height:100% 保留（承 B099 的两态等高）。 */
   [data-theme="light"] .md-viewer .md-preview {
     height: 100%; overflow: auto;
-    padding: 20px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
-    color: var(--ink);  font-size: 16px; line-height: 1.85;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 20px rgba(70, 50, 30, .05);
+    padding: 20px 18px; background: transparent; border: 0; border-radius: 0; box-shadow: none;
+    color: var(--ink); font-size: 16px; line-height: 1.85;
   }
   [data-theme="light"] .md-viewer .md-preview h1 { font-size: 22px; line-height: 1.4; margin: 0 0 10px; padding-bottom: 0; border-bottom: 0; }
   [data-theme="light"] .md-viewer .md-preview h2 { font-size: 17px; line-height: 1.5; margin: 20px 0 8px; }
@@ -730,11 +734,11 @@
   [data-theme="light"] .md-viewer .md-preview pre { background: var(--icon-bg); border-radius: 6px; padding: 12px; }
   [data-theme="light"] .md-viewer .md-preview th { background: var(--icon-bg); }
   [data-theme="light"] .md-viewer .md-preview a { color: var(--primary); }
-  /* 卡 069 · R4：浅色走「纸页卡片」——原文与预览用同一组边框/圆角/底色/内边距（预览见 :674 那条）。 */
+  /* 卡 069 · R4 → 卡 081：原文与预览共享的是**阅读排版**（同一内边距/字号/行高），
+   * 不再共享那张纸页卡片 —— 背景/边框/圆角/投影与上一条同样归零。 */
   [data-theme="light"] .md-viewer .md-viewer-raw {
-    padding: 20px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 20px 18px; background: transparent; border: 0; border-radius: 0; box-shadow: none;
     font-size: 13px; line-height: 1.7; color: var(--ink);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 20px rgba(70, 50, 30, .05);
   }
 
   /* ══ 浅色增量（承重，勿按「与基础等价」删除）══════════════════════════════
