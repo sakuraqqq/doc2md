@@ -505,7 +505,26 @@
   .files-search input { flex: 1 1 auto; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 2px 0; }
   .files-search input:focus { outline: none; }
   .files-search-clear { border: 0; background: var(--icon-bg); color: var(--muted); width: 44px; height: 44px; border-radius: 50%; flex: 0 0 auto; }
-  .files-search-count { flex: 0 0 auto; font-size: 12px; color: var(--muted); background: var(--icon-bg); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  body.search-open { overflow: hidden; }
+  .search-page {
+    position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+    background: var(--bg); color: var(--ink); padding-top: var(--safe-top);
+  }
+  .search-page-header {
+    display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+    border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .search-page-header .iconbtn { flex: 0 0 44px; }
+  .search-page-header .iconbtn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .search-page .files-search { height: 50px; }
+  .search-page .files-search-clear { width: 48px; height: 48px; }
+  .search-page-body {
+    width: 100%; max-width: 960px; margin: 0 auto; flex: 1; min-height: 0; overflow: auto;
+    padding: 0 16px calc(16px + var(--safe-bottom));
+  }
+  .search-page-count, .search-page-status { margin: 12px 0; color: var(--muted); font-size: 13px; }
+  .search-page-status:empty { display: none; }
+  .search-page-status.error { color: var(--warm-ink); }
   .files-list { display: flex; flex-direction: column; gap: 8px; }
   .file-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 88px; padding: 12px 8px 12px 14px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--hero-shadow); }
   .file-row:active { background: var(--icon-bg); }
@@ -558,7 +577,6 @@
   }
   [data-theme="light"] .files-search input { height: 44px; font-size: 16px; color: var(--ink); }
   [data-theme="light"] .files-search input::placeholder { color: var(--muted); }
-  [data-theme="light"] .files-search-count { font-size: 11px; color: var(--muted); background: var(--surface); }
   [data-theme="light"] .files-search-clear { width: 44px; height: 44px; font-size: 15px; color: var(--muted); background: transparent; }
 
   /* ── 底部导航（标签 11px 地板；每项 ≥44 高已在基础规则里）── */
@@ -1016,7 +1034,6 @@
   <div class="files-search" id="filesSearchBar" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
     <input id="filesSearch" type="text" inputmode="search" enterkeyhint="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
-    <span class="files-search-count" id="filesSearchCount" aria-live="polite" hidden></span>
     <button type="button" class="files-search-clear" id="filesSearchClose" aria-label="关闭搜索">✕</button>
   </div>
 </header>
@@ -1164,12 +1181,6 @@
       <p class="empty-state-sub">已经下载的文件还在 <b>Download/WenZhuanMD</b>，可在文件管理器中查看。</p>
       <button class="btn-ghost" type="button" id="goConvertCleared">去转换</button>
     </div>
-    <div class="empty-state slim" id="filesEmptySearch" hidden>
-      <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div>
-      <p class="empty-state-title" id="filesEmptySearchTitle">没有匹配的记录</p>
-      <p class="empty-state-sub">试试别的关键词，或清除搜索查看全部记录。</p>
-      <button class="btn-ghost" type="button" id="filesSearchReset">清除搜索</button>
-    </div>
     <div class="empty-state" id="filesError" hidden>
       <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4"/><path d="M12 17.2v.2"/></svg></div>
       <p class="empty-state-title">历史记录读取失败</p>
@@ -1254,6 +1265,25 @@
     <span class="nav-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.1a1.2 1.2 0 0 1 1.2 1v1.2a1.4 1.4 0 0 0 .9 1.3l.6.2a1.4 1.4 0 0 0 1.5-.4l.8-.9a1.2 1.2 0 0 1 1.7 0l1.2 1.2a1.2 1.2 0 0 1 0 1.7l-.9.8a1.4 1.4 0 0 0-.4 1.5l.2.6a1.4 1.4 0 0 0 1.3.9h1.2a1.2 1.2 0 0 1 1.2 1.2v1.6a1.2 1.2 0 0 1-1.2 1.2h-1.2a1.4 1.4 0 0 0-1.3.9l-.2.6a1.4 1.4 0 0 0 .4 1.5l.9.8a1.2 1.2 0 0 1 0 1.7l-1.2 1.2a1.2 1.2 0 0 1-1.7 0l-.8-.9a1.4 1.4 0 0 0-1.5-.4l-.6.2a1.4 1.4 0 0 0-.9 1.3v1.2a1.2 1.2 0 0 1-1.2 1.2h-1.6a1.2 1.2 0 0 1-1.2-1.2v-1.2a1.4 1.4 0 0 0-.9-1.3l-.6-.2a1.4 1.4 0 0 0-1.5.4l-.8.9a1.2 1.2 0 0 1-1.7 0L2.7 18.6a1.2 1.2 0 0 1 0-1.7l.9-.8a1.4 1.4 0 0 0 .4-1.5l-.2-.6a1.4 1.4 0 0 0-1.3-.9H1.3A1.2 1.2 0 0 1 .1 11.9v-1.6a1.2 1.2 0 0 1 1.2-1.2h1.2a1.4 1.4 0 0 0 1.3-.9l.2-.6a1.4 1.4 0 0 0-.4-1.5l-.9-.8a1.2 1.2 0 0 1 0-1.7l1.2-1.2a1.2 1.2 0 0 1 1.7 0l.8.9a1.4 1.4 0 0 0 1.5.4l.6-.2a1.4 1.4 0 0 0 .9-1.3V4.1a1.2 1.2 0 0 1 1.2-1.2z"/><circle cx="12" cy="12" r="2.8"/></svg></span><span class="nav-label">设置</span>
   </button>
 </nav>
+
+<section class="search-page" id="searchPage" role="dialog" aria-modal="true" aria-label="搜索文件" hidden>
+  <header class="search-page-header">
+    <button class="iconbtn" type="button" id="searchPageBack" aria-label="返回文件页">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg>
+    </button>
+    <div class="files-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+      <input id="searchPageInput" type="text" inputmode="search" enterkeyhint="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
+      <button class="files-search-clear" type="button" id="searchPageClear" aria-label="清除搜索" hidden>✕</button>
+    </div>
+  </header>
+  <div class="search-page-body">
+    <p class="search-page-count" id="searchPageCount" role="status"></p>
+    <p class="search-page-status" id="searchPageStatus" role="status"></p>
+    <p class="empty-state slim" id="searchPageEmpty" hidden></p>
+    <div class="files-list" id="searchPageList" role="list"></div>
+  </div>
+</section>
 
 <div class="md-viewer" id="mdViewer" role="dialog" aria-modal="true" aria-label="Markdown 预览" hidden>
   <header class="md-viewer-bar">

@@ -6561,7 +6561,7 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
         // 卡 060 / 2-5 口径更新：空态三分（改前只有一句「当前版本不保存历史」）。
         const states = await page.evaluate(() => ({
           cleared: document.getElementById('filesEmptyCleared').hidden,
-          search: document.getElementById('filesEmptySearch').hidden,
+          search: document.getElementById('searchPage').hidden,
           error: document.getElementById('filesError').hidden,
           searchBarHidden: document.getElementById('filesSearchBar').hidden,
         }));
@@ -8640,21 +8640,21 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         await page.click('#tab-files');
         await page.waitForTimeout(150);
         const closed = await page.evaluate(() => ({
-          bar: document.getElementById('filesSearchBar').hidden,
+          pageHidden: document.getElementById('searchPage').hidden,
           btn: document.getElementById('filesSearchBtn').hidden,
         }));
         assert.equal(closed.btn, false, '文件页应显示 app bar 搜索图标（拍板一：恢复 v8 交互）');
-        assert.equal(closed.bar, true, '搜索框默认应收起（⛔ 列表上方常显框）');
+        assert.equal(closed.pageHidden, true, '搜索页默认应关闭');
         await page.click('#filesSearchBtn');
         await page.waitForTimeout(80);
         const opened = await page.evaluate(() => ({
-          bar: document.getElementById('filesSearchBar').hidden,
-          focused: document.activeElement === document.getElementById('filesSearch'),
-          searching: document.querySelector('.appbar').classList.contains('searching'),
+          pageHidden: document.getElementById('searchPage').hidden,
+          focused: document.activeElement === document.getElementById('searchPageInput'),
+          inlineHidden: document.getElementById('filesSearchBar').hidden,
         }));
-        assert.equal(opened.bar, false, '点搜索图标未展开输入框');
-        assert.equal(opened.focused, true, '展开后输入框未聚焦');
-        assert.equal(opened.searching, true, 'app bar 未进入搜索态（标题/图标应让位）');
+        assert.equal(opened.pageHidden, false, '点搜索图标未打开搜索页');
+        assert.equal(opened.focused, true, '打开后输入框未聚焦');
+        assert.equal(opened.inlineHidden, true, '文件页仍展开了转换页搜索条');
         const rows = await page.evaluate(() =>
           [...document.querySelectorAll('#filesList .file-row')].map((row) => ({
             name: row.querySelector('.file-name').textContent,
@@ -8666,56 +8666,56 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         assert.equal(rows[0].name, 'alpha.md', '列表不是 createdAt 倒序');
         assert.ok(rows[0].meta.includes('2.0 KB'), '行缺大小：' + rows[0].meta);
         assert.ok(rows[0].share.includes('alpha.md'), '分享按钮缺 aria-label');
-        await page.fill('#filesSearch', 'ALP');
+        await page.fill('#searchPageInput', 'ALP');
         await page.waitForTimeout(80);
         const filtered = await page.evaluate(() => ({
-          n: document.querySelectorAll('#filesList .file-row').length,
+          n: document.querySelectorAll('#searchPageList .file-row').length,
           meta: document.getElementById('filesMeta').textContent,
         }));
         assert.equal(filtered.n, 1, '搜索未实时过滤');
-        assert.ok(filtered.meta.includes('匹配 1 / 共 2'), '搜索计数不对：' + filtered.meta);
+        assert.ok(filtered.meta.includes('共 2 项'), '文件页原列表计数被搜索改写：' + filtered.meta);
         const inBar = await page.evaluate(() => {
-          const el = document.getElementById('filesSearchCount');
+          const el = document.getElementById('searchPageCount');
           return { hidden: el.hidden, text: el.textContent };
         });
-        assert.equal(inBar.hidden, false, '搜索时输入框旁未显示匹配数（敲字没有即时反馈）');
-        assert.ok(inBar.text.includes('匹配 1'), '输入框旁匹配数不对：' + inBar.text);
-        await page.press('#filesSearch', 'Enter');
+        assert.equal(inBar.hidden, false, '搜索页未显示匹配数（敲字没有即时反馈）');
+        assert.equal(inBar.text, '1 条', '搜索页匹配数不对');
+        await page.press('#searchPageInput', 'Enter');
         await page.waitForTimeout(150);
-        const flashed = await page.evaluate(() => Boolean(document.querySelector('#filesList .file-row.highlight')));
+        const flashed = await page.evaluate(() => Boolean(document.querySelector('#searchPageList .file-row.highlight')));
         assert.equal(flashed, true, '搜索回车后未跳转/高亮首条匹配');
-        await page.fill('#filesSearch', 'zzz');
+        await page.fill('#searchPageInput', 'zzz');
         await page.waitForTimeout(80);
         const none = await page.evaluate(() => ({
-          n: document.querySelectorAll('#filesList .file-row').length,
-          box: !document.getElementById('filesEmptySearch').hidden,
-          title: document.getElementById('filesEmptySearchTitle').textContent,
+          n: document.querySelectorAll('#searchPageList .file-row').length,
+          box: !document.getElementById('searchPageEmpty').hidden,
+          title: document.getElementById('searchPageEmpty').textContent,
         }));
         assert.equal(none.n, 0, '无匹配时仍有行');
         assert.equal(none.box, true, '无匹配空态不可见');
         assert.ok(none.title.includes('没有匹配「zzz」'), '无匹配空态文案不对：' + none.title);
-        await page.click('#filesSearchReset');
+        await page.click('#searchPageClear');
         await page.waitForTimeout(80);
-        assert.equal(await page.locator('#filesList .file-row').count(), 2, '清除搜索未恢复全量');
-        await page.click('#filesSearchClose');
+        assert.equal(await page.locator('#searchPageList .file-row').count(), 2, '清除搜索未恢复全量');
+        await page.click('#searchPageBack');
         await page.waitForTimeout(80);
-        const closedByX = await page.evaluate(() => ({
-          bar: document.getElementById('filesSearchBar').hidden,
-          q: document.getElementById('filesSearch').value,
-          searching: document.querySelector('.appbar').classList.contains('searching'),
+        const closedByBack = await page.evaluate(() => ({
+          pageHidden: document.getElementById('searchPage').hidden,
+          q: document.getElementById('searchPageInput').value,
+          inlineHidden: document.getElementById('filesSearchBar').hidden,
         }));
-        assert.equal(closedByX.bar, true, '点 X 未收起搜索框');
-        assert.equal(closedByX.q, '', '收起搜索未清空关键词');
-        assert.equal(closedByX.searching, false, '收起后 app bar 未恢复标题/图标');
+        assert.equal(closedByBack.pageHidden, true, '点返回未关闭搜索页');
+        assert.equal(closedByBack.q, '', '收起搜索未清空关键词');
+        assert.equal(closedByBack.inlineHidden, true, '关闭后转换页搜索条误开');
         await page.click('#tab-settings');
         await page.waitForTimeout(80);
         const gone = await page.evaluate(() => ({
           btn: document.getElementById('filesSearchBtn').hidden,
-          q: document.getElementById('filesSearch').value,
-          bar: document.getElementById('filesSearchBar').hidden,
+          q: document.getElementById('searchPageInput').value,
+          pageHidden: document.getElementById('searchPage').hidden,
         }));
         assert.equal(gone.btn, true, '离开「文件」页后搜索图标应隐藏');
-        assert.equal(gone.bar, true, '离开「文件」页后搜索框应收起（A8：切走 Tab 退出搜索）');
+        assert.equal(gone.pageHidden, true, '离开「文件」页后搜索页应关闭');
         assert.equal(gone.q, '', '切走 Tab 后关键词应清空');
 
         /* 卡 068 返修 R5/R6：320px 失效行移除键 44×44；浅色文件行用留白版几何 */
@@ -8879,7 +8879,7 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
           document.getElementById('filesSearchBtn').click();
           await wait(220);
           out.searchOpen = bar.getBoundingClientRect().height;
-          document.getElementById('filesSearchClose').click();
+          document.getElementById('searchPageBack').click();
           await wait(180);
           out.searchClosed = bar.getBoundingClientRect().height;
           return out;
@@ -9325,7 +9325,7 @@ test('卡 079 返回层级与结果去向', async (t) => {
       await viewDocument(page);
       await page.locator('#mdViewerMore').click();
       const states = await page.evaluate(() => {
-        const layers = ['#mdViewerMenu', '#mdViewer', '#filesSearchBar'];
+        const layers = ['#mdViewerMenu', '#mdViewer', '#searchPage'];
         const snapshot = () => layers.map((sel) => !document.querySelector(sel).hidden);
         const states = [snapshot()];
         for (let i = 0; i < 3; i += 1) {
@@ -9449,6 +9449,146 @@ test('卡 079 返回层级与结果去向', async (t) => {
       await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
       assert.equal(await menu.isVisible(), true);
     }, false));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+test('卡 080 搜索页', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    async function withSearch(names, run) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+      try {
+        await page.goto(server.base + '/index.html');
+        await page.evaluate(async (fileNames) => {
+          window.card080Opened = [];
+          window.Capacitor = { Plugins: { Doc2mdNative: {
+            async readContentUri() {
+              if (window.card080HoldRead) await new Promise((resolve) => { window.card080FinishRead = resolve; });
+              return { ok: true, text: '# Card 080' };
+            },
+            async openContentUri({ mime }) { window.card080Opened.push(mime); return { ok: true }; },
+          } } };
+          const h = window.__doc2md.history;
+          h.__reset();
+          h.__setBackend('memory', { json: '' });
+          await h.load();
+          for (let i = 0; i < fileNames.length; i += 1) {
+            const name = fileNames[i];
+            const result = await h.append({ name, uri: 'content://card080/' + i, bytes: 12,
+              kind: name.endsWith('.zip') ? 'zip' : 'md', createdAt: 1700000000000 + i });
+            if (!result.ok) throw new Error('无法写入搜索测试记录');
+          }
+          await h.refresh();
+        }, names);
+        await page.click('#tab-files');
+        await page.evaluate(() => {
+          const entry = document.getElementById('filesSearchBtn');
+          entry.click();
+          entry.click();
+        });
+        await run(page);
+      } finally {
+        await page.close();
+      }
+    }
+
+    const back = (page) => page.evaluate(() => window.__doc2md.back());
+    const search = (page) => page.locator('#searchPage');
+    const input = (page) => page.locator('#searchPageInput');
+    const count = (page) => page.locator('#searchPageCount').textContent();
+    const names = (page) => page.locator('#searchPageList .file-name').allTextContents();
+
+    await t.test('080-1 文件搜索占满视口、快速连点只开一层', () => withSearch(['Alpha.md'], async (page) => {
+      assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+      assert.equal(await page.locator('#filesSearchBar').isVisible(), false);
+      assert.deepEqual(await search(page).boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+      const coversNavigation = await page.evaluate(() => {
+        const rect = document.getElementById('tab-files').getBoundingClientRect();
+        return Boolean(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2).closest('#searchPage'));
+      });
+      assert.equal(coversNavigation, true, '搜索页下方的 Tab 仍可点');
+      assert.equal(await input(page).evaluate((el) => document.activeElement === el), true);
+      assert.equal(await back(page), 'handled');
+      assert.equal(await search(page).isVisible(), false);
+      assert.equal(await page.locator('#tab-files').getAttribute('aria-selected'), 'true');
+      assert.equal(await page.locator('#filesSearchBtn').evaluate((el) => document.activeElement === el), true);
+    }));
+
+    await t.test('080-2 文件名、大小写、中文、空词、空态及清除', () => withSearch(
+      ['Alpha 中文.md', 'Beta.md', 'Archive.zip'], async (page) => {
+        assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+        assert.equal(await count(page), '3 条');
+        await input(page).fill('  ALPHA ');
+        assert.deepEqual(await names(page), ['Alpha 中文.md']);
+        await input(page).fill('中文');
+        assert.deepEqual(await names(page), ['Alpha 中文.md']);
+        assert.equal(await count(page), '1 条');
+        await input(page).fill('无匹配');
+        assert.deepEqual(await names(page), []);
+        assert.equal(await count(page), '0 条');
+        assert.match(await page.locator('#searchPageEmpty').innerText(), /没有匹配/);
+        await page.click('#searchPageClear');
+        assert.equal(await input(page).inputValue(), '');
+        assert.equal(await count(page), '3 条');
+        assert.equal(await page.locator('#searchPageEmpty').isVisible(), false);
+      }));
+
+    await t.test('080-3 Markdown 返回保留关键词、ZIP 继续走系统打开及逐层返回', () => withSearch(
+      ['记录.md', 'Archive.zip'], async (page) => {
+        assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+        await input(page).fill('记录');
+        const result = search(page).getByRole('button', { name: '打开 记录.md' });
+        await result.click();
+        await page.locator('#mdViewer').waitFor({ state: 'visible' });
+        assert.match(await page.locator('#mdViewerBody').innerText(), /Card 080/);
+        await page.evaluate(() => window.__doc2md.history.refresh());
+        assert.equal(await back(page), 'handled');
+        assert.equal(await search(page).isVisible(), true);
+        assert.equal(await input(page).inputValue(), '记录');
+        assert.equal(await result.evaluate((el) => document.activeElement === el), true);
+        await input(page).fill('zip');
+        await search(page).getByRole('button', { name: '打开 Archive.zip' }).click();
+        assert.deepEqual(await page.evaluate(() => window.card080Opened), ['application/zip']);
+        assert.equal(await page.locator('#mdViewer').isVisible(), false);
+        await page.click('#searchPageBack');
+        assert.equal(await search(page).isVisible(), false);
+        assert.equal(await input(page).inputValue(), '');
+        assert.equal(await page.locator('#tab-files').getAttribute('aria-selected'), 'true');
+        assert.equal(await back(page), 'handled');
+        assert.equal(await page.locator('#tab-convert').getAttribute('aria-selected'), 'true');
+        assert.equal(await back(page), 'exit');
+        await page.click('#tab-files');
+        await page.click('#filesSearchBtn');
+        await input(page).fill('记录');
+        await input(page).press('Enter');
+        await page.evaluate(() => {
+          window.card080HoldRead = true;
+          document.querySelector('#searchPageList .file-main').click();
+        });
+        await page.click('#searchPageBack');
+        await page.evaluate(async () => {
+          window.card080FinishRead();
+          await new Promise(requestAnimationFrame);
+        });
+        assert.equal(await page.locator('#mdViewer').isVisible(), false, '退出搜索后旧读取仍打开了查看器');
+      }));
+
+    await t.test('080-4 空查询列出上限内的 200 条历史', () => withSearch(
+      Array.from({ length: 201 }, (_, i) => '记录 ' + i + '.md'), async (page) => {
+        assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+        const rendered = await names(page);
+        assert.equal(rendered.length, 200);
+        assert.equal(rendered[0], '记录 200.md');
+        assert.equal(rendered.at(-1), '记录 1.md');
+        assert.equal(await count(page), '200 条');
+        await input(page).fill('   ');
+        assert.equal(await count(page), '200 条');
+        assert.equal((await names(page)).length, 200);
+      }));
   } finally {
     try { await browser?.close(); } finally { await server.close(); }
   }

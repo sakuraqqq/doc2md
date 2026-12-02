@@ -13,7 +13,7 @@ import {
   remove as historyRemove,
   clear as historyClear,
   setKeep as historySetKeep,
-  search as historySearch,
+  filterRecords as filterHistoryRecords,
   getState as historyGetState,
   check as historyCheck,
   relTime as historyRelTime,
@@ -36,6 +36,8 @@ const mdViewerCopy = $('#mdViewerCopy');
 const mdViewerDownload = $('#mdViewerDownload');
 const mdViewerMore = $('#mdViewerMore');
 const mdViewerMenu = $('#mdViewerMenu');
+const searchPage = $('#searchPage');
+const searchStatus = $('#searchPageStatus');
 const pickerTitle = $('#pickerTitle');
 const pickBtn = $('#pickBtn');
 const resultsPanel = $('#resultsPanel');
@@ -61,6 +63,10 @@ export function setStatus(msg, isError) {
   if (viewerStatus) {
     viewerStatus.textContent = msg || '';
     viewerStatus.className = 'md-viewer-status' + (isError ? ' error' : '');
+  }
+  if (!searchPage.hidden) {
+    searchStatus.textContent = msg || '';
+    searchStatus.classList.toggle('error', Boolean(isError));
   }
   // A12（卡 060）：诊断日志不得含文件名 / 路径 / 内容 —— 状态文案本身带真实文件名（保存回话），
   // 因此只记「类别 + 长度」，⛔ 不落 msg 文本。
@@ -832,19 +838,32 @@ function openMarkdownViewer(state, trigger) {
   if (mdViewerExt) mdViewerExt.hidden = !state.external;
   closeViewerMenu(false);
   mdViewer.hidden = false;
+  searchPage.inert = true;
   document.body.classList.add('md-viewer-open');
   renderViewerMode(state.defaultMode || 'preview');
   if (mdViewerClose) mdViewerClose.focus();
 }
 
+function restoreViewerFocus() {
+  if (viewerTrigger?.isConnected) {
+    viewerTrigger.focus();
+    return;
+  }
+  if (searchPage.hidden) return;
+  const recordId = viewerTrigger?.closest('.file-row')?.dataset.id;
+  const target = recordId && searchRecordButton(recordId);
+  (target || searchInput).focus({ preventScroll: true });
+}
+
 function closeMarkdownViewer() {
   if (!mdViewer) return;
   mdViewer.hidden = true;
+  searchPage.inert = false;
   document.body.classList.remove('md-viewer-open');
   closeViewerMenu(false);
   if (mdViewerExt) mdViewerExt.hidden = true;
   viewerState = null;
-  if (viewerTrigger && typeof viewerTrigger.focus === 'function') viewerTrigger.focus();
+  restoreViewerFocus();
   viewerTrigger = null;
 }
 
@@ -1443,7 +1462,8 @@ function syncTabButtons(target, opts = {}) {
 /** 卡 060：进「文件」页才刷新历史（读盘 + 核验 uri）；离开时退出搜索并清关键词（A8）。 */
 function afterTabChange(active) {
   if (active === 'files') refreshFilesPanel().catch(() => {});
-  else toggleFilesSearch(false);
+  else closeSearchPage();
+  if (active !== 'convert') toggleFilesSearch(false);
   if (active !== 'convert' && isAndroidRuntime()) closeRowMenu();
   /* 搜索入口的显隐跟着 Tab 走（文件页常显 / 转换页有结果才给） */
   paintSearchButton(filesEls());
@@ -1601,9 +1621,8 @@ function hasHorizontalScroller(target) {
 function swipeBlocked(target) {
   if (!target || typeof target.closest !== 'function') return true;
   if (!mdViewer || !mdViewer.hidden) return true;
-  const searchPage = document.getElementById('searchPage');
-  if (searchPage && !searchPage.hidden) return true;
-  if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .search-page, .dialog, .row-menu, .navbar')) return true;
+  if (!searchPage.hidden) return true;
+  if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .dialog, .row-menu, .navbar')) return true;
   if (document.querySelector('.dialog:not([hidden]), dialog[open]')) return true;
   return hasHorizontalScroller(target);
 }
@@ -2076,7 +2095,6 @@ function initMarkdownViewer() {
  *   只删记录、⛔ 删已下载文件；失效行保留到用户「移除记录」。
  */
 
-let filesQuery = '';
 let filesCleared = false;
 let checkFailed = false;
 let sessionLast = null;
@@ -2093,18 +2111,14 @@ function filesEls() {
     empty: byId('filesEmpty'),
     emptySub: byId('filesEmptySub'),
     cleared: byId('filesEmptyCleared'),
-    emptySearch: byId('filesEmptySearch'),
-    emptySearchTitle: byId('filesEmptySearchTitle'),
     errorBox: byId('filesError'),
     errorSub: byId('filesErrorSub'),
     appbar: document.querySelector('.appbar'),
     searchBar: byId('filesSearchBar'),
     searchInput: byId('filesSearch'),
     searchClose: byId('filesSearchClose'),
-    searchCount: byId('filesSearchCount'),
     searchBtn: byId('filesSearchBtn'),
     retry: byId('filesRetry'),
-    searchReset: byId('filesSearchReset'),
     keepSwitch: byId('keepHistorySwitch'),
     keepSub: byId('keepHistorySub'),
     clearBtn: byId('clearHistoryBtn'),
@@ -2126,20 +2140,16 @@ function unsupportedNote(support) {
     : '当前系统不支持历史记录（需 Android 10+）。';
 }
 
-/** 只出空态：error > 搜索无匹配 > 已清除 > 从未转换（每块都单独可判）。 */
+/** 只出空态：读取失败、已清除或从未转换。搜索空态由独立页显示。 */
 function paintEmptyStates(state, shownCount, total) {
   const el = filesEls();
   const kind = emptyKind(state, shownCount, total);
   showOnly(el.list, kind === 'list');
   showOnly(el.errorBox, kind === 'error');
-  showOnly(el.emptySearch, kind === 'search');
   showOnly(el.cleared, kind === 'cleared');
   showOnly(el.empty, kind === 'never');
   if (kind === 'error' && el.errorSub) {
     el.errorSub.textContent = '历史文件可能已损坏（' + (state.error || 'unknown') + '）；已下载的文件不受影响。';
-  }
-  if (kind === 'search' && el.emptySearchTitle) {
-    el.emptySearchTitle.textContent = '没有匹配「' + filesQuery.trim() + '」的记录';
   }
   if (kind === 'never' && el.emptySub) {
     el.emptySub.textContent = unsupportedNote(state.support)
@@ -2150,7 +2160,6 @@ function paintEmptyStates(state, shownCount, total) {
 function emptyKind(state, shownCount, total) {
   if (state.error) return 'error';
   if (shownCount > 0) return 'list';
-  if (filesQuery.trim()) return 'search';
   if (total > 0) return 'list';
   if (filesCleared) return 'cleared';
   return 'never';
@@ -2159,7 +2168,6 @@ function emptyKind(state, shownCount, total) {
 function filesMetaText(shownCount, total) {
   // F9：整次核验失败 ⇒ 页头明示「状态未知」，⛔ 把「没核验」冒充「文件都在」
   const unknown = checkFailed ? ' · 核验失败，文件状态未知' : '';
-  if (filesQuery.trim()) return '匹配 ' + shownCount + ' / 共 ' + total + ' 项' + unknown;
   if (total > 0) return '共 ' + total + ' 项 · 保存在 Download/WenZhuanMD' + unknown;
   return '共 0 项';
 }
@@ -2168,22 +2176,13 @@ function paintMeta(el, shownCount, total) {
   if (el.meta) el.meta.textContent = filesMetaText(shownCount, total);
 }
 
-// 搜索时把「匹配 N」放在输入框旁边（原先只在列表右上角小字，敲字感觉不到反馈）。
-function paintSearchCount(el, shownCount) {
-  if (!el.searchCount) return;
-  const on = filesQuery.trim() !== '';
-  el.searchCount.hidden = !on;
-  el.searchCount.textContent = on ? '匹配 ' + shownCount : '';
-}
-
-// 卡 060 / A8/A16（2026-10-23 拍板一）：恢复 v8 交互 —— app bar 搜索图标只在「文件」页出现；
-// 点击展开输入框（app bar 让位），关闭恢复图标。⛔ 不再用列表上方常显搜索框。
-// R2-02（2026-10-23 第二轮退回）：搜索图标只取决于「当前 Tab」，⛔ 与历史写入支持位耦合 ——
-// SDK 28 上列表/搜索仍可用（A11 支持矩阵），图标不能因为「不支持写入」而消失。
+// 文件页入口也适用于无法写入新历史、但仍可读取已有记录的系统。
 function paintSearchButton(el) {
   if (!el.searchBtn) return;
   el.searchBtn.hidden = !(activeTabName === 'files' || (activeTabName === 'convert' && resultRows.length > 0));
-  if (el.searchBar) el.searchBtn.setAttribute('aria-expanded', String(!el.searchBar.hidden));
+  const layer = activeTabName === 'files' ? searchPage : el.searchBar;
+  el.searchBtn.setAttribute('aria-controls', layer.id);
+  el.searchBtn.setAttribute('aria-expanded', String(!layer.hidden));
 }
 
 // F9：整次核验失败 ≠ 文件不存在 —— 明示「状态未知」并给重试入口（⛔ 静默忽略）。
@@ -2219,7 +2218,6 @@ function paintChrome(state, shownCount, total) {
   const el = filesEls();
   const supported = Boolean(state.support && state.support.supported);
   paintMeta(el, shownCount, total);
-  paintSearchCount(el, shownCount);
   paintSearchButton(el);
   paintRetry(el, supported);
   paintKeep(el, state, supported);
@@ -2338,22 +2336,22 @@ function renderFilesPanel(state) {
   const el = filesEls();
   if (!el.panel) return;
   const all = state.records || [];
-  const shown = filesQuery.trim() ? historySearch(filesQuery) : all;
   const supported = Boolean(state.support && state.support.supported);
   if (el.list) el.list.innerHTML = '';
   const rows = [];
   /* 批次时钟从渲染开始计，行插入耗掉的时间从错峰预算里扣（整批仍 ≤400ms） */
   const enterBatch = { start: performance.now(), budget: ROW_ENTER_BUDGET_MS };
-  if (el.list && shown.length) {
-    for (const rec of shown) {
+  if (el.list && all.length) {
+    for (const rec of all) {
       const row = renderRecordRow(rec, supported);
       rows.push(row);
       el.list.append(row);
     }
   }
   staggerFilesIfNeeded(rows, enterBatch);
-  paintChrome(state, shown.length, all.length);
-  paintEmptyStates(state, shown.length, all.length);
+  paintChrome(state, all.length, all.length);
+  paintEmptyStates(state, all.length, all.length);
+  renderSearchPage();
 }
 
 async function loadPanelState() {
@@ -2436,26 +2434,85 @@ function highlightRecord(id) {
   }, 80);
 }
 
-// 搜索回车（键盘「搜索」键）⇒ 跳到首条匹配并闪一下高亮（2026-10-22 用户口径）。
-function flashFirstMatch() {
-  const row = document.querySelector('#filesList .file-row');
-  if (!row) {
-    if (filesQuery.trim()) setStatus('没有匹配「' + filesQuery.trim() + '」的记录', true);
-    return;
+const searchInput = $('#searchPageInput');
+const searchClear = $('#searchPageClear');
+const searchList = $('#searchPageList');
+const searchCount = $('#searchPageCount');
+const searchEmpty = $('#searchPageEmpty');
+const searchBackground = document.querySelectorAll('.appbar, #content, .navbar');
+let searchOpenRequest = 0;
+
+function searchRecordButton(id) {
+  return searchList.querySelector('[data-id="' + CSS.escape(id) + '"] .file-main');
+}
+
+function renderSearchPage(resetScroll = false) {
+  if (searchPage.hidden) return;
+  const state = historyGetState();
+  const query = searchInput.value.trim();
+  const records = filterHistoryRecords(state.records, query);
+  const supported = state.support.supported;
+  searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, supported)));
+  searchCount.textContent = records.length + ' 条';
+  searchEmpty.hidden = records.length !== 0;
+  searchEmpty.textContent = searchEmptyText(state, query);
+  searchClear.hidden = !searchInput.value;
+  if (resetScroll) {
+    searchOpenRequest += 1;
+    searchStatus.textContent = '';
+    searchList.parentElement.scrollTop = 0;
   }
-  flashRow(row);
 }
 
-function setFilesQuery(q) {
-  filesQuery = String(q == null ? '' : q);
-  const el = filesEls();
-  if (el.searchInput && el.searchInput.value !== filesQuery) el.searchInput.value = filesQuery;
-  if (el.searchClear) el.searchClear.hidden = !filesQuery;
-  renderFilesPanel(historyGetState());
+function searchEmptyText(state, query) {
+  if (state.error) return '历史记录读取失败';
+  return query ? '没有匹配「' + query + '」的记录' : '还没有可搜索的文件';
 }
 
-/* 卡 060 / A8（拍板一）：app bar 搜索开合 —— 打开 = 图标让位、输入框展开并聚焦；
- * 关闭 = 清空关键词并恢复标题/图标。 */
+function showSearchPage(show) {
+  searchPage.hidden = !show;
+  document.body.classList.toggle('search-open', show);
+  for (const el of searchBackground) el.inert = show;
+  paintSearchButton(filesEls());
+}
+
+function openSearchPage() {
+  if (!searchPage.hidden) return;
+  showSearchPage(true);
+  renderSearchPage(true);
+  searchInput.focus({ preventScroll: true });
+}
+
+function closeSearchPage() {
+  if (searchPage.hidden) return;
+  searchInput.blur();
+  searchInput.value = '';
+  searchOpenRequest += 1;
+  searchList.replaceChildren();
+  showSearchPage(false);
+  if (activeTabName === 'files') filesEls().searchBtn.focus({ preventScroll: true });
+}
+
+function wireSearchPage() {
+  $('#searchPageBack').addEventListener('click', closeSearchPage);
+  searchInput.addEventListener('input', () => renderSearchPage(true));
+  searchClear.addEventListener('click', () => {
+    searchInput.value = '';
+    searchInput.focus({ preventScroll: true });
+    renderSearchPage(true);
+  });
+  searchPage.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') closeSearchPage();
+    if (event.key === 'Enter' && event.target === searchInput) {
+      event.preventDefault();
+      searchInput.blur();
+      flashRow(searchList.querySelector('.file-row'));
+    }
+  });
+}
+
+/* 转换页搜索仍在顶栏展开，筛选结果并限定全选范围。 */
 function toggleFilesSearch(on) {
   const el = filesEls();
   if (!el.searchBar) return;
@@ -2463,7 +2520,10 @@ function toggleFilesSearch(on) {
   el.searchBar.hidden = !open;
   if (el.appbar) el.appbar.classList.toggle('searching', open);
   if (el.searchBtn) el.searchBtn.setAttribute('aria-expanded', String(open));
-  if (!open) { setFilesQuery(''); setResultsQuery(''); }
+  if (!open) {
+    el.searchInput.value = '';
+    setResultsQuery('');
+  }
   else if (el.searchInput) el.searchInput.focus();
 }
 
@@ -2510,31 +2570,37 @@ async function openZipRecord(plugin, rec) {
   setStatus(msg, true);
 }
 
+function showHistoryMarkdown(rec, res, trigger) {
+  if (res?.ok !== true) {
+    setStatus('打开失败：' + (res?.error || '文件读取失败'), true);
+    return;
+  }
+  const text = res.text || '';
+  openMarkdownViewer({
+    fileName: rec.name,
+    text,
+    raw: text,
+    truncated: res.truncated === true,
+    external: true,
+    fullText: true,
+    defaultMode: 'preview',
+  }, trigger);
+}
+
 async function openMdRecord(plugin, rec) {
+  const request = searchPage.hidden ? 0 : searchOpenRequest;
+  const outdated = () => request !== 0 && request !== searchOpenRequest;
   try {
     const res = await plugin.readContentUri({ uri: rec.uri });
-    if (!res || res.ok !== true) {
-      setStatus('打开失败：' + ((res && res.error) || '文件读取失败'), true);
-      return;
-    }
-    openMarkdownViewer(
-      {
-        fileName: rec.name,
-        text: res.text || '',
-        raw: res.text || '',
-        truncated: res.truncated === true,
-        external: true,
-        fullText: true,
-        defaultMode: 'preview',
-      },
-      null
-    );
+    if (outdated()) return;
+    showHistoryMarkdown(rec, res, request ? searchRecordButton(rec.id) : null);
   } catch (e) {
-    setStatus('打开失败：' + (e && e.message ? e.message : '未知错误'), true);
+    if (!outdated()) setStatus('打开失败：' + (e?.message || '未知错误'), true);
   }
 }
 
 async function openHistoryRecord(rec) {
+  if (!searchPage.hidden) searchOpenRequest += 1;
   if (invalidByUri.has(rec.uri)) {
     setStatus('文件已不存在，无法打开', true);
     return;
@@ -2707,25 +2773,18 @@ export function recordHistory(res, kind) {
 }
 
 function wireFilesSearch(el) {
-  if (el.searchBtn) el.searchBtn.addEventListener('click', () => toggleFilesSearch());
+  if (el.searchBtn) el.searchBtn.addEventListener('click', () => {
+    if (activeTabName === 'files') openSearchPage();
+    else if (activeTabName === 'convert') toggleFilesSearch();
+  });
   if (el.searchInput) {
-    el.searchInput.addEventListener('input', () => {
-      // 当前 Tab 决定过滤目标：文件页过滤历史，转换页过滤结果（同一套 app bar 展开式搜索）
-      if (activeTabName === 'convert') setResultsQuery(el.searchInput.value);
-      else setFilesQuery(el.searchInput.value);
-    });
+    el.searchInput.addEventListener('input', () => setResultsQuery(el.searchInput.value));
     el.searchInput.addEventListener('keydown', (e) => {
-      // A8：Esc 关闭搜索；Enter（键盘「搜索」键）跳到首条匹配并闪高亮（用户 2026-10-22 口头要求）。
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        flashFirstMatch();
-        return;
-      }
+      if (e.key === 'Enter') e.preventDefault();
       if (e.key === 'Escape') toggleFilesSearch(false);
     });
   }
   if (el.searchClose) el.searchClose.addEventListener('click', () => toggleFilesSearch(false));
-  if (el.searchReset) el.searchReset.addEventListener('click', () => setFilesQuery(''));
 }
 
 function wireHistoryControls(el) {
@@ -2752,6 +2811,7 @@ function initHistoryUI() {
   const el = filesEls();
   if (!el.panel) return;
   wireFilesSearch(el);
+  wireSearchPage();
   wireHistoryControls(el);
   wireClearDialog(el);
   refreshFilesPanel().catch(() => {});
@@ -2770,6 +2830,7 @@ const BACK_LAYERS = [
   [() => mdViewerMenu && !mdViewerMenu.hidden, () => closeViewerMenu(true)],
   [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
   [() => openRowMenu, closeRowMenuForBack],
+  [() => !searchPage.hidden, closeSearchPage],
   [() => $('#filesSearchBar:not([hidden])'), () => toggleFilesSearch(false)],
   [() => activeTabName !== 'convert', () => activateTab('convert')],
 ];

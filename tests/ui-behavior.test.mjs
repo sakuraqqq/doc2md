@@ -524,10 +524,10 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
           }
           await chooseTab(page, 'files');
           await page.locator('#filesSearchBtn').click();
-          await page.locator('#filesSearchBar').waitFor({ state: 'visible' });
+          await page.locator('#searchPage').waitFor({ state: 'visible' });
           const s = await dimensions(page);
           assert.deepEqual(s.small, [], theme + '/' + width + '/search 触控 <44：' + JSON.stringify(s.small));
-          await page.locator('#filesSearchClose').click();
+          await page.locator('#searchPageBack').click();
         }
       }
     } finally { await ctx.close(); }
@@ -579,17 +579,17 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
     try {
       await chooseTab(page, 'files');
       await page.locator('#filesSearchBtn').click();
-      await page.locator('#filesSearchBar').waitFor({ state: 'visible' });
-      await page.locator('#filesSearch').fill('alpha bravo charlie delta echo foxtrot');
-      await page.locator('#filesSearch').evaluate((el) => el.setSelectionRange(6, 19));
-      const box = await page.locator('#filesSearch').boundingBox();
+      await page.locator('#searchPage').waitFor({ state: 'visible' });
+      await page.locator('#searchPageInput').fill('alpha bravo charlie delta echo foxtrot');
+      await page.locator('#searchPageInput').evaluate((el) => el.setSelectionRange(6, 19));
+      const box = await page.locator('#searchPageInput').boundingBox();
       assert.ok(box, '搜索框不可见');
       const y = box.y + box.height / 2;
       await swipe(cdp, [[box.x + 130, y], [box.x + 100, y], [box.x + 70, y], [box.x + 40, y], [box.x + 8, y]]);
       await page.waitForTimeout(200);
-      const sel = await page.locator('#filesSearch').evaluate((el) => ({ start: el.selectionStart, end: el.selectionEnd }));
+      const sel = await page.locator('#searchPageInput').evaluate((el) => ({ start: el.selectionStart, end: el.selectionEnd }));
       assert.deepEqual(sel, { start: 6, end: 19 }, '搜索框选择被劫持：' + JSON.stringify(sel));
-      await page.locator('#filesSearchClose').click();
+      await page.locator('#searchPageBack').click();
       await chooseTab(page, 'convert');
       await openViewer(page);
       await swipe(cdp, [[190, 654], [190, 605], [190, 551], [190, 487], [190, 350]]);

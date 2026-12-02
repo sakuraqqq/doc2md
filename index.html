@@ -505,7 +505,26 @@
   .files-search input { flex: 1 1 auto; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 2px 0; }
   .files-search input:focus { outline: none; }
   .files-search-clear { border: 0; background: var(--icon-bg); color: var(--muted); width: 44px; height: 44px; border-radius: 50%; flex: 0 0 auto; }
-  .files-search-count { flex: 0 0 auto; font-size: 12px; color: var(--muted); background: var(--icon-bg); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  body.search-open { overflow: hidden; }
+  .search-page {
+    position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+    background: var(--bg); color: var(--ink); padding-top: var(--safe-top);
+  }
+  .search-page-header {
+    display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+    border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .search-page-header .iconbtn { flex: 0 0 44px; }
+  .search-page-header .iconbtn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .search-page .files-search { height: 50px; }
+  .search-page .files-search-clear { width: 48px; height: 48px; }
+  .search-page-body {
+    width: 100%; max-width: 960px; margin: 0 auto; flex: 1; min-height: 0; overflow: auto;
+    padding: 0 16px calc(16px + var(--safe-bottom));
+  }
+  .search-page-count, .search-page-status { margin: 12px 0; color: var(--muted); font-size: 13px; }
+  .search-page-status:empty { display: none; }
+  .search-page-status.error { color: var(--warm-ink); }
   .files-list { display: flex; flex-direction: column; gap: 8px; }
   .file-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 88px; padding: 12px 8px 12px 14px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--hero-shadow); }
   .file-row:active { background: var(--icon-bg); }
@@ -558,7 +577,6 @@
   }
   [data-theme="light"] .files-search input { height: 44px; font-size: 16px; color: var(--ink); }
   [data-theme="light"] .files-search input::placeholder { color: var(--muted); }
-  [data-theme="light"] .files-search-count { font-size: 11px; color: var(--muted); background: var(--surface); }
   [data-theme="light"] .files-search-clear { width: 44px; height: 44px; font-size: 15px; color: var(--muted); background: transparent; }
 
   /* ── 底部导航（标签 11px 地板；每项 ≥44 高已在基础规则里）── */
@@ -1016,7 +1034,6 @@
   <div class="files-search" id="filesSearchBar" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
     <input id="filesSearch" type="text" inputmode="search" enterkeyhint="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
-    <span class="files-search-count" id="filesSearchCount" aria-live="polite" hidden></span>
     <button type="button" class="files-search-clear" id="filesSearchClose" aria-label="关闭搜索">✕</button>
   </div>
 </header>
@@ -1164,12 +1181,6 @@
       <p class="empty-state-sub">已经下载的文件还在 <b>Download/WenZhuanMD</b>，可在文件管理器中查看。</p>
       <button class="btn-ghost" type="button" id="goConvertCleared">去转换</button>
     </div>
-    <div class="empty-state slim" id="filesEmptySearch" hidden>
-      <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div>
-      <p class="empty-state-title" id="filesEmptySearchTitle">没有匹配的记录</p>
-      <p class="empty-state-sub">试试别的关键词，或清除搜索查看全部记录。</p>
-      <button class="btn-ghost" type="button" id="filesSearchReset">清除搜索</button>
-    </div>
     <div class="empty-state" id="filesError" hidden>
       <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4"/><path d="M12 17.2v.2"/></svg></div>
       <p class="empty-state-title">历史记录读取失败</p>
@@ -1254,6 +1265,25 @@
     <span class="nav-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.1a1.2 1.2 0 0 1 1.2 1v1.2a1.4 1.4 0 0 0 .9 1.3l.6.2a1.4 1.4 0 0 0 1.5-.4l.8-.9a1.2 1.2 0 0 1 1.7 0l1.2 1.2a1.2 1.2 0 0 1 0 1.7l-.9.8a1.4 1.4 0 0 0-.4 1.5l.2.6a1.4 1.4 0 0 0 1.3.9h1.2a1.2 1.2 0 0 1 1.2 1.2v1.6a1.2 1.2 0 0 1-1.2 1.2h-1.2a1.4 1.4 0 0 0-1.3.9l-.2.6a1.4 1.4 0 0 0 .4 1.5l.9.8a1.2 1.2 0 0 1 0 1.7l-1.2 1.2a1.2 1.2 0 0 1-1.7 0l-.8-.9a1.4 1.4 0 0 0-1.5-.4l-.6.2a1.4 1.4 0 0 0-.9 1.3v1.2a1.2 1.2 0 0 1-1.2 1.2h-1.6a1.2 1.2 0 0 1-1.2-1.2v-1.2a1.4 1.4 0 0 0-.9-1.3l-.6-.2a1.4 1.4 0 0 0-1.5.4l-.8.9a1.2 1.2 0 0 1-1.7 0L2.7 18.6a1.2 1.2 0 0 1 0-1.7l.9-.8a1.4 1.4 0 0 0 .4-1.5l-.2-.6a1.4 1.4 0 0 0-1.3-.9H1.3A1.2 1.2 0 0 1 .1 11.9v-1.6a1.2 1.2 0 0 1 1.2-1.2h1.2a1.4 1.4 0 0 0 1.3-.9l.2-.6a1.4 1.4 0 0 0-.4-1.5l-.9-.8a1.2 1.2 0 0 1 0-1.7l1.2-1.2a1.2 1.2 0 0 1 1.7 0l.8.9a1.4 1.4 0 0 0 1.5.4l.6-.2a1.4 1.4 0 0 0 .9-1.3V4.1a1.2 1.2 0 0 1 1.2-1.2z"/><circle cx="12" cy="12" r="2.8"/></svg></span><span class="nav-label">设置</span>
   </button>
 </nav>
+
+<section class="search-page" id="searchPage" role="dialog" aria-modal="true" aria-label="搜索文件" hidden>
+  <header class="search-page-header">
+    <button class="iconbtn" type="button" id="searchPageBack" aria-label="返回文件页">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg>
+    </button>
+    <div class="files-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+      <input id="searchPageInput" type="text" inputmode="search" enterkeyhint="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
+      <button class="files-search-clear" type="button" id="searchPageClear" aria-label="清除搜索" hidden>✕</button>
+    </div>
+  </header>
+  <div class="search-page-body">
+    <p class="search-page-count" id="searchPageCount" role="status"></p>
+    <p class="search-page-status" id="searchPageStatus" role="status"></p>
+    <p class="empty-state slim" id="searchPageEmpty" hidden></p>
+    <div class="files-list" id="searchPageList" role="list"></div>
+  </div>
+</section>
 
 <div class="md-viewer" id="mdViewer" role="dialog" aria-modal="true" aria-label="Markdown 预览" hidden>
   <header class="md-viewer-bar">
@@ -3748,6 +3778,8 @@ ${xlsxRowsToMd(kept)}`);
   var mdViewerDownload = $("#mdViewerDownload");
   var mdViewerMore = $("#mdViewerMore");
   var mdViewerMenu = $("#mdViewerMenu");
+  var searchPage = $("#searchPage");
+  var searchStatus = $("#searchPageStatus");
   var pickerTitle = $("#pickerTitle");
   var pickBtn = $("#pickBtn");
   var resultsPanel = $("#resultsPanel");
@@ -3770,6 +3802,10 @@ ${xlsxRowsToMd(kept)}`);
     if (viewerStatus) {
       viewerStatus.textContent = msg || "";
       viewerStatus.className = "md-viewer-status" + (isError ? " error" : "");
+    }
+    if (!searchPage.hidden) {
+      searchStatus.textContent = msg || "";
+      searchStatus.classList.toggle("error", Boolean(isError));
     }
     if (msg) diag("status", (isError ? "error" : "ok") + " len=" + String(msg).length);
   }
@@ -4397,18 +4433,30 @@ ${xlsxRowsToMd(kept)}`);
     if (mdViewerExt) mdViewerExt.hidden = !state2.external;
     closeViewerMenu(false);
     mdViewer.hidden = false;
+    searchPage.inert = true;
     document.body.classList.add("md-viewer-open");
     renderViewerMode(state2.defaultMode || "preview");
     if (mdViewerClose) mdViewerClose.focus();
   }
+  function restoreViewerFocus() {
+    if (viewerTrigger?.isConnected) {
+      viewerTrigger.focus();
+      return;
+    }
+    if (searchPage.hidden) return;
+    const recordId = viewerTrigger?.closest(".file-row")?.dataset.id;
+    const target = recordId && searchRecordButton(recordId);
+    (target || searchInput).focus({ preventScroll: true });
+  }
   function closeMarkdownViewer() {
     if (!mdViewer) return;
     mdViewer.hidden = true;
+    searchPage.inert = false;
     document.body.classList.remove("md-viewer-open");
     closeViewerMenu(false);
     if (mdViewerExt) mdViewerExt.hidden = true;
     viewerState = null;
-    if (viewerTrigger && typeof viewerTrigger.focus === "function") viewerTrigger.focus();
+    restoreViewerFocus();
     viewerTrigger = null;
   }
   var EXTERNAL_ERROR_TEXT = {
@@ -4952,7 +5000,8 @@ ${xlsxRowsToMd(kept)}`);
   function afterTabChange(active) {
     if (active === "files") refreshFilesPanel().catch(() => {
     });
-    else toggleFilesSearch(false);
+    else closeSearchPage();
+    if (active !== "convert") toggleFilesSearch(false);
     if (active !== "convert" && isAndroidRuntime()) closeRowMenu();
     paintSearchButton(filesEls());
   }
@@ -5099,9 +5148,8 @@ ${xlsxRowsToMd(kept)}`);
   function swipeBlocked(target) {
     if (!target || typeof target.closest !== "function") return true;
     if (!mdViewer || !mdViewer.hidden) return true;
-    const searchPage = document.getElementById("searchPage");
-    if (searchPage && !searchPage.hidden) return true;
-    if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .search-page, .dialog, .row-menu, .navbar')) return true;
+    if (!searchPage.hidden) return true;
+    if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .dialog, .row-menu, .navbar')) return true;
     if (document.querySelector(".dialog:not([hidden]), dialog[open]")) return true;
     return hasHorizontalScroller(target);
   }
@@ -5559,7 +5607,6 @@ ${xlsxRowsToMd(kept)}`);
     wireViewerMenu();
     mdViewer.addEventListener("keydown", onViewerKeydown);
   }
-  var filesQuery = "";
   var filesCleared = false;
   var checkFailed = false;
   var sessionLast = null;
@@ -5575,18 +5622,14 @@ ${xlsxRowsToMd(kept)}`);
       empty: byId("filesEmpty"),
       emptySub: byId("filesEmptySub"),
       cleared: byId("filesEmptyCleared"),
-      emptySearch: byId("filesEmptySearch"),
-      emptySearchTitle: byId("filesEmptySearchTitle"),
       errorBox: byId("filesError"),
       errorSub: byId("filesErrorSub"),
       appbar: document.querySelector(".appbar"),
       searchBar: byId("filesSearchBar"),
       searchInput: byId("filesSearch"),
       searchClose: byId("filesSearchClose"),
-      searchCount: byId("filesSearchCount"),
       searchBtn: byId("filesSearchBtn"),
       retry: byId("filesRetry"),
-      searchReset: byId("filesSearchReset"),
       keepSwitch: byId("keepHistorySwitch"),
       keepSub: byId("keepHistorySub"),
       clearBtn: byId("clearHistoryBtn"),
@@ -5608,14 +5651,10 @@ ${xlsxRowsToMd(kept)}`);
     const kind = emptyKind(state2, shownCount, total);
     showOnly(el.list, kind === "list");
     showOnly(el.errorBox, kind === "error");
-    showOnly(el.emptySearch, kind === "search");
     showOnly(el.cleared, kind === "cleared");
     showOnly(el.empty, kind === "never");
     if (kind === "error" && el.errorSub) {
       el.errorSub.textContent = "\u5386\u53F2\u6587\u4EF6\u53EF\u80FD\u5DF2\u635F\u574F\uFF08" + (state2.error || "unknown") + "\uFF09\uFF1B\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002";
-    }
-    if (kind === "search" && el.emptySearchTitle) {
-      el.emptySearchTitle.textContent = "\u6CA1\u6709\u5339\u914D\u300C" + filesQuery.trim() + "\u300D\u7684\u8BB0\u5F55";
     }
     if (kind === "never" && el.emptySub) {
       el.emptySub.textContent = unsupportedNote(state2.support) || "\u8F6C\u6362\u5E76\u4FDD\u5B58\u540E\uFF0C\u8BB0\u5F55\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\uFF08\u6700\u591A 200 \u6761\uFF09\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF0C\u6E05\u9664\u8BB0\u5F55\u4E0D\u4F1A\u5220\u9664\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u3002";
@@ -5624,30 +5663,24 @@ ${xlsxRowsToMd(kept)}`);
   function emptyKind(state2, shownCount, total) {
     if (state2.error) return "error";
     if (shownCount > 0) return "list";
-    if (filesQuery.trim()) return "search";
     if (total > 0) return "list";
     if (filesCleared) return "cleared";
     return "never";
   }
   function filesMetaText(shownCount, total) {
     const unknown = checkFailed ? " \xB7 \u6838\u9A8C\u5931\u8D25\uFF0C\u6587\u4EF6\u72B6\u6001\u672A\u77E5" : "";
-    if (filesQuery.trim()) return "\u5339\u914D " + shownCount + " / \u5171 " + total + " \u9879" + unknown;
     if (total > 0) return "\u5171 " + total + " \u9879 \xB7 \u4FDD\u5B58\u5728 Download/WenZhuanMD" + unknown;
     return "\u5171 0 \u9879";
   }
   function paintMeta(el, shownCount, total) {
     if (el.meta) el.meta.textContent = filesMetaText(shownCount, total);
   }
-  function paintSearchCount(el, shownCount) {
-    if (!el.searchCount) return;
-    const on = filesQuery.trim() !== "";
-    el.searchCount.hidden = !on;
-    el.searchCount.textContent = on ? "\u5339\u914D " + shownCount : "";
-  }
   function paintSearchButton(el) {
     if (!el.searchBtn) return;
     el.searchBtn.hidden = !(activeTabName === "files" || activeTabName === "convert" && resultRows.length > 0);
-    if (el.searchBar) el.searchBtn.setAttribute("aria-expanded", String(!el.searchBar.hidden));
+    const layer = activeTabName === "files" ? searchPage : el.searchBar;
+    el.searchBtn.setAttribute("aria-controls", layer.id);
+    el.searchBtn.setAttribute("aria-expanded", String(!layer.hidden));
   }
   function paintRetry(el, supported) {
     if (!el.retry) return;
@@ -5675,7 +5708,6 @@ ${xlsxRowsToMd(kept)}`);
     const el = filesEls();
     const supported = Boolean(state2.support && state2.support.supported);
     paintMeta(el, shownCount, total);
-    paintSearchCount(el, shownCount);
     paintSearchButton(el);
     paintRetry(el, supported);
     paintKeep(el, state2, supported);
@@ -5779,21 +5811,21 @@ ${xlsxRowsToMd(kept)}`);
     const el = filesEls();
     if (!el.panel) return;
     const all = state2.records || [];
-    const shown = filesQuery.trim() ? search(filesQuery) : all;
     const supported = Boolean(state2.support && state2.support.supported);
     if (el.list) el.list.innerHTML = "";
     const rows = [];
     const enterBatch = { start: performance.now(), budget: ROW_ENTER_BUDGET_MS };
-    if (el.list && shown.length) {
-      for (const rec of shown) {
+    if (el.list && all.length) {
+      for (const rec of all) {
         const row = renderRecordRow(rec, supported);
         rows.push(row);
         el.list.append(row);
       }
     }
     staggerFilesIfNeeded(rows, enterBatch);
-    paintChrome(state2, shown.length, all.length);
-    paintEmptyStates(state2, shown.length, all.length);
+    paintChrome(state2, all.length, all.length);
+    paintEmptyStates(state2, all.length, all.length);
+    renderSearchPage();
   }
   async function loadPanelState() {
     const loaded = await load();
@@ -5863,20 +5895,75 @@ ${xlsxRowsToMd(kept)}`);
       flashRow(row);
     }, 80);
   }
-  function flashFirstMatch() {
-    const row = document.querySelector("#filesList .file-row");
-    if (!row) {
-      if (filesQuery.trim()) setStatus("\u6CA1\u6709\u5339\u914D\u300C" + filesQuery.trim() + "\u300D\u7684\u8BB0\u5F55", true);
-      return;
-    }
-    flashRow(row);
+  var searchInput = $("#searchPageInput");
+  var searchClear = $("#searchPageClear");
+  var searchList = $("#searchPageList");
+  var searchCount = $("#searchPageCount");
+  var searchEmpty = $("#searchPageEmpty");
+  var searchBackground = document.querySelectorAll(".appbar, #content, .navbar");
+  var searchOpenRequest = 0;
+  function searchRecordButton(id) {
+    return searchList.querySelector('[data-id="' + CSS.escape(id) + '"] .file-main');
   }
-  function setFilesQuery(q) {
-    filesQuery = String(q == null ? "" : q);
-    const el = filesEls();
-    if (el.searchInput && el.searchInput.value !== filesQuery) el.searchInput.value = filesQuery;
-    if (el.searchClear) el.searchClear.hidden = !filesQuery;
-    renderFilesPanel(getState());
+  function renderSearchPage(resetScroll = false) {
+    if (searchPage.hidden) return;
+    const state2 = getState();
+    const query = searchInput.value.trim();
+    const records = filterRecords(state2.records, query);
+    const supported = state2.support.supported;
+    searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, supported)));
+    searchCount.textContent = records.length + " \u6761";
+    searchEmpty.hidden = records.length !== 0;
+    searchEmpty.textContent = searchEmptyText(state2, query);
+    searchClear.hidden = !searchInput.value;
+    if (resetScroll) {
+      searchOpenRequest += 1;
+      searchStatus.textContent = "";
+      searchList.parentElement.scrollTop = 0;
+    }
+  }
+  function searchEmptyText(state2, query) {
+    if (state2.error) return "\u5386\u53F2\u8BB0\u5F55\u8BFB\u53D6\u5931\u8D25";
+    return query ? "\u6CA1\u6709\u5339\u914D\u300C" + query + "\u300D\u7684\u8BB0\u5F55" : "\u8FD8\u6CA1\u6709\u53EF\u641C\u7D22\u7684\u6587\u4EF6";
+  }
+  function showSearchPage(show) {
+    searchPage.hidden = !show;
+    document.body.classList.toggle("search-open", show);
+    for (const el of searchBackground) el.inert = show;
+    paintSearchButton(filesEls());
+  }
+  function openSearchPage() {
+    if (!searchPage.hidden) return;
+    showSearchPage(true);
+    renderSearchPage(true);
+    searchInput.focus({ preventScroll: true });
+  }
+  function closeSearchPage() {
+    if (searchPage.hidden) return;
+    searchInput.blur();
+    searchInput.value = "";
+    searchOpenRequest += 1;
+    searchList.replaceChildren();
+    showSearchPage(false);
+    if (activeTabName === "files") filesEls().searchBtn.focus({ preventScroll: true });
+  }
+  function wireSearchPage() {
+    $("#searchPageBack").addEventListener("click", closeSearchPage);
+    searchInput.addEventListener("input", () => renderSearchPage(true));
+    searchClear.addEventListener("click", () => {
+      searchInput.value = "";
+      searchInput.focus({ preventScroll: true });
+      renderSearchPage(true);
+    });
+    searchPage.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Escape") closeSearchPage();
+      if (event.key === "Enter" && event.target === searchInput) {
+        event.preventDefault();
+        searchInput.blur();
+        flashRow(searchList.querySelector(".file-row"));
+      }
+    });
   }
   function toggleFilesSearch(on) {
     const el = filesEls();
@@ -5886,7 +5973,7 @@ ${xlsxRowsToMd(kept)}`);
     if (el.appbar) el.appbar.classList.toggle("searching", open);
     if (el.searchBtn) el.searchBtn.setAttribute("aria-expanded", String(open));
     if (!open) {
-      setFilesQuery("");
+      el.searchInput.value = "";
       setResultsQuery("");
     } else if (el.searchInput) el.searchInput.focus();
   }
@@ -5924,30 +6011,35 @@ ${xlsxRowsToMd(kept)}`);
     const msg = res && res.error === "no_app" ? "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u6253\u5F00\u8BE5 zip \u6587\u4EF6" : "\u6253\u5F00\u5931\u8D25\uFF1A" + (res && res.error || "\u672A\u77E5\u9519\u8BEF");
     setStatus(msg, true);
   }
+  function showHistoryMarkdown(rec, res, trigger) {
+    if (res?.ok !== true) {
+      setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (res?.error || "\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25"), true);
+      return;
+    }
+    const text = res.text || "";
+    openMarkdownViewer({
+      fileName: rec.name,
+      text,
+      raw: text,
+      truncated: res.truncated === true,
+      external: true,
+      fullText: true,
+      defaultMode: "preview"
+    }, trigger);
+  }
   async function openMdRecord(plugin, rec) {
+    const request = searchPage.hidden ? 0 : searchOpenRequest;
+    const outdated = () => request !== 0 && request !== searchOpenRequest;
     try {
       const res = await plugin.readContentUri({ uri: rec.uri });
-      if (!res || res.ok !== true) {
-        setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (res && res.error || "\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25"), true);
-        return;
-      }
-      openMarkdownViewer(
-        {
-          fileName: rec.name,
-          text: res.text || "",
-          raw: res.text || "",
-          truncated: res.truncated === true,
-          external: true,
-          fullText: true,
-          defaultMode: "preview"
-        },
-        null
-      );
+      if (outdated()) return;
+      showHistoryMarkdown(rec, res, request ? searchRecordButton(rec.id) : null);
     } catch (e) {
-      setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF"), true);
+      if (!outdated()) setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (e?.message || "\u672A\u77E5\u9519\u8BEF"), true);
     }
   }
   async function openHistoryRecord(rec) {
+    if (!searchPage.hidden) searchOpenRequest += 1;
     if (invalidByUri.has(rec.uri)) {
       setStatus("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u6253\u5F00", true);
       return;
@@ -6095,23 +6187,18 @@ ${xlsxRowsToMd(kept)}`);
     });
   }
   function wireFilesSearch(el) {
-    if (el.searchBtn) el.searchBtn.addEventListener("click", () => toggleFilesSearch());
+    if (el.searchBtn) el.searchBtn.addEventListener("click", () => {
+      if (activeTabName === "files") openSearchPage();
+      else if (activeTabName === "convert") toggleFilesSearch();
+    });
     if (el.searchInput) {
-      el.searchInput.addEventListener("input", () => {
-        if (activeTabName === "convert") setResultsQuery(el.searchInput.value);
-        else setFilesQuery(el.searchInput.value);
-      });
+      el.searchInput.addEventListener("input", () => setResultsQuery(el.searchInput.value));
       el.searchInput.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          flashFirstMatch();
-          return;
-        }
+        if (e.key === "Enter") e.preventDefault();
         if (e.key === "Escape") toggleFilesSearch(false);
       });
     }
     if (el.searchClose) el.searchClose.addEventListener("click", () => toggleFilesSearch(false));
-    if (el.searchReset) el.searchReset.addEventListener("click", () => setFilesQuery(""));
   }
   function wireHistoryControls(el) {
     if (el.goConvertCleared) el.goConvertCleared.addEventListener("click", () => activateTab("convert"));
@@ -6137,6 +6224,7 @@ ${xlsxRowsToMd(kept)}`);
     const el = filesEls();
     if (!el.panel) return;
     wireFilesSearch(el);
+    wireSearchPage();
     wireHistoryControls(el);
     wireClearDialog(el);
     refreshFilesPanel().catch(() => {
@@ -6153,6 +6241,7 @@ ${xlsxRowsToMd(kept)}`);
     [() => mdViewerMenu && !mdViewerMenu.hidden, () => closeViewerMenu(true)],
     [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
     [() => openRowMenu, closeRowMenuForBack],
+    [() => !searchPage.hidden, closeSearchPage],
     [() => $("#filesSearchBar:not([hidden])"), () => toggleFilesSearch(false)],
     [() => activeTabName !== "convert", () => activateTab("convert")]
   ];

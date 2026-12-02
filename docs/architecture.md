@@ -167,7 +167,7 @@ async function convert(file /* File */) -> Promise<{
 | 3 | 查看器菜单 `#mdViewerMenu` | 查看器的「更多操作」 | 收起菜单并回焦触发按钮 |
 | 4 | Markdown 查看器 `#mdViewer` | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
 | 5 | 结果行菜单 `.row-menu` | 结果行的「更多操作」 | 收起菜单并回焦触发按钮 |
-| 6 | 搜索 `#filesSearchBar` | 转换或文件 Tab 上方的搜索按钮 | 收起搜索并清除筛选 |
+| 6 | 转换页搜索条 `#filesSearchBar` 或文件页全屏搜索 `#searchPage` | 转换或文件 Tab 的搜索按钮 | 关闭当前搜索并清除筛选 |
 | 7 | 文件或设置 Tab | 底部导航 | 回到转换 Tab |
 | 8 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'` |
 
