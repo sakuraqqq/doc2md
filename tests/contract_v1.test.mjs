@@ -6563,12 +6563,10 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
           cleared: document.getElementById('filesEmptyCleared').hidden,
           search: document.getElementById('searchPage').hidden,
           error: document.getElementById('filesError').hidden,
-          searchBarHidden: document.getElementById('filesSearchBar').hidden,
         }));
         assert.equal(states.cleared, true, '「已清除」空态不应在从未转换时出现');
-        assert.equal(states.search, true, '搜索空态不应在非搜索态出现');
+        assert.equal(states.search, true, '全屏搜索页默认应关闭');
         assert.equal(states.error, true, '读取失败空态不应在正常读取时出现');
-        assert.equal(states.searchBarHidden, true, '搜索框默认应收起（拍板一：app bar 图标展开，⛔ 常显）');
       });
 
       await t.test('Z6-5 A6 设置四组齐 + 外观三档 + 「跟随系统」是真监听（emulateMedia 翻系统色必须生效）', async () => {
@@ -7782,6 +7780,8 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         });
         await page.locator('#selectAllBtn').click();
         const failedCheck = page.locator('#results .result-row.failed .row-select');
+        assert.equal(await failedCheck.isChecked(), false, '转换页全选不得勾选失败行');
+        assert.equal(await page.locator('#selectedCount').textContent(), '100', '转换页全选应勾选全部成功行');
         await failedCheck.check();
         assert.equal(await page.locator('#selectedCount').textContent(), '101', '批量保存用例应显式混选失败行');
         await page.locator('#batchSave').click();
@@ -7828,21 +7828,28 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         await verifyResultCardActions(browser, server.base);
       });
 
-      await t.test('Z8-5 搜索：按文件名过滤；全选只作用于可见成功行', async () => {
-        await page.click('#filesSearchBtn');
-        await page.fill('#filesSearch', 'z8-9');
-        await page.waitForTimeout(100);
-        const filtered = await page.evaluate(() => ({
-          visible: [...document.querySelectorAll('#results .result-row')].filter((r) => !r.hidden).length,
-          total: document.querySelectorAll('#results .result-row').length,
-        }));
-        assert.ok(filtered.visible > 0 && filtered.visible < filtered.total, '搜索 z8-9 未过滤：' + JSON.stringify(filtered));
-        await page.locator('#selectAllBtn').click();
-        const selected = await page.evaluate(() => Number(document.getElementById('selectedCount').textContent));
-        assert.ok(selected > 0 && selected < 100, '搜索态全选选中数=' + selected + '（应只选可见行，不是 100）');
-        await page.fill('#filesSearch', '');
-        await page.click('#filesSearchClose');
-        await page.locator('#batchClose').click();
+      await t.test('Z8-5 转换页通过全屏搜索按文件名过滤', async () => {
+        const entry = page.locator('#filesSearchBtn');
+        const search = page.locator('#searchPage');
+        const input = search.locator('#searchPageInput');
+        const rows = search.locator('.result-row:visible');
+        await entry.click();
+        assert.equal(await search.isVisible(), true, '转换页未打开全屏搜索');
+        assert.equal(await entry.getAttribute('aria-controls'), 'searchPage');
+        const total = await rows.count();
+        assert.equal(total, 101, '空查询必须显示本次全部转换结果');
+        await input.fill('Z8-9');
+        const matches = await rows.locator('.name').allTextContents();
+        assert.ok(matches.length > 0 && matches.length < total);
+        assert.ok(matches.every((name) => name.toLowerCase().includes('z8-9')));
+        assert.equal(await search.locator('#searchPageCount').textContent(), matches.length + ' 条');
+        await input.fill('不存在的转换结果');
+        assert.equal(await rows.count(), 0);
+        assert.match(await search.locator('#searchPageEmpty').innerText(), /没有匹配/);
+        await search.locator('#searchPageClear').click();
+        assert.equal(await rows.count(), total);
+        await search.locator('#searchPageBack').click();
+        assert.equal(await page.locator('#panel-convert #results .result-row:visible').count(), total);
       });
 
       assert.deepEqual(errs, [], '页面有 JS 错误：' + JSON.stringify(errs));
@@ -8644,11 +8651,11 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         const opened = await page.evaluate(() => ({
           pageHidden: document.getElementById('searchPage').hidden,
           focused: document.activeElement === document.getElementById('searchPageInput'),
-          inlineHidden: document.getElementById('filesSearchBar').hidden,
+          expanded: document.getElementById('filesSearchBtn').getAttribute('aria-expanded'),
         }));
         assert.equal(opened.pageHidden, false, '点搜索图标未打开搜索页');
         assert.equal(opened.focused, true, '打开后输入框未聚焦');
-        assert.equal(opened.inlineHidden, true, '文件页仍展开了转换页搜索条');
+        assert.equal(opened.expanded, 'true', '文件页搜索入口未报告展开');
         const rows = await page.evaluate(() =>
           [...document.querySelectorAll('#filesList .file-row')].map((row) => ({
             name: row.querySelector('.file-name').textContent,
@@ -8696,11 +8703,11 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         const closedByBack = await page.evaluate(() => ({
           pageHidden: document.getElementById('searchPage').hidden,
           q: document.getElementById('searchPageInput').value,
-          inlineHidden: document.getElementById('filesSearchBar').hidden,
+          expanded: document.getElementById('filesSearchBtn').getAttribute('aria-expanded'),
         }));
         assert.equal(closedByBack.pageHidden, true, '点返回未关闭搜索页');
         assert.equal(closedByBack.q, '', '收起搜索未清空关键词');
-        assert.equal(closedByBack.inlineHidden, true, '关闭后转换页搜索条误开');
+        assert.equal(closedByBack.expanded, 'false', '文件页搜索入口仍报告展开');
         await page.click('#tab-settings');
         await page.waitForTimeout(80);
         const gone = await page.evaluate(() => ({
@@ -9111,7 +9118,7 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
 
       await t.test('Z10-9 A13 产物：index.html 含文件页结构 / 清除对话框 / 历史测试缝', () => {
         const html = fs.readFileSync(PAGE, 'utf8');
-        for (const marker of ['id="filesList"', 'id="clearDialog"', 'id="keepHistorySwitch"', 'id="filesSearchBar"', 'id="filesSearchBtn"', 'id="filesSearchClose"']) {
+        for (const marker of ['id="filesList"', 'id="clearDialog"', 'id="keepHistorySwitch"', 'id="searchPage"', 'id="filesSearchBtn"', 'id="searchPageBack"']) {
           assert.ok(html.includes(marker), 'index.html 缺 ' + marker);
         }
         assert.ok(html.includes('__setBackend'), 'index.html 缺历史库测试缝（__setBackend）');
@@ -9296,21 +9303,51 @@ test('卡 079 返回层级与结果去向', async (t) => {
       await page.waitForFunction((n) => document.querySelectorAll('#results .result-row').length === n, inputs.length);
     };
 
-    await t.test('079-1 搜索中的行菜单先退，第二次收搜索并清掉关键词', () => withPage(async (page) => {
+    await t.test('079-1 全屏搜索中的行菜单先退，再关闭搜索并清除关键词', () => withPage(async (page) => {
       await convert(page, [txt('search-hit.txt'), txt('another.txt')]);
+      await page.evaluate(async () => {
+        const history = window.__doc2md.history;
+        history.__reset();
+        history.__setBackend('memory', { json: '' });
+        await history.load();
+        await history.append({ name: 'search-hit.md', uri: 'content://card080/search-hit',
+          bytes: 12, kind: 'md', createdAt: Date.now() });
+      });
       await page.locator('#filesSearchBtn').click();
-      await page.locator('#filesSearch').fill('search-hit');
-      await result(page, 'search-hit.txt').locator('.row-menu-btn').click();
-      assert.equal(await page.locator('.row-menu:visible').count(), 1);
+      const search = page.locator('#searchPage');
+      assert.equal(await search.isVisible(), true);
+      const input = search.locator('#searchPageInput');
+      await input.fill('search-hit');
+      const hit = search.locator('.result-row:visible', { hasText: 'search-hit.txt' });
+      assert.equal(await search.locator('.result-row:visible').count(), 1);
+      assert.equal(await search.locator('.file-row').count(), 0, '转换搜索混入了已保存的记录');
+      await hit.locator('.row-menu-btn').click();
+      assert.equal(await search.locator('.row-menu:visible').count(), 1);
       await back(page);
-      assert.equal(await page.locator('.row-menu:visible').count(), 0);
-      assert.equal(await page.locator('#filesSearchBar').isVisible(), true);
-      assert.equal(await page.locator('#filesSearch').inputValue(), 'search-hit');
+      assert.equal(await search.locator('.row-menu:visible').count(), 0);
+      assert.equal(await search.isVisible(), true);
+      assert.equal(await input.inputValue(), 'search-hit');
       await back(page);
-      assert.equal(await page.locator('#filesSearchBar').isVisible(), false);
-      assert.equal(await page.locator('#filesSearch').inputValue(), '');
+      assert.equal(await search.isVisible(), false);
+      assert.equal(await input.inputValue(), '');
       assert.equal(await result(page, 'another.txt').isVisible(), true);
       assert.equal(await tab(page), 'tab-convert');
+
+      await page.locator('#filesSearchBtn').click();
+      await input.fill('search-hit');
+      await hit.locator('.row-preview').click();
+      assert.equal(await page.locator('#mdViewer').isVisible(), true);
+      await back(page);
+      assert.equal(await input.inputValue(), 'search-hit');
+      assert.equal(await hit.locator('.row-preview').evaluate((el) => el === document.activeElement), true);
+      await back(page);
+
+      await page.locator('#tab-files').click();
+      await page.locator('#filesSearchBtn').click();
+      await input.fill('search-hit');
+      await search.locator('.file-name').waitFor({ state: 'visible' });
+      assert.deepEqual(await search.locator('.file-name').allTextContents(), ['search-hit.md']);
+      assert.equal(await search.locator('.result-row').count(), 0, '文件搜索混入了本次转换结果');
     }));
 
     await t.test('079-2 切换原文后两次返回依次关闭查看器和搜索，文件 Tab 留在前台', () => withPage(async (page) => {
@@ -9454,7 +9491,7 @@ test('卡 080 搜索页', async (t) => {
   try {
     browser = await launchBrowser(await loadPlaywright());
     async function withSearch(names, run) {
-      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
       try {
         await page.goto(server.base + '/index.html');
         await page.evaluate(async (fileNames) => {
@@ -9496,9 +9533,9 @@ test('卡 080 搜索页', async (t) => {
     const count = (page) => page.locator('#searchPageCount').textContent();
     const names = (page) => page.locator('#searchPageList .file-name').allTextContents();
 
-    await t.test('080-1 文件搜索占满视口、快速连点只开一层', () => withSearch(['Alpha.md'], async (page) => {
+    await t.test('080-1 文件搜索覆盖视口、快速连点只开一层，按关闭方式处理焦点', () => withSearch(['Alpha.md'], async (page) => {
       assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
-      assert.equal(await page.locator('#filesSearchBar').isVisible(), false);
+      assert.equal(await page.locator('.search-page').count(), 1);
       assert.deepEqual(await search(page).boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
       const coversNavigation = await page.evaluate(() => {
         const rect = document.getElementById('tab-files').getBoundingClientRect();
@@ -9509,7 +9546,19 @@ test('卡 080 搜索页', async (t) => {
       assert.equal(await back(page), 'handled');
       assert.equal(await search(page).isVisible(), false);
       assert.equal(await page.locator('#tab-files').getAttribute('aria-selected'), 'true');
-      assert.equal(await page.locator('#filesSearchBtn').evaluate((el) => document.activeElement === el), true);
+      const entry = page.locator('#filesSearchBtn');
+      const entryFocused = () => entry.evaluate((el) => el === document.activeElement || el.matches(':focus-visible'));
+      assert.equal(await entryFocused(), false, 'Android 返回不应在搜索图标留下焦点');
+      await entry.tap();
+      await input(page).fill('Alpha');
+      await page.locator('#searchPageBack').tap();
+      assert.equal(await search(page).isVisible(), false);
+      assert.equal(await entryFocused(), false, '触屏返回不应在搜索图标留下焦点');
+      await entry.focus();
+      await entry.press('Enter');
+      await input(page).press('Escape');
+      assert.equal(await search(page).isVisible(), false);
+      assert.equal(await entryFocused(), true, '键盘返回应回到搜索入口');
     }));
 
     await t.test('080-2 文件名、大小写、中文、空词、空态及清除', () => withSearch(

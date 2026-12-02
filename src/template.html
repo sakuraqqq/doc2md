@@ -192,7 +192,6 @@
     z-index: 9; max-width: 916px; margin: 0 auto;
   }
   body.has-batch #dropzone { display: none; }   /* 批量条打开时让位（ui.js 已维护 has-batch）*/
-  body.few-results .results-search, body.few-results .results-selectbar { display: none; }
   body.has-results:not(.is-busy) #status:not(.error) { display: none; }
 
   /* ── 区块 / 行 / 段控 ── */
@@ -414,15 +413,11 @@
 .session-result { display: block; width: 100%; text-align: left; margin: 6px 0 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font-size: 13px; line-height: 1.35; }
 .session-result.muted { color: var(--muted); }
 .session-result:active { opacity: .85; }
-  .results-search { position: relative; margin: 10px 0 6px; }
-  .results-search svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 1.8; }
-  #resultsSearch { width: 100%; padding: 10px 12px 10px 38px; border-radius: 999px; border: 1px solid var(--border); background: var(--icon-bg); color: var(--ink); font: inherit; font-size: 14px; }
   .results-selectbar { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 8px; color: var(--muted); font-size: 12.5px; }
   .results-selectall { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .results-selectall input, .row-select { width: 20px; height: 20px; accent-color: var(--primary); flex: 0 0 auto; }
   .linkbtn { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12.5px; cursor: pointer; padding: 6px; min-width: 44px; min-height: 44px; }
   /* 结果列表：整块半透明底 → 卡片与 gap 落在同一层遮罩上，滚动时星图不再一闪一闪 */
-  .results-nomatch { margin: 10px 2px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .results-list {
     display: flex; flex-direction: column; gap: 8px;
     padding: 8px; border: 1px solid var(--border); border-radius: 22px;
@@ -490,8 +485,6 @@
   .iconbtn svg { width: 20px; height: 20px; }
   .iconbtn[aria-expanded="true"] { background: var(--icon-bg); color: var(--primary); }
   .files-search { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; margin: -1px 0; padding: 0 2px 0 12px; height: 46px; border: 1px solid var(--border); border-radius: 999px; background: var(--icon-bg); }
-/* 卡 060 / A8/A16：app bar 搜索态 —— 标题 / 间隔 / 标签 / 图标让位给输入框（v8 原型口径） */
-.appbar.searching h1, .appbar.searching .grow, .appbar.searching .tag, .appbar.searching #filesSearchBtn { display: none; }
   .files-search svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; color: var(--muted); flex: 0 0 auto; }
   .files-search input { flex: 1 1 auto; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 2px 0; }
   .files-search input:focus { outline: none; }
@@ -516,6 +509,9 @@
   .search-page-count, .search-page-status { margin: 12px 0; color: var(--muted); font-size: 13px; }
   .search-page-status:empty { display: none; }
   .search-page-status.error { color: var(--warm-ink); }
+  #searchPageResults .results-panel { margin-top: 0; }
+  .search-page .results-count, .search-page .session-result { display: none; }
+  .search-page .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
   .files-list { display: flex; flex-direction: column; gap: 8px; }
   .file-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 88px; padding: 12px 8px 12px 14px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--hero-shadow); }
   .file-row:active { background: var(--icon-bg); }
@@ -651,7 +647,6 @@
     border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 13px; line-height: 1.45;
   }
   [data-theme="light"] .session-result:active { background: var(--icon-bg); }
-  [data-theme="light"] #resultsSearch { min-height: 44px; font-size: 14px; background: var(--surface); border-color: var(--border); }
   [data-theme="light"] .results-selectbar { font-size: 12px; }
   [data-theme="light"] .card { background: var(--surface); border-radius: 10px; }
   /* 结果列表容器铺了半透明底 ⇒ 行自身必须透明，卡片与 gap 才是同一层遮罩 */
@@ -751,7 +746,6 @@
   [data-theme="light"] .file-meta { font-size: 12px; }
   [data-theme="light"] .results-head h2 { font-size: 17px; }
   [data-theme="light"] .session-result.muted { color: var(--muted); }
-  [data-theme="light"] .results-search svg { stroke: var(--muted); }
   [data-theme="light"] .results-list .result-row, .results-list .result-row { background: transparent; box-shadow: none; border-color: color-mix(in srgb, var(--border) 70%, transparent); }
   [data-theme="light"] .warnings { font-size: 12px; color: var(--warm-ink); }
   [data-theme="light"] .batch-info { font-size: 13px; }
@@ -1021,14 +1015,9 @@
 <header class="appbar">
   <h1>文转MD助手</h1>
   <span class="grow"></span>
-  <button class="iconbtn" type="button" id="filesSearchBtn" aria-label="搜索记录" aria-expanded="false" hidden>
+  <button class="iconbtn" type="button" id="filesSearchBtn" aria-label="搜索文件" aria-controls="searchPage" aria-expanded="false" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
   </button>
-  <div class="files-search" id="filesSearchBar" hidden>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
-    <input id="filesSearch" type="text" inputmode="search" enterkeyhint="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
-    <button type="button" class="files-search-clear" id="filesSearchClose" aria-label="关闭搜索">✕</button>
-  </div>
 </header>
 
 <div class="sky" aria-hidden="true"><div class="sky-day"></div><div class="sky-night"></div></div>
@@ -1140,7 +1129,6 @@
         <button type="button" class="linkbtn" id="selectAllBtn">全选</button>
       </div>
       <div id="results" class="results-list"></div>
-      <p class="results-nomatch" id="resultsNoMatch" hidden>没有匹配的结果，换个关键词或清空搜索。</p>
       <div class="batch-spacer" id="batchSpacer"></div>
     </section>
     <div class="empty-hint" id="hint">选择上方的文档，转换结果会出现在这里 —— 预览 / 复制 / 下载 .md</div>
@@ -1261,7 +1249,7 @@
 
 <section class="search-page" id="searchPage" role="dialog" aria-modal="true" aria-label="搜索文件" hidden>
   <header class="search-page-header">
-    <button class="iconbtn" type="button" id="searchPageBack" aria-label="返回文件页">
+    <button class="iconbtn" type="button" id="searchPageBack" aria-label="返回">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg>
     </button>
     <div class="files-search">
@@ -1274,6 +1262,7 @@
     <p class="search-page-count" id="searchPageCount" role="status"></p>
     <p class="search-page-status" id="searchPageStatus" role="status"></p>
     <p class="empty-state slim" id="searchPageEmpty" hidden></p>
+    <div id="searchPageResults"></div>
     <div class="files-list" id="searchPageList" role="list"></div>
   </div>
 </section>

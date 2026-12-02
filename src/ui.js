@@ -40,9 +40,6 @@ const pickerTitle = $('#pickerTitle');
 const pickBtn = $('#pickBtn');
 const resultsPanel = $('#resultsPanel');
 const resultsCount = $('#resultsCount');
-const resultsNoMatch = $('#resultsNoMatch');
-/* 结果区搜索词：由 app bar 展开式搜索框驱动（与「文件」页同一套交互，卡 065 真机反馈） */
-let resultsQuery = '';
 const selectAllEl = $('#selectAll');
 const selectAllBtn = $('#selectAllBtn');
 const selectedCountEl = $('#selectedCount');
@@ -415,19 +412,19 @@ function syncSelectAll() {
   selectAllEl.indeterminate = selected > 0 && selected < visible.length;
   selectAllBtn.textContent = all ? '取消全选' : '全选';
 }
-/** 搜索态与「极简」收起规则集中在这里：可见结果数、是否正在搜索、空提示与列表容器的显隐。 */
 function paintSearchChrome() {
-  /* 可见行 = **所有未隐藏的结果行（含失败行）**。
-   * ⚠️ 不能只数 `r.success`：全部转换失败时成功数为 0 ⇒ `#results` 被整块隐藏，
-   *    用户看不到文件名与失败原因（卡 065 对抗验收 F1 blocker；改前 89fbd54 为 1 行可见）。
-   *    成功数只服务选择/批量语义（见 syncSelectAll / syncBatchBar），与「列表是否显示」无关。 */
-  const visibleCount = resultRows.filter((r) => !r.el.hidden).length;
-  const searching = !!resultsQuery.trim() || document.activeElement === filesEls().searchInput;
-  /* 用户正在搜索时不能收起搜索框 —— 否则输入第一个字符就把它自己隐藏掉（界面突变）。 */
+  const searching = showingResultSearch();
+  const query = searching ? searchInput.value.trim() : '';
+  const folded = query.toLowerCase();
+  let visibleCount = 0;
+  // 失败行也参与文件名搜索与计数，成功条件只用于全选和批量动作。
+  for (const row of resultRows) {
+    row.el.hidden = !row.file.name.toLowerCase().includes(folded);
+    if (!row.el.hidden) visibleCount += 1;
+  }
   document.body.classList.toggle('few-results', visibleCount < 2 && !searching);
-  if (resultsNoMatch) resultsNoMatch.hidden = !(searching && visibleCount === 0);
-  const listEl = document.getElementById('results');
-  if (listEl) listEl.hidden = visibleCount === 0;
+  resultsEl.hidden = visibleCount === 0;
+  if (searching) paintSearchSummary(visibleCount, query);
 }
 
 function updateResultsChrome() {
@@ -457,17 +454,6 @@ function setRowSelected(row, on, defer) {
 function toggleAllVisible(on) {
   for (const row of resultRows) {
     if (row.success && !row.el.hidden) setRowSelected(row, on, true);
-  }
-  updateResultsChrome();
-}
-function setResultsQuery(v) {
-  resultsQuery = String(v || '');
-  applySearch();
-}
-function applySearch() {
-  const q = String(resultsQuery || '').trim().toLowerCase();
-  for (const row of resultRows) {
-    row.el.hidden = q !== '' && !row.file.name.toLowerCase().includes(q);
   }
   updateResultsChrome();
 }
@@ -1451,8 +1437,6 @@ function syncTabButtons(target, opts = {}) {
 /** 卡 060：进「文件」页才刷新历史（读盘 + 核验 uri）；离开时退出搜索并清关键词（A8）。 */
 function afterTabChange(active) {
   if (active === 'files') refreshFilesPanel().catch(() => {});
-  else closeSearchPage();
-  if (active !== 'convert') toggleFilesSearch(false);
   if (active !== 'convert' && isAndroidRuntime()) closeRowMenu();
   /* 搜索入口的显隐跟着 Tab 走（文件页常显 / 转换页有结果才给） */
   paintSearchButton(filesEls());
@@ -1463,8 +1447,9 @@ export function activateTab(name, opts = {}) {
   const tabs = tabButtons();
   if (!tabs.length) return null;
   const target = tabs.find((t) => t.dataset.tab === name) || tabs[0];
-  syncTabButtons(target, opts);
   const active = target.dataset.tab || null;
+  if (active !== activeTabName) closeSearchPage();
+  syncTabButtons(target, opts);
   activeTabName = active;
   /* 星图（fixed 背景层）只在「转换」显示：body[data-tab] 供 CSS 判断（卡 065 真机反馈） */
   document.body.dataset.tab = active || 'convert';
@@ -2069,10 +2054,6 @@ function filesEls() {
     cleared: byId('filesEmptyCleared'),
     errorBox: byId('filesError'),
     errorSub: byId('filesErrorSub'),
-    appbar: document.querySelector('.appbar'),
-    searchBar: byId('filesSearchBar'),
-    searchInput: byId('filesSearch'),
-    searchClose: byId('filesSearchClose'),
     searchBtn: byId('filesSearchBtn'),
     retry: byId('filesRetry'),
     keepSwitch: byId('keepHistorySwitch'),
@@ -2136,9 +2117,7 @@ function paintMeta(el, shownCount, total) {
 function paintSearchButton(el) {
   if (!el.searchBtn) return;
   el.searchBtn.hidden = !(activeTabName === 'files' || (activeTabName === 'convert' && resultRows.length > 0));
-  const layer = activeTabName === 'files' ? searchPage : el.searchBar;
-  el.searchBtn.setAttribute('aria-controls', layer.id);
-  el.searchBtn.setAttribute('aria-expanded', String(!layer.hidden));
+  el.searchBtn.setAttribute('aria-expanded', String(!searchPage.hidden));
 }
 
 // F9：整次核验失败 ≠ 文件不存在 —— 明示「状态未知」并给重试入口（⛔ 静默忽略）。
@@ -2307,7 +2286,7 @@ function renderFilesPanel(state) {
   staggerFilesIfNeeded(rows, enterBatch);
   paintChrome(state, all.length, all.length);
   paintEmptyStates(state, all.length, all.length);
-  renderSearchPage();
+  if (activeTabName === 'files') renderSearchPage();
 }
 
 async function loadPanelState() {
@@ -2393,6 +2372,7 @@ function highlightRecord(id) {
 const searchInput = $('#searchPageInput');
 const searchClear = $('#searchPageClear');
 const searchList = $('#searchPageList');
+const searchResults = $('#searchPageResults');
 const searchCount = $('#searchPageCount');
 const searchEmpty = $('#searchPageEmpty');
 const searchBackground = document.querySelectorAll('.appbar, #content, .navbar');
@@ -2402,27 +2382,34 @@ function searchRecordButton(id) {
   return searchList.querySelector('[data-id="' + CSS.escape(id) + '"] .file-main');
 }
 
+function showingResultSearch() {
+  return resultsPanel.parentElement === searchResults;
+}
+
+function paintSearchSummary(count, query, readError) {
+  searchCount.textContent = count + ' 条';
+  searchEmpty.hidden = count !== 0;
+  if (readError) searchEmpty.textContent = '历史记录读取失败';
+  else searchEmpty.textContent = query ? '没有匹配「' + query + '」的记录' : '还没有可搜索的文件';
+  searchClear.hidden = !searchInput.value;
+}
+
 function renderSearchPage(resetScroll = false) {
   if (searchPage.hidden) return;
-  const state = historyGetState();
-  const query = searchInput.value.trim();
-  const records = filterHistoryRecords(state.records, query);
-  const supported = state.support.supported;
-  searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, supported)));
-  searchCount.textContent = records.length + ' 条';
-  searchEmpty.hidden = records.length !== 0;
-  searchEmpty.textContent = searchEmptyText(state, query);
-  searchClear.hidden = !searchInput.value;
   if (resetScroll) {
     searchOpenRequest += 1;
     searchStatus.textContent = '';
     searchList.parentElement.scrollTop = 0;
   }
-}
-
-function searchEmptyText(state, query) {
-  if (state.error) return '历史记录读取失败';
-  return query ? '没有匹配「' + query + '」的记录' : '还没有可搜索的文件';
+  if (showingResultSearch()) {
+    updateResultsChrome();
+    return;
+  }
+  const state = historyGetState();
+  const query = searchInput.value.trim();
+  const records = filterHistoryRecords(state.records, query);
+  searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, state.support.supported)));
+  paintSearchSummary(records.length, query, state.error);
 }
 
 function showSearchPage(show) {
@@ -2433,24 +2420,41 @@ function showSearchPage(show) {
 }
 
 function openSearchPage() {
-  if (!searchPage.hidden) return;
+  if (!searchPage.hidden || filesEls().searchBtn.hidden) return;
+  if (activeTabName === 'convert') {
+    // 使用同一组结果节点，预览、行菜单、选择状态和批量操作随结果移入搜索层。
+    searchResults.append(resultsPanel, batchBar);
+  }
   showSearchPage(true);
   renderSearchPage(true);
   searchInput.focus({ preventScroll: true });
 }
 
-function closeSearchPage() {
+function closeSearchPage(restoreFocus = false) {
   if (searchPage.hidden) return;
-  searchInput.blur();
+  const focused = document.activeElement;
+  if (searchPage.contains(focused)) focused.blur();
+  const resultsMoved = showingResultSearch();
   searchInput.value = '';
   searchOpenRequest += 1;
+  if (resultsMoved) {
+    closeRowMenu();
+    hintEl.before(resultsPanel);
+    hintEl.after(batchBar);
+  }
   searchList.replaceChildren();
   showSearchPage(false);
-  if (activeTabName === 'files') filesEls().searchBtn.focus({ preventScroll: true });
+  if (resultsMoved) updateResultsChrome();
+  const entry = filesEls().searchBtn;
+  if (restoreFocus && !entry.hidden) entry.focus({ preventScroll: true });
 }
 
-function wireSearchPage() {
-  $('#searchPageBack').addEventListener('click', closeSearchPage);
+function wireSearchPage(entry) {
+  entry.addEventListener('click', openSearchPage);
+  $('#searchPageBack').addEventListener('click', (event) => {
+    const keyboard = event.isTrusted && event.detail === 0 && !event.pointerType && !event.sourceCapabilities?.firesTouchEvents;
+    closeSearchPage(keyboard);
+  });
   searchInput.addEventListener('input', () => renderSearchPage(true));
   searchClear.addEventListener('click', () => {
     searchInput.value = '';
@@ -2459,28 +2463,16 @@ function wireSearchPage() {
   });
   searchPage.addEventListener('keydown', (event) => {
     if (event.isComposing) return;
-    if (event.key === 'Escape') closeSearchPage();
+    if (event.key === 'Escape' && !openRowMenu) {
+      event.preventDefault();
+      closeSearchPage(true);
+    }
     if (event.key === 'Enter' && event.target === searchInput) {
       event.preventDefault();
       searchInput.blur();
       flashRow(searchList.querySelector('.file-row'));
     }
   });
-}
-
-/* 转换页搜索仍在顶栏展开，筛选结果并限定全选范围。 */
-function toggleFilesSearch(on) {
-  const el = filesEls();
-  if (!el.searchBar) return;
-  const open = on === undefined ? el.searchBar.hidden : on;
-  el.searchBar.hidden = !open;
-  if (el.appbar) el.appbar.classList.toggle('searching', open);
-  if (el.searchBtn) el.searchBtn.setAttribute('aria-expanded', String(open));
-  if (!open) {
-    el.searchInput.value = '';
-    setResultsQuery('');
-  }
-  else if (el.searchInput) el.searchInput.focus();
 }
 
 function shareFailMessage(res) {
@@ -2728,21 +2720,6 @@ export function recordHistory(res, kind) {
     });
 }
 
-function wireFilesSearch(el) {
-  if (el.searchBtn) el.searchBtn.addEventListener('click', () => {
-    if (activeTabName === 'files') openSearchPage();
-    else if (activeTabName === 'convert') toggleFilesSearch();
-  });
-  if (el.searchInput) {
-    el.searchInput.addEventListener('input', () => setResultsQuery(el.searchInput.value));
-    el.searchInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') e.preventDefault();
-      if (e.key === 'Escape') toggleFilesSearch(false);
-    });
-  }
-  if (el.searchClose) el.searchClose.addEventListener('click', () => toggleFilesSearch(false));
-}
-
 function wireHistoryControls(el) {
   if (el.goConvertCleared) el.goConvertCleared.addEventListener('click', () => activateTab('convert'));
   if (el.reset) el.reset.addEventListener('click', () => resetHistory().catch(() => {}));
@@ -2766,8 +2743,7 @@ function wireClearDialog(el) {
 function initHistoryUI() {
   const el = filesEls();
   if (!el.panel) return;
-  wireFilesSearch(el);
-  wireSearchPage();
+  wireSearchPage(el.searchBtn);
   wireHistoryControls(el);
   wireClearDialog(el);
   refreshFilesPanel().catch(() => {});
@@ -2786,7 +2762,6 @@ const BACK_LAYERS = [
   [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
   [() => openRowMenu, closeRowMenuForBack],
   [() => !searchPage.hidden, closeSearchPage],
-  [() => $('#filesSearchBar:not([hidden])'), () => toggleFilesSearch(false)],
   [() => activeTabName !== 'convert', () => activateTab('convert')],
 ];
 
