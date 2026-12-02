@@ -273,6 +273,10 @@ function isNativeRuntime() {
   const cap = typeof window === 'undefined' ? null : window.Capacitor;
   return Boolean(cap && typeof cap.getPlatform === 'function' && cap.getPlatform() !== 'web');
 }
+export function isAndroidRuntime() {
+  const cap = window.Capacitor;
+  return typeof cap?.getPlatform === 'function' && cap.getPlatform() === 'android';
+}
 /** 原生壳里「做不到」的两句话（卡 011 口径：**任何一次「点了没存下」都必须有一句用户看得见的说明**）。
  * 表驱动 —— 文案集中一处，防静默分支再散落。 */
 const NATIVE_LIMIT = {
@@ -290,20 +294,23 @@ const NATIVE_SAVED = '✅ 已保存到「下载/WenZhuanMD」：';
 function baseName(fileName) {
   return (fileName || 'doc2md').replace(/\.[^.]+$/, '') || 'doc2md';
 }
+const MARKDOWN_MIME = 'text/markdown;charset=utf-8';
+
 /** 保存**文本**产物（.md）：原生可用走原生，否则 `<a download>`；返回 `'native' | 'anchor'`（供契约断言） */
-export async function saveTextArtifact(text, fileName, mime = 'text/markdown;charset=utf-8') {
+export async function saveTextArtifact(text, fileName, mime = MARKDOWN_MIME) {
+  return persistMarkdown(text, fileName, mime);
+}
+
+async function persistMarkdown(text, fileName, mime, row) {
   const base = baseName(fileName);
   const plugin = nativeSavePlugin();
   if (plugin) {
     const res = await plugin.saveText({ filename: base + '.md', text: String(text == null ? '' : text), mime });
-    // A8（卡 011 第二轮）：成功也要有回话 —— 显示**插件回报的文件名**。
-    // ⚠️ 口径更正（2026-09-20 真机验收证伪，原注释「插件回报的**真实**文件名（重名会改名成 `x.md (1)`）」作废）：
-    //    插件 `writeTextToDownloads()` 是 `ret.put("filename", filename)`（请求名，`Doc2mdNativePlugin.java` L199），
-    //    **不是** MediaStore 改名后的真实名 —— 真机连点两次实测：落盘 `x.md` 与 `x.md (1)`，提示**两次都显示 `x.md`**
-    //    （**指向一个不存在的文件**）。修法（插件回报插入后的 `DISPLAY_NAME`）动 `android/` ⇒ 卡外，见台账 §十二 R-A。
-    const saved = NATIVE_SAVED + ((res && res.filename) || base + '.md');
+    // 使用插件回查的显示名。结果行只在内存保留本次保存的 URI 与显示名。
+    const name = (res && res.filename) || base + '.md';
+    if (row) row.savedMarkdown = { uri: res?.uri, name };
     diag('save', 'native');
-    nativeNotice(saved);
+    nativeNotice(NATIVE_SAVED + name);
     // 卡 060 / A3：只记**成功保存**（uri 非空 + bytes>0 + 真实名由 recordHistory 再判一次）。
     // F1：等历史提交完再返回，批量循环因此天然串行（队列兜底）。
     await recordHistory(res, 'md');
@@ -328,13 +335,16 @@ function reportSaveError(e) {
   if (isNativeRuntime()) showToast(msg, true);
 }
 export function downloadMd(text, fileName) {
-  return saveTextArtifact(text, fileName).catch(reportSaveError);
+  return downloadMarkdown(text, fileName);
+}
+function downloadMarkdown(text, fileName, row) {
+  return persistMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
 }
 /* ── 卡 044：一次点击「全部保存」（多文件结果） ──────────────────────────────────
- * 范围（卡面写死）：**只覆盖「逐个保存 .md 产物」这条路径** —— 循环复用 `saveTextArtifact`；
+ * 范围（卡面写死）：**只覆盖「逐个保存 .md 产物」这条路径** —— 循环复用 `persistMarkdown`；
  *   ⛔ 本入口不新增 zip 能力（zip 另有二进制通道：downloadZip + saveZipNative，卡 055 —— 一处只做一件事）
  *   ⛔ 不碰图片内嵌 / EMBED_MAX_BYTES 那条分支（超限照现状，那是另案）。
- * 为什么复用而不是自己拼：`saveTextArtifact` 已把「原生 / 浏览器 / 原生无插件」三个出口都处理过，
+ * 为什么复用而不是自己拼：`persistMarkdown` 已把「原生 / 浏览器 / 原生无插件」三个出口都处理过，
  *   本函数只负责「点一次 + 汇总一句」，⛔ 不另造第二套写文件实现（卡面 A4）。
  * 落点文案：原生 =「下载/WenZhuanMD」（与 A6 口径一致）；浏览器 =「浏览器下载目录」
  *   （浏览器把文件交给下载栏管，⛔ 不冒充成有子目录）。 */
@@ -344,7 +354,7 @@ export async function saveAllArtifacts(items) {
   let failed = 0;
   for (const it of list) {
     try {
-      const how = await saveTextArtifact(it.text, it.fileName);
+      const how = await persistMarkdown(it.text, it.fileName, MARKDOWN_MIME, it.row);
       if (how === 'blocked') failed += 1;
       else ok += 1;
     } catch {
@@ -486,7 +496,7 @@ async function saveSelected() {
   batchSavePending = true;
   syncBatchActions();
   try {
-    await saveAllArtifacts(rows.map((r) => ({ text: r.text, fileName: r.file.name })));
+    await saveAllArtifacts(rows.map((row) => ({ text: row.text, fileName: row.file.name, row })));
   } catch {
     setStatus('批量保存失败', true);
   } finally {
@@ -710,6 +720,9 @@ function embedImagesIntoMd(md, map) {
   });
 }
 export async function downloadMdEmbedded(text, fileName, assets, btn) {
+  return downloadEmbeddedMarkdown(text, fileName, assets, btn);
+}
+async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row) {
   const total = assetsTotalBytes(assets);
   if (total > embedMaxBytes) {
     setStatus('图片共 ' + fmtSize(total) + '，超过内嵌上限 ' + fmtSize(embedMaxBytes) + '，已自动改用 zip 下载（.md + 图片）');
@@ -729,7 +742,7 @@ export async function downloadMdEmbedded(text, fileName, assets, btn) {
   // 卡 042：先报「缺图」**再**落盘 —— `#status` 是共享的单通道，⛔ 不许把既有的「保存失败」顶掉
   reportAssetFailures(btn, failed, 'embed');
   // 文本路径：原生可用走原生（APK），否则 <a download>（浏览器）——保存失败由 reportSaveError 显式暴露
-  await saveTextArtifact(md, fileName).catch(reportSaveError);
+  await downloadMarkdown(md, fileName, row);
 }
 // 预览截断（2026-09-08 拍板，第六轮 B 组预览项）：textarea 只渲染前 1MB + 固定提示行；
 // 不加「查看完整」按钮——复制/下载走闭包持有的完整文本（预览与导出分离，沿用方案 A ③）。
@@ -952,6 +965,46 @@ function removeResultRow(row) {
   (next?.menuBtn || pickBtn).focus({ preventScroll: true });
 }
 
+function reportMarkdownAction(res, verb, name) {
+  if (res?.ok === true) {
+    const opened = verb === '分享' ? '已打开分享' : '已打开外部应用选择器';
+    setStatus(opened + '：' + name);
+    return;
+  }
+  const message = res?.error === 'no_app'
+    ? '没有可用的应用' + verb + '此文件'
+    : verb + '失败，请重新下载 .md 后再试';
+  nativeNotice(message, true);
+}
+
+async function actOnSavedMarkdown(row, action) {
+  const sharing = action === 'share';
+  const verb = sharing ? '分享' : '打开';
+  const saved = row.savedMarkdown;
+  if (!saved) {
+    nativeNotice('请先下载 .md，再' + verb, true);
+    return;
+  }
+  const { uri, name } = saved;
+  if (typeof uri !== 'string' || !uri.startsWith('content://')) {
+    nativeNotice('当前系统无法' + verb + '此文件，请在「下载/WenZhuanMD」中找到文件后操作', true);
+    return;
+  }
+  const plugin = nativePluginObject();
+  if (typeof plugin?.[action] !== 'function') {
+    nativeNotice('此版本暂不支持系统' + verb + '，请在「下载/WenZhuanMD」中操作', true);
+    return;
+  }
+  const mime = sharing ? shareMimeOf({ kind: 'md' }) : 'text/markdown';
+  let res;
+  try {
+    res = await plugin[action]({ uri, mime, name });
+  } catch {
+    res = null;
+  }
+  reportMarkdownAction(res, verb, name);
+}
+
 /** 结果行共用菜单，只有成功结果提供 Markdown 操作。 */
 function buildRowMenu(row) {
   const menu = document.createElement('div');
@@ -981,9 +1034,13 @@ function buildRowMenu(row) {
     const assets = row.result.meta.assets || [];
     if (assets.length) add('下载 .md + 图片（zip）', (btn) => { downloadZip(row.text, row.file.name, assets, btn); });
     add(assets.length ? '下载 .md（图片内嵌）' : '下载 .md', (btn) => {
-      if (assets.length) downloadMdEmbedded(row.text, row.file.name, assets, btn);
-      else downloadMd(row.text, row.file.name);
+      if (assets.length) downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
+      else downloadMarkdown(row.text, row.file.name, row);
     });
+    if (isAndroidRuntime()) {
+      add('分享 .md', () => actOnSavedMarkdown(row, 'share'));
+      add('用其他 App 打开', () => actOnSavedMarkdown(row, 'open'));
+    }
   } else {
     add('查看错误', () => showResultError(row));
     add('复制错误', () => { copyResultError(row); });
@@ -1387,6 +1444,7 @@ function syncTabButtons(target, opts = {}) {
 function afterTabChange(active) {
   if (active === 'files') refreshFilesPanel().catch(() => {});
   else toggleFilesSearch(false);
+  if (active !== 'convert' && isAndroidRuntime()) closeRowMenu();
   /* 搜索入口的显隐跟着 Tab 走（文件页常显 / 转换页有结果才给） */
   paintSearchButton(filesEls());
 }
@@ -2697,6 +2755,31 @@ function initHistoryUI() {
   wireHistoryControls(el);
   wireClearDialog(el);
   refreshFilesPanel().catch(() => {});
+}
+
+function closeRowMenuForBack() {
+  const { btn } = openRowMenu;
+  closeRowMenu();
+  btn.focus({ preventScroll: true });
+}
+
+// 按屏幕叠放顺序复用现有关闭入口。每次返回只执行命中的第一项。
+const BACK_LAYERS = [
+  [() => $('#resultErrorDialog')?.open, () => $('#resultErrorDialog').close()],
+  [() => $('#clearDialog:not([hidden])'), closeClearDialog],
+  [() => mdViewerMenu && !mdViewerMenu.hidden, () => closeViewerMenu(true)],
+  [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
+  [() => openRowMenu, closeRowMenuForBack],
+  [() => $('#filesSearchBar:not([hidden])'), () => toggleFilesSearch(false)],
+  [() => activeTabName !== 'convert', () => activateTab('convert')],
+];
+
+export function back() {
+  const layer = BACK_LAYERS.find(([isOpen]) => isOpen());
+  if (!layer) return 'exit';
+  const [, close] = layer;
+  close();
+  return 'handled';
 }
 
 function initShell() {

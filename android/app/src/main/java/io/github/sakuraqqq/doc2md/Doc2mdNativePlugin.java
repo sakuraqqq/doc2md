@@ -2,8 +2,6 @@ package io.github.sakuraqqq.doc2md;
 
 import android.app.Activity;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
-import android.content.pm.ResolveInfo;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
@@ -41,7 +39,6 @@ import java.security.MessageDigest;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 // doc2md 原生插件骨架（卡 008 / A7）—— 目的是证明「逐环节替换原生」（Strangler Fig）这条路能走通一次，
 // 而不是"跑通了一次"。它是**直接写进原生工程**的插件：Capacitor 的 native runtime 会把已加载插件导出到
@@ -1222,32 +1219,39 @@ public class Doc2mdNativePlugin extends Plugin {
 
     @PluginMethod
     public void openContentUri(PluginCall call) {
-        String s = call.getString("uri", "");
-        String mime = call.getString("mime", "*/*");
-        JSObject ret = new JSObject();
+        openContent(call, "*/*", false);
+    }
+
+    @PluginMethod
+    public void open(PluginCall call) {
+        openContent(call, "text/markdown", true);
+    }
+
+    private void openContent(PluginCall call, String defaultMime, boolean useChooser) {
+        Uri uri = requestedContentUri(call);
+        if (uri == null) {
+            resolveContentAction(call, "no_uri");
+            return;
+        }
         try {
-            Uri uri = Uri.parse(s);
             Intent view = new Intent(Intent.ACTION_VIEW);
-            view.setDataAndType(uri, mime);
+            view.setDataAndType(uri, call.getString("mime", defaultMime));
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             view.setClipData(ClipData.newRawUri("", uri));
-            if (view.resolveActivity(getContext().getPackageManager()) == null) {
-                ret.put("ok", false);
-                ret.put("error", "no_app");
-                call.resolve(ret);
+            if (useChooser) {
+                startExternal(Intent.createChooser(view, "用其他 App 打开")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+            } else if (view.resolveActivity(getContext().getPackageManager()) == null) {
+                resolveContentAction(call, "no_app");
                 return;
+            } else {
+                startExternal(view);
             }
-            startExternal(view);
-            ret.put("ok", true);
-            call.resolve(ret);
+            resolveContentAction(call, null);
         } catch (android.content.ActivityNotFoundException e) {
-            ret.put("ok", false);
-            ret.put("error", "no_app");
-            call.resolve(ret);
+            resolveContentAction(call, "no_app");
         } catch (Exception e) {
-            ret.put("ok", false);
-            ret.put("error", String.valueOf(e.getMessage()));
-            call.resolve(ret);
+            resolveContentAction(call, "open_failed");
         }
     }
 
@@ -1255,46 +1259,62 @@ public class Doc2mdNativePlugin extends Plugin {
 
     @PluginMethod
     public void shareContentUri(PluginCall call) {
-        String s = call.getString("uri", "");
-        String mime = call.getString("mime", "*/*");
+        shareContent(call, "*/*");
+    }
+
+    @PluginMethod
+    public void share(PluginCall call) {
+        shareContent(call, "application/octet-stream");
+    }
+
+    private void shareContent(PluginCall call, String defaultMime) {
+        Uri uri = requestedContentUri(call);
+        if (uri == null) {
+            resolveContentAction(call, "no_uri");
+            return;
+        }
+        if (forceShareNoApp) {
+            resolveContentAction(call, "no_app");
+            return;
+        }
+        String mime = call.getString("mime", defaultMime);
         String name = call.getString("name", "");
-        JSObject ret = new JSObject();
         try {
-            Uri uri = Uri.parse(s);
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType(mime);
             send.putExtra(Intent.EXTRA_STREAM, uri);
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             send.setClipData(ClipData.newRawUri(name, uri));
-            // F4：先查有没有 SEND handler —— 没有就明说 no_app（⛔ 让 chooser 闪一下、异常分支不可达）。
-            List<ResolveInfo> handlers = getContext().getPackageManager()
-                    .queryIntentActivities(send, PackageManager.MATCH_DEFAULT_ONLY);
-            if (forceShareNoApp || handlers == null || handlers.isEmpty()) {
-                ret.put("ok", false);
-                ret.put("error", "no_app");
-                call.resolve(ret);
-                return;
-            }
+            // 交给系统选择目标，避免应用包可见性过滤造成误报。
             Intent chooser = Intent.createChooser(send, name.isEmpty() ? "Share" : name);
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            if (isDebuggable()) {
-                raceLog("SHARE uri=" + uri + " mime=" + mime
-                        + " sendFlags=0x" + Integer.toHexString(send.getFlags())
-                        + " chooserFlags=0x" + Integer.toHexString(chooser.getFlags())
-                        + " clip=" + (send.getClipData() != null));
-            }
+            raceLog("SHARE mime=" + mime
+                    + " sendFlags=0x" + Integer.toHexString(send.getFlags())
+                    + " chooserFlags=0x" + Integer.toHexString(chooser.getFlags())
+                    + " clip=" + (send.getClipData() != null));
             startExternal(chooser);
-            ret.put("ok", true);
-            call.resolve(ret);
+            resolveContentAction(call, null);
         } catch (android.content.ActivityNotFoundException e) {
-            ret.put("ok", false);
-            ret.put("error", "no_app");
-            call.resolve(ret);
+            resolveContentAction(call, "no_app");
         } catch (Exception e) {
-            ret.put("ok", false);
-            ret.put("error", String.valueOf(e.getMessage()));
-            call.resolve(ret);
+            resolveContentAction(call, "share_failed");
         }
+    }
+
+    private static Uri requestedContentUri(PluginCall call) {
+        String raw = call.getString("uri", "");
+        if (raw == null || raw.isEmpty()) return null;
+        Uri uri = Uri.parse(raw);
+        String authority = uri.getAuthority();
+        return ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())
+                && authority != null && !authority.isEmpty() ? uri : null;
+    }
+
+    private static void resolveContentAction(PluginCall call, String error) {
+        JSObject ret = new JSObject();
+        ret.put("ok", error == null);
+        if (error != null) ret.put("error", error);
+        call.resolve(ret);
     }
 
     // F4 测试缝（仅 debug 包）：强制「没有分享应用」分支 —— 用于真机验证 no_app 的可见错误。

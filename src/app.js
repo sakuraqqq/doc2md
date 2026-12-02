@@ -10,7 +10,11 @@ import { convert, registry, MAX_BYTES } from './convert.js';
 import { collapseCjkSpaces } from './cjk.js';
 import { htmlToMarkdown } from './html2md.js';
 import { decodeText, sniff } from './sniff.js';
-import { setStatus, renderResult, renderBatchSave, dropzone, fileInput, hintEl, getEmbedMaxBytes, setEmbedMaxBytes, openExternalDocument, normalizeExternalText, refreshFilesPanel, shareMimeOf, saveSummary, recordHistory, saveTextArtifact, saveAllArtifacts } from './ui.js';
+import {
+  back, isAndroidRuntime, setStatus, renderResult, renderBatchSave, dropzone, fileInput, hintEl,
+  getEmbedMaxBytes, setEmbedMaxBytes, openExternalDocument, normalizeExternalText, refreshFilesPanel,
+  shareMimeOf, saveSummary, recordHistory, saveTextArtifact, saveAllArtifacts,
+} from './ui.js';
 import { mountPreview, renderMarkdown } from './markdown-preview.js';
 import * as historyStore from './history-store.js';
 
@@ -128,7 +132,7 @@ fileInput.addEventListener('change', () => {
 
 /* OCR 语言包懒初始化（DD-14）：不再页面加载时预热（避免首载全量拉取）；首次 OCR 时 getOcrWorker 才创建 */
 
-/* 测试挂钩（C线契约测试用；不改变行为）
+/* 应用门面（原生返回与 C 线契约测试共用）
  * embedMaxBytes：单文件内嵌上限（默认 20MB，2026-09-08 拍板）——可读写，契约组 Q 用调低上限
  * 验证「超限自动切 zip」分支（无需入库 >20MB 样例）。
  * collapseCjkSpaces：OCR 中文空格合并纯函数（2026-09-09）——契约组 R 直接喂用例表验证。 */
@@ -136,6 +140,7 @@ window.__doc2md = {
   convert,
   sniff,
   registry,
+  back,
   htmlToMarkdown,
   decodeText,
   MAX_BYTES,
@@ -179,6 +184,24 @@ window.__doc2md = {
     normalizeRecord: historyStore.normalizeRecord,
   },
 };
+
+function listenForAndroidBack() {
+  if (!isAndroidRuntime()) return;
+  const app = window.Capacitor.Plugins?.App;
+  if (typeof app?.addListener !== 'function' || typeof app.exitApp !== 'function') return;
+
+  let exiting = false;
+  const onBack = () => {
+    if (exiting || back() !== 'exit') return;
+    exiting = true;
+    app.exitApp().catch(() => {
+      exiting = false;
+      setStatus('退出失败，请重试', true);
+    });
+  };
+  app.addListener('backButton', onBack).catch(() => setStatus('系统返回键接入失败，请重启应用', true));
+}
+listenForAndroidBack();
 
 /* 卡 059（B018 / A7.6-A7）：系统「打开方式」——原生壳把 content:// 里的文本交过来。
  * 冷启动：原生侧先暂存（WebView 里的 JS 可能还没订阅，见卡面 §0 已知坑）⇒ 这里启动时主动取一次；

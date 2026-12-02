@@ -3919,6 +3919,10 @@ ${xlsxRowsToMd(kept)}`);
     const cap = typeof window === "undefined" ? null : window.Capacitor;
     return Boolean(cap && typeof cap.getPlatform === "function" && cap.getPlatform() !== "web");
   }
+  function isAndroidRuntime() {
+    const cap = window.Capacitor;
+    return typeof cap?.getPlatform === "function" && cap.getPlatform() === "android";
+  }
   var NATIVE_LIMIT = {
     noPlugin: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u52A0\u8F7D\u4FDD\u5B58\u63D2\u4EF6\uFF0C\u6587\u4EF6\u672A\u4FDD\u5B58",
     /* 卡 055（P1=A）**口径更正**：zip **已经能存**（原生二进制分块写入）⇒ 这句只在「原生壳里没有二进制
@@ -3930,14 +3934,19 @@ ${xlsxRowsToMd(kept)}`);
   function baseName(fileName) {
     return (fileName || "doc2md").replace(/\.[^.]+$/, "") || "doc2md";
   }
-  async function saveTextArtifact(text, fileName, mime = "text/markdown;charset=utf-8") {
+  var MARKDOWN_MIME = "text/markdown;charset=utf-8";
+  async function saveTextArtifact(text, fileName, mime = MARKDOWN_MIME) {
+    return persistMarkdown(text, fileName, mime);
+  }
+  async function persistMarkdown(text, fileName, mime, row) {
     const base = baseName(fileName);
     const plugin = nativeSavePlugin();
     if (plugin) {
       const res = await plugin.saveText({ filename: base + ".md", text: String(text == null ? "" : text), mime });
-      const saved = NATIVE_SAVED + (res && res.filename || base + ".md");
+      const name = res && res.filename || base + ".md";
+      if (row) row.savedMarkdown = { uri: res?.uri, name };
       diag("save", "native");
-      nativeNotice(saved);
+      nativeNotice(NATIVE_SAVED + name);
       await recordHistory(res, "md");
       return "native";
     }
@@ -3955,8 +3964,8 @@ ${xlsxRowsToMd(kept)}`);
     setStatus(msg, true);
     if (isNativeRuntime()) showToast(msg, true);
   }
-  function downloadMd(text, fileName) {
-    return saveTextArtifact(text, fileName).catch(reportSaveError);
+  function downloadMarkdown(text, fileName, row) {
+    return persistMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
   }
   async function saveAllArtifacts(items) {
     const list = items || [];
@@ -3964,7 +3973,7 @@ ${xlsxRowsToMd(kept)}`);
     let failed = 0;
     for (const it of list) {
       try {
-        const how = await saveTextArtifact(it.text, it.fileName);
+        const how = await persistMarkdown(it.text, it.fileName, MARKDOWN_MIME, it.row);
         if (how === "blocked") failed += 1;
         else ok += 1;
       } catch {
@@ -4090,7 +4099,7 @@ ${xlsxRowsToMd(kept)}`);
     batchSavePending = true;
     syncBatchActions();
     try {
-      await saveAllArtifacts(rows.map((r) => ({ text: r.text, fileName: r.file.name })));
+      await saveAllArtifacts(rows.map((row) => ({ text: row.text, fileName: row.file.name, row })));
     } catch {
       setStatus("\u6279\u91CF\u4FDD\u5B58\u5931\u8D25", true);
     } finally {
@@ -4287,7 +4296,7 @@ ${xlsxRowsToMd(kept)}`);
       return dataUrl ? "](" + dataUrl + ")" : m;
     });
   }
-  async function downloadMdEmbedded(text, fileName, assets, btn) {
+  async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row) {
     const total = assetsTotalBytes(assets);
     if (total > embedMaxBytes) {
       setStatus("\u56FE\u7247\u5171 " + fmtSize2(total) + "\uFF0C\u8D85\u8FC7\u5185\u5D4C\u4E0A\u9650 " + fmtSize2(embedMaxBytes) + "\uFF0C\u5DF2\u81EA\u52A8\u6539\u7528 zip \u4E0B\u8F7D\uFF08.md + \u56FE\u7247\uFF09");
@@ -4307,7 +4316,7 @@ ${xlsxRowsToMd(kept)}`);
       return;
     }
     reportAssetFailures(btn, failed, "embed");
-    await saveTextArtifact(md, fileName).catch(reportSaveError);
+    await downloadMarkdown(md, fileName, row);
   }
   var PREVIEW_MAX_CHARS = 1024 * 1024;
   var PREVIEW_CUT_HINT = "\uFF08\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09";
@@ -4509,6 +4518,42 @@ ${xlsxRowsToMd(kept)}`);
     const next = resultRows.slice(index).find((item) => !item.el.hidden) || resultRows.findLast((item) => !item.el.hidden);
     (next?.menuBtn || pickBtn).focus({ preventScroll: true });
   }
+  function reportMarkdownAction(res, verb, name) {
+    if (res?.ok === true) {
+      const opened = verb === "\u5206\u4EAB" ? "\u5DF2\u6253\u5F00\u5206\u4EAB" : "\u5DF2\u6253\u5F00\u5916\u90E8\u5E94\u7528\u9009\u62E9\u5668";
+      setStatus(opened + "\uFF1A" + name);
+      return;
+    }
+    const message = res?.error === "no_app" ? "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528" + verb + "\u6B64\u6587\u4EF6" : verb + "\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u4E0B\u8F7D .md \u540E\u518D\u8BD5";
+    nativeNotice(message, true);
+  }
+  async function actOnSavedMarkdown(row, action) {
+    const sharing = action === "share";
+    const verb = sharing ? "\u5206\u4EAB" : "\u6253\u5F00";
+    const saved = row.savedMarkdown;
+    if (!saved) {
+      nativeNotice("\u8BF7\u5148\u4E0B\u8F7D .md\uFF0C\u518D" + verb, true);
+      return;
+    }
+    const { uri, name } = saved;
+    if (typeof uri !== "string" || !uri.startsWith("content://")) {
+      nativeNotice("\u5F53\u524D\u7CFB\u7EDF\u65E0\u6CD5" + verb + "\u6B64\u6587\u4EF6\uFF0C\u8BF7\u5728\u300C\u4E0B\u8F7D/WenZhuanMD\u300D\u4E2D\u627E\u5230\u6587\u4EF6\u540E\u64CD\u4F5C", true);
+      return;
+    }
+    const plugin = nativePluginObject();
+    if (typeof plugin?.[action] !== "function") {
+      nativeNotice("\u6B64\u7248\u672C\u6682\u4E0D\u652F\u6301\u7CFB\u7EDF" + verb + "\uFF0C\u8BF7\u5728\u300C\u4E0B\u8F7D/WenZhuanMD\u300D\u4E2D\u64CD\u4F5C", true);
+      return;
+    }
+    const mime = sharing ? shareMimeOf({ kind: "md" }) : "text/markdown";
+    let res;
+    try {
+      res = await plugin[action]({ uri, mime, name });
+    } catch {
+      res = null;
+    }
+    reportMarkdownAction(res, verb, name);
+  }
   function buildRowMenu(row) {
     const menu = document.createElement("div");
     menu.className = "row-menu";
@@ -4537,9 +4582,13 @@ ${xlsxRowsToMd(kept)}`);
         downloadZip(row.text, row.file.name, assets, btn);
       });
       add(assets.length ? "\u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09" : "\u4E0B\u8F7D .md", (btn) => {
-        if (assets.length) downloadMdEmbedded(row.text, row.file.name, assets, btn);
-        else downloadMd(row.text, row.file.name);
+        if (assets.length) downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
+        else downloadMarkdown(row.text, row.file.name, row);
       });
+      if (isAndroidRuntime()) {
+        add("\u5206\u4EAB .md", () => actOnSavedMarkdown(row, "share"));
+        add("\u7528\u5176\u4ED6 App \u6253\u5F00", () => actOnSavedMarkdown(row, "open"));
+      }
     } else {
       add("\u67E5\u770B\u9519\u8BEF", () => showResultError(row));
       add("\u590D\u5236\u9519\u8BEF", () => {
@@ -4904,6 +4953,7 @@ ${xlsxRowsToMd(kept)}`);
     if (active === "files") refreshFilesPanel().catch(() => {
     });
     else toggleFilesSearch(false);
+    if (active !== "convert" && isAndroidRuntime()) closeRowMenu();
     paintSearchButton(filesEls());
   }
   function activateTab(name, opts = {}) {
@@ -6092,6 +6142,27 @@ ${xlsxRowsToMd(kept)}`);
     refreshFilesPanel().catch(() => {
     });
   }
+  function closeRowMenuForBack() {
+    const { btn } = openRowMenu;
+    closeRowMenu();
+    btn.focus({ preventScroll: true });
+  }
+  var BACK_LAYERS = [
+    [() => $("#resultErrorDialog")?.open, () => $("#resultErrorDialog").close()],
+    [() => $("#clearDialog:not([hidden])"), closeClearDialog],
+    [() => mdViewerMenu && !mdViewerMenu.hidden, () => closeViewerMenu(true)],
+    [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
+    [() => openRowMenu, closeRowMenuForBack],
+    [() => $("#filesSearchBar:not([hidden])"), () => toggleFilesSearch(false)],
+    [() => activeTabName !== "convert", () => activateTab("convert")]
+  ];
+  function back() {
+    const layer = BACK_LAYERS.find(([isOpen]) => isOpen());
+    if (!layer) return "exit";
+    const [, close] = layer;
+    close();
+    return "handled";
+  }
   function initShell() {
     initTabs();
     initSwipe();
@@ -6973,6 +7044,7 @@ ${p.text}
     convert,
     sniff,
     registry,
+    back,
     htmlToMarkdown,
     decodeText,
     MAX_BYTES,
@@ -7020,6 +7092,22 @@ ${p.text}
       normalizeRecord
     }
   };
+  function listenForAndroidBack() {
+    if (!isAndroidRuntime()) return;
+    const app = window.Capacitor.Plugins?.App;
+    if (typeof app?.addListener !== "function" || typeof app.exitApp !== "function") return;
+    let exiting = false;
+    const onBack = () => {
+      if (exiting || back() !== "exit") return;
+      exiting = true;
+      app.exitApp().catch(() => {
+        exiting = false;
+        setStatus("\u9000\u51FA\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5", true);
+      });
+    };
+    app.addListener("backButton", onBack).catch(() => setStatus("\u7CFB\u7EDF\u8FD4\u56DE\u952E\u63A5\u5165\u5931\u8D25\uFF0C\u8BF7\u91CD\u542F\u5E94\u7528", true));
+  }
+  listenForAndroidBack();
   function nativeOpenPlugin() {
     const cap = typeof window === "undefined" ? null : window.Capacitor;
     const plugins = cap && cap.Plugins;

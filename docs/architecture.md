@@ -155,8 +155,23 @@ async function convert(file /* File */) -> Promise<{
 
 ## 7. 测试挂钩（C线用）
 
-- `window.__doc2md = { convert, sniff, registry }` 暴露于页面（便于契约测试直接调用，无需模拟 UI）。
+- `window.__doc2md` 提供 `convert`、`sniff`、`registry` 和 `back()` 等入口。
 - 合同测试断言「转换结果关键内容存在 / 无 console error / 转换 <500ms / 手机视口 390×844」，样例在 `tests/data/`（脱敏，含中文/表格/图片页）。
+
+`back()` 同步处理表中首个打开的层，返回 `'handled'`。转换 Tab 的根层返回 `'exit'`。Android 的 Capacitor App 监听在收到 `'exit'` 后调用一次 `exitApp()`。
+
+| 顺序 | 层 | 打开入口 | 返回动作 |
+|---:|---|---|---|
+| 1 | 错误对话框 `#resultErrorDialog` | 失败行的「查看错误」或复制失败回退 | 关闭对话框 |
+| 2 | 清除历史确认框 `#clearDialog` | 设置中的「清除历史」 | 取消并回焦触发按钮 |
+| 3 | 查看器菜单 `#mdViewerMenu` | 查看器的「更多操作」 | 收起菜单并回焦触发按钮 |
+| 4 | Markdown 查看器 `#mdViewer` | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
+| 5 | 结果行菜单 `.row-menu` | 结果行的「更多操作」 | 收起菜单并回焦触发按钮 |
+| 6 | 搜索 `#filesSearchBar` | 转换或文件 Tab 上方的搜索按钮 | 收起搜索并清除筛选 |
+| 7 | 文件或设置 Tab | 底部导航 | 回到转换 Tab |
+| 8 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'` |
+
+Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.open` 交给系统选择器。动作复用该行最近一次保存的 Markdown URI，记录存在本次页面的内存中。分享使用 `application/octet-stream`，打开使用 `text/markdown`，只授予接收应用临时读取权限。
 
 ## 8. PWA 与手机适配（E线，2026-09-04 实施）
 
