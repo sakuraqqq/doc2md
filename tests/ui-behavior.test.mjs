@@ -411,7 +411,7 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
     } finally { await ctx.close(); }
   });
 
-  await t.test('UI-B6 R4 CTA/预览⋯保留涟漪，点击 Tab 不产生涟漪', async () => {
+  await t.test('UI-B6 R4 CTA/查看模式保留涟漪，点击 Tab 不产生涟漪', async () => {
     const { ctx, page } = await openPage(browser, server.base);
     try {
       const cta = await press(page, '#pickBtn', { chooser: true });
@@ -424,11 +424,11 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
       assert.equal(tab.after.count, 0, 'Tab 点击后存在涟漪');
       assert.equal((await state(page)).active, 'tab-files', '点击 Tab 未切换到文件页');
       await openViewer(page);
-      const more = await press(page, '#mdViewerMore');
-      assert.equal(more.during.count, 1, '预览⋯按下没有涟漪');
-      assert.equal(more.after.count, 0, '预览⋯涟漪未清理');
-      assert.equal(more.after.overflow, '', '预览⋯涟漪结束后 overflow 未还原');
-      assert.equal(more.after.position, '', '预览⋯涟漪结束后 position 未还原');
+      const mode = await press(page, '#mdViewerRaw');
+      assert.equal(mode.during.count, 1, '模式按钮按下没有涟漪');
+      assert.equal(mode.after.count, 0, '模式按钮涟漪未清理');
+      assert.equal(mode.after.overflow, '', '模式按钮涟漪结束后 overflow 未还原');
+      assert.equal(mode.after.position, '', '模式按钮涟漪结束后 position 未还原');
     } finally { await ctx.close(); }
   });
 

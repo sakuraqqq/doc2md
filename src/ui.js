@@ -34,8 +34,6 @@ const mdViewerRaw = $('#mdViewerRaw');
 const mdViewerExt = $('#mdViewerExt');
 const mdViewerCopy = $('#mdViewerCopy');
 const mdViewerDownload = $('#mdViewerDownload');
-const mdViewerMore = $('#mdViewerMore');
-const mdViewerMenu = $('#mdViewerMenu');
 const searchPage = $('#searchPage');
 const searchStatus = $('#searchPageStatus');
 const pickerTitle = $('#pickerTitle');
@@ -803,32 +801,22 @@ function renderViewerRaw() {
   ta.value = viewerState.fullText ? viewerState.text : truncatePreview(viewerState.text);
   mdViewerBody.appendChild(ta);
 }
-function closeViewerMenu(restoreFocus) {
-  if (!mdViewerMenu || mdViewerMenu.hidden) return;
-  mdViewerMenu.hidden = true;
-  if (mdViewerMore) mdViewerMore.setAttribute('aria-expanded', 'false');
-  if (restoreFocus && mdViewerMore) mdViewerMore.focus();
-}
-function openViewerMenu() {
-  if (!mdViewerMenu) return;
-  mdViewerMenu.hidden = false;
-  if (mdViewerMore) mdViewerMore.setAttribute('aria-expanded', 'true');
-  if (mdViewerRaw) mdViewerRaw.focus();
+function syncViewerModeButtons(mode) {
+  for (const [value, button] of [['preview', mdViewerPreview], ['raw', mdViewerRaw]]) {
+    if (!button) continue;
+    button.disabled = mode === 'error';
+    button.setAttribute('aria-pressed', String(mode === value));
+  }
 }
 function renderViewerMode(mode) {
   if (!viewerState || !mdViewerBody) return;
+  syncViewerModeButtons(viewerState.error ? 'error' : mode);
   if (viewerState.error) {
     renderViewerError(viewerState.error);
     return;
   }
-  const isPreview = mode === 'preview';
-  if (mdViewerPreview) {
-    mdViewerPreview.textContent = isPreview ? '预览' : '返回预览';
-    mdViewerPreview.setAttribute('aria-pressed', String(isPreview));
-  }
-  if (mdViewerRaw) mdViewerRaw.setAttribute('aria-pressed', String(!isPreview));
   mdViewerBody.innerHTML = '';
-  if (isPreview) renderViewerPreview();
+  if (mode === 'preview') renderViewerPreview();
   else renderViewerRaw();
   mdViewerBody.dataset.mode = mode;
 }
@@ -839,7 +827,6 @@ function openMarkdownViewer(state, trigger) {
   viewerTrigger = trigger || document.activeElement;
   if (mdViewerName) mdViewerName.textContent = state.fileName;
   if (mdViewerExt) mdViewerExt.hidden = !state.external;
-  closeViewerMenu(false);
   mdViewer.hidden = false;
   searchPage.inert = true;
   document.body.classList.add('md-viewer-open');
@@ -863,7 +850,6 @@ function closeMarkdownViewer() {
   mdViewer.hidden = true;
   searchPage.inert = false;
   document.body.classList.remove('md-viewer-open');
-  closeViewerMenu(false);
   if (mdViewerExt) mdViewerExt.hidden = true;
   viewerState = null;
   restoreViewerFocus();
@@ -1894,7 +1880,7 @@ function finishRipplesNow() {
 function onRipplePointerDown(e) {
   if (prefersReducedMotion()) return;
   const target = e.target && e.target.closest
-    ? e.target.closest('.btn, .pick-btn, .iconbtn, .file-row, .md-viewer-more, [data-ripple]')
+    ? e.target.closest('.btn, .pick-btn, .iconbtn, .file-row, [data-ripple]')
     : null;
   if (!target || target.disabled) return;
   spawnRipple(target, e);
@@ -2047,49 +2033,16 @@ function downloadViewerRaw() {
 }
 function onViewerKeydown(e) {
   if (e.key !== 'Escape') return;
-  /* 卡 069 · R3：菜单开着时 Esc 先收菜单，再关查看器 */
-  if (mdViewerMenu && !mdViewerMenu.hidden) {
-    e.preventDefault();
-    closeViewerMenu(true);
-    return;
-  }
+  e.preventDefault();
   closeMarkdownViewer();
-}
-function isViewerMenuClick(e) {
-  const target = e.target;
-  return Boolean(target && typeof target.closest === 'function' && target.closest('.md-viewer-more-wrap'));
-}
-function wireViewerMenu() {
-  if (mdViewerMore) {
-    mdViewerMore.addEventListener('click', () => {
-      if (mdViewerMenu && mdViewerMenu.hidden) openViewerMenu();
-      else closeViewerMenu(true);
-    });
-  }
-  if (mdViewerPreview) {
-    mdViewerPreview.addEventListener('click', () => {
-      closeViewerMenu(false);
-      renderViewerMode('preview');
-    });
-  }
-  if (mdViewerRaw) {
-    mdViewerRaw.addEventListener('click', () => {
-      renderViewerMode('raw');
-      closeViewerMenu(true);
-    });
-  }
-  /* 点查看器其它区域 / 页面空白处收起菜单（⋯ 自身由按钮开关处理） */
-  document.addEventListener('click', (e) => {
-    if (!mdViewerMenu || mdViewerMenu.hidden || isViewerMenuClick(e)) return;
-    closeViewerMenu(false);
-  });
 }
 function initMarkdownViewer() {
   if (!mdViewer) return;
   if (mdViewerClose) mdViewerClose.addEventListener('click', closeMarkdownViewer);
   if (mdViewerCopy) mdViewerCopy.addEventListener('click', copyViewerRaw);
   if (mdViewerDownload) mdViewerDownload.addEventListener('click', downloadViewerRaw);
-  wireViewerMenu();
+  mdViewerPreview?.addEventListener('click', () => renderViewerMode('preview'));
+  mdViewerRaw?.addEventListener('click', () => renderViewerMode('raw'));
   mdViewer.addEventListener('keydown', onViewerKeydown);
 }
 /* ── 卡 060 / 2-5：转换历史库（文件页 + 保留开关 + 清除 + 上次转换同源） ────────────────
@@ -2830,7 +2783,6 @@ function closeRowMenuForBack() {
 const BACK_LAYERS = [
   [() => $('#resultErrorDialog')?.open, () => $('#resultErrorDialog').close()],
   [() => $('#clearDialog:not([hidden])'), closeClearDialog],
-  [() => mdViewerMenu && !mdViewerMenu.hidden, () => closeViewerMenu(true)],
   [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
   [() => openRowMenu, closeRowMenuForBack],
   [() => !searchPage.hidden, closeSearchPage],

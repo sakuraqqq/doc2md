@@ -7252,16 +7252,14 @@ test('契约组 Z7：Markdown 渲染预览（卡 058）—— 先红', async (t)
           html: (document.querySelector('#mdViewerBody .md-preview') || {}).innerHTML || '',
           previewPressed: document.getElementById('mdViewerPreview').getAttribute('aria-pressed'),
           rawPressed: document.getElementById('mdViewerRaw').getAttribute('aria-pressed'),
-          primaryCount: document.querySelectorAll('.md-viewer-foot .md-viewer-primary').length,
-          menuHidden: document.getElementById('mdViewerMenu').hidden,
+          modeLabels: [...document.querySelectorAll('.md-viewer-actions button')].map((button) => button.textContent),
         }));
         assert.equal(first.name, 'toggle.txt', '全屏查看器标题不是文件名');
         assert.equal(first.preview, true, '全屏查看器默认未显示预览');
         assert.ok(first.html.includes('<h1'), '全屏预览未渲染标题');
         assert.equal(first.previewPressed, 'true', '默认「预览」未按下');
         assert.equal(first.rawPressed, 'false', '默认「原文」不应按下');
-        assert.equal(first.primaryCount, 1, '底栏主按钮不是恰好 1 个（P-5：主按钮=预览）');
-        assert.equal(first.menuHidden, true, '⋯ 菜单默认应收起');
+        assert.deepEqual(first.modeLabels, ['预览', '原文'], '底栏没有同时提供两种查看模式');
         /* 卡 068 返修 R9：有结果时「正在处理」状态必须可见（旧规则 body.has-results #status 整条 display:none） */
         const busyStatus = await page.evaluate(() => {
           const s = document.getElementById('status');
@@ -7300,10 +7298,7 @@ test('契约组 Z7：Markdown 渲染预览（卡 058）—— 先红', async (t)
         assert.equal(lightRow.radius, '18px', '浅色结果行圆角不是 18px：' + lightRow.radius);
         assert.ok(Math.abs(parseFloat(lightRow.nameLine) - 20.3) <= 0.3, '浅色结果行文件名行高不是 1.45×14：' + lightRow.nameLine);
         assert.equal(lightRow.bodyPad, '0px 0px 2px 48px', '浅色结果行正文内边距不是留白版：' + lightRow.bodyPad);
-        await page.click('#mdViewerMore');
-        assert.equal(await page.evaluate(() => document.getElementById('mdViewerMenu').hidden), false, '⋯ 菜单未展开（P-5 原文入口）');
         await page.click('#mdViewerRaw');
-        assert.equal(await page.evaluate(() => document.getElementById('mdViewerMenu').hidden), true, '选「原文」后 ⋯ 菜单未收起');
         const raw = await page.evaluate(() => {
           const ta = document.querySelector('#mdViewerBody textarea.md-viewer-raw');
           const body = document.getElementById('mdViewerBody').getBoundingClientRect();
@@ -8231,7 +8226,6 @@ test('契约组 Z9：用本 App 打开 .md（卡 059 · B018）—— 先红', a
         assert.equal(res && res.truncated, true, '>4 Mi 未标记 truncated');
         const status = await page.evaluate(() => document.getElementById('status').textContent);
         assert.ok(/仅预览/.test(status), '状态栏无「仅预览」提示：' + status);
-        await page.locator('#mdViewerMore').click();
         await page.locator('#mdViewerRaw').click();
         const rawText = await page.evaluate(() => document.getElementById('mdViewerBody').textContent);
         assert.ok(rawText.indexOf('全文未加载（文件过大）') >= 0, 'raw 态未显示「全文未加载」（A8b）');
@@ -9319,22 +9313,22 @@ test('卡 079 返回层级与结果去向', async (t) => {
       assert.equal(await tab(page), 'tab-convert');
     }));
 
-    await t.test('079-2 连按三次依次关闭预览菜单、预览和搜索，文件 Tab 留在前台', () => withPage(async (page) => {
+    await t.test('079-2 切换原文后两次返回依次关闭查看器和搜索，文件 Tab 留在前台', () => withPage(async (page) => {
       await page.locator('#tab-files').click();
       await page.locator('#filesSearchBtn').click();
       await viewDocument(page);
-      await page.locator('#mdViewerMore').click();
+      await page.locator('#mdViewerRaw').click();
       const states = await page.evaluate(() => {
-        const layers = ['#mdViewerMenu', '#mdViewer', '#searchPage'];
+        const layers = ['#mdViewer', '#searchPage'];
         const snapshot = () => layers.map((sel) => !document.querySelector(sel).hidden);
         const states = [snapshot()];
-        for (let i = 0; i < 3; i += 1) {
+        for (let i = 0; i < 2; i += 1) {
           window.__doc2md.back();
           states.push(snapshot());
         }
         return states;
       });
-      assert.deepEqual(states, [[true, true, true], [false, true, true], [false, false, true], [false, false, false]]);
+      assert.deepEqual(states, [[true, true], [false, true], [false, false]]);
       assert.equal(await tab(page), 'tab-files');
       await back(page);
       assert.equal(await tab(page), 'tab-convert');
@@ -9601,20 +9595,47 @@ test('卡 080 查看器与结果菜单', async (t) => {
     browser = await launchBrowser(await loadPlaywright());
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     await page.goto(server.base + '/index.html');
-    await t.test('080-5 原文态主按钮显示切回预览且按下态同步', async () => {
-      await openExternalInPage(page, { name: 'card080.md', text: '# 标题\n\n正文' });
+    await t.test('080-5 预览与原文等宽并排，选中样式及按下态同步', async () => {
       const preview = page.locator('#mdViewerPreview');
       const raw = page.locator('#mdViewerRaw');
-      assert.equal(await preview.innerText(), '预览');
-      assert.equal(await preview.getAttribute('aria-pressed'), 'true');
-      await page.click('#mdViewerMore');
-      await raw.click();
-      assert.match(await preview.innerText(), /^(返回|切回)预览$/);
-      assert.equal(await preview.getAttribute('aria-pressed'), 'false');
-      assert.equal(await raw.getAttribute('aria-pressed'), 'true');
-      await preview.click();
-      assert.equal(await preview.innerText(), '预览');
-      assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+      const body = page.locator('#mdViewerBody');
+      const background = (button) => button.evaluate(async (el) => {
+        // 等降动态模式下仍保留的最短 CSS 过渡落定，再读取实际选中色。
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return getComputedStyle(el).backgroundColor;
+      });
+      for (const theme of ['dark', 'light']) {
+        await closeViewer(page);
+        await page.click('#tab-settings');
+        await page.click('[data-theme-set="' + theme + '"]');
+        await openExternalInPage(page, { name: 'card080.md', text: '# 标题\n\n正文' });
+        assert.equal(await preview.isVisible(), true);
+        assert.equal(await raw.isVisible(), true, '原文按钮未直接显示在底栏');
+        assert.equal(await page.locator('#mdViewerMore, #mdViewerMenu').count(), 0);
+        assert.equal(await preview.innerText(), '预览');
+        assert.equal(await raw.innerText(), '原文');
+        const [left, right] = await page.locator('.md-viewer-actions').evaluate((group) =>
+          [...group.querySelectorAll('button')].map((button) => button.getBoundingClientRect().toJSON()));
+        assert.ok(left && right && left.x < right.x && left.y === right.y, '模式按钮未并排');
+        assert.ok(Math.abs(left.width - right.width) <= 0.5 && left.height === right.height && left.height >= 48,
+          '模式按钮尺寸不一致：' + JSON.stringify({ left, right }));
+        assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+        assert.equal(await raw.getAttribute('aria-pressed'), 'false');
+        const activeBackground = await background(preview);
+        const inactiveBackground = await background(raw);
+        assert.notEqual(activeBackground, inactiveBackground, '选中态无视觉区分');
+        await raw.click();
+        assert.equal(await body.getAttribute('data-mode'), 'raw');
+        assert.equal(await preview.getAttribute('aria-pressed'), 'false');
+        assert.equal(await raw.getAttribute('aria-pressed'), 'true');
+        assert.equal(await background(raw), activeBackground);
+        assert.equal(await background(preview), inactiveBackground);
+        await preview.click();
+        assert.equal(await body.getAttribute('data-mode'), 'preview');
+        assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+        assert.equal(await raw.getAttribute('aria-pressed'), 'false');
+        assert.equal(await background(preview), activeBackground);
+      }
     });
     await t.test('080-6 浅色纸页短文和长文的两态外框等高', async () => {
       await closeViewer(page);
@@ -9626,7 +9647,6 @@ test('卡 080 查看器与结果菜单', async (t) => {
         await page.locator('#mdViewer').evaluate((viewer) =>
           Promise.all(viewer.getAnimations().map((animation) => animation.finished)));
         const preview = await page.locator('#mdViewerBody .md-preview').boundingBox();
-        await page.click('#mdViewerMore');
         await page.click('#mdViewerRaw');
         const raw = await page.locator('#mdViewerBody .md-viewer-raw').boundingBox();
         assert.ok(Math.abs(preview.height - raw.height) <= 2, '外框高度 ' + preview.height + ' / ' + raw.height);

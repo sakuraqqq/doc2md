@@ -164,12 +164,13 @@ async function convert(file /* File */) -> Promise<{
 |---:|---|---|---|
 | 1 | 错误对话框 `#resultErrorDialog` | 失败行的「查看错误」或复制失败回退 | 关闭对话框 |
 | 2 | 清除历史确认框 `#clearDialog` | 设置中的「清除历史」 | 取消并回焦触发按钮 |
-| 3 | 查看器菜单 `#mdViewerMenu` | 查看器的「更多操作」 | 收起菜单并回焦触发按钮 |
-| 4 | Markdown 查看器 `#mdViewer` | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
-| 5 | 结果行菜单 `.row-menu` | 结果行的「更多操作」 | 收起菜单并回焦触发按钮 |
-| 6 | 转换页搜索条 `#filesSearchBar` 或文件页全屏搜索 `#searchPage` | 转换或文件 Tab 的搜索按钮 | 关闭当前搜索并清除筛选 |
-| 7 | 文件或设置 Tab | 底部导航 | 回到转换 Tab |
-| 8 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'` |
+| 3 | Markdown 查看器 `#mdViewer` | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
+| 4 | 结果行菜单 `.row-menu` | 结果行的「更多操作」 | 收起菜单并回焦触发按钮 |
+| 5 | 转换页搜索条 `#filesSearchBar` 或文件页全屏搜索 `#searchPage` | 转换或文件 Tab 的搜索按钮 | 关闭当前搜索并清除筛选 |
+| 6 | 文件或设置 Tab | 底部导航 | 回到转换 Tab |
+| 7 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'` |
+
+查看器底栏的等宽「预览」和「原文」按钮切换同一层内的内容，选中态由 `aria-pressed` 表示。
 
 Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.open` 交给系统选择器。动作复用该行最近一次保存的 Markdown URI，记录存在本次页面的内存中。分享使用 `application/octet-stream`，打开使用 `text/markdown`，只授予接收应用临时读取权限。
 
