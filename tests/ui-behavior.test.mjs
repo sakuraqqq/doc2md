@@ -411,7 +411,7 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
     } finally { await ctx.close(); }
   });
 
-  await t.test('UI-B6 R4 CTA/预览⋯保留涟漪，点击 Tab 不产生涟漪', async () => {
+  await t.test('UI-B6 R4 CTA/查看模式保留涟漪，点击 Tab 不产生涟漪', async () => {
     const { ctx, page } = await openPage(browser, server.base);
     try {
       const cta = await press(page, '#pickBtn', { chooser: true });
@@ -424,11 +424,11 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
       assert.equal(tab.after.count, 0, 'Tab 点击后存在涟漪');
       assert.equal((await state(page)).active, 'tab-files', '点击 Tab 未切换到文件页');
       await openViewer(page);
-      const more = await press(page, '#mdViewerMore');
-      assert.equal(more.during.count, 1, '预览⋯按下没有涟漪');
-      assert.equal(more.after.count, 0, '预览⋯涟漪未清理');
-      assert.equal(more.after.overflow, '', '预览⋯涟漪结束后 overflow 未还原');
-      assert.equal(more.after.position, '', '预览⋯涟漪结束后 position 未还原');
+      const mode = await press(page, '#mdViewerRaw');
+      assert.equal(mode.during.count, 1, '模式按钮按下没有涟漪');
+      assert.equal(mode.after.count, 0, '模式按钮涟漪未清理');
+      assert.equal(mode.after.overflow, '', '模式按钮涟漪结束后 overflow 未还原');
+      assert.equal(mode.after.position, '', '模式按钮涟漪结束后 position 未还原');
     } finally { await ctx.close(); }
   });
 
@@ -524,10 +524,10 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
           }
           await chooseTab(page, 'files');
           await page.locator('#filesSearchBtn').click();
-          await page.locator('#filesSearchBar').waitFor({ state: 'visible' });
+          await page.locator('#searchPage').waitFor({ state: 'visible' });
           const s = await dimensions(page);
           assert.deepEqual(s.small, [], theme + '/' + width + '/search 触控 <44：' + JSON.stringify(s.small));
-          await page.locator('#filesSearchClose').click();
+          await page.locator('#searchPageBack').click();
         }
       }
     } finally { await ctx.close(); }
@@ -579,17 +579,17 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
     try {
       await chooseTab(page, 'files');
       await page.locator('#filesSearchBtn').click();
-      await page.locator('#filesSearchBar').waitFor({ state: 'visible' });
-      await page.locator('#filesSearch').fill('alpha bravo charlie delta echo foxtrot');
-      await page.locator('#filesSearch').evaluate((el) => el.setSelectionRange(6, 19));
-      const box = await page.locator('#filesSearch').boundingBox();
+      await page.locator('#searchPage').waitFor({ state: 'visible' });
+      await page.locator('#searchPageInput').fill('alpha bravo charlie delta echo foxtrot');
+      await page.locator('#searchPageInput').evaluate((el) => el.setSelectionRange(6, 19));
+      const box = await page.locator('#searchPageInput').boundingBox();
       assert.ok(box, '搜索框不可见');
       const y = box.y + box.height / 2;
       await swipe(cdp, [[box.x + 130, y], [box.x + 100, y], [box.x + 70, y], [box.x + 40, y], [box.x + 8, y]]);
       await page.waitForTimeout(200);
-      const sel = await page.locator('#filesSearch').evaluate((el) => ({ start: el.selectionStart, end: el.selectionEnd }));
+      const sel = await page.locator('#searchPageInput').evaluate((el) => ({ start: el.selectionStart, end: el.selectionEnd }));
       assert.deepEqual(sel, { start: 6, end: 19 }, '搜索框选择被劫持：' + JSON.stringify(sel));
-      await page.locator('#filesSearchClose').click();
+      await page.locator('#searchPageBack').click();
       await chooseTab(page, 'convert');
       await openViewer(page);
       await swipe(cdp, [[190, 654], [190, 605], [190, 551], [190, 487], [190, 350]]);

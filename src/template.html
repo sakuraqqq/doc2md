@@ -192,7 +192,6 @@
     z-index: 9; max-width: 916px; margin: 0 auto;
   }
   body.has-batch #dropzone { display: none; }   /* 批量条打开时让位（ui.js 已维护 has-batch）*/
-  body.few-results .results-search, body.few-results .results-selectbar { display: none; }
   body.has-results:not(.is-busy) #status:not(.error) { display: none; }
 
   /* ── 区块 / 行 / 段控 ── */
@@ -382,7 +381,7 @@
   /* R3：查看器内所有控件触控 ≥48（B084 判据）；闭合键原为 34.7×38。 */
   .md-viewer-close { display: grid; place-items: center; min-width: 48px; min-height: 48px;
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-size: 18px; line-height: 1; padding: 10px; cursor: pointer; }
-  .md-viewer-name { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .md-viewer-name { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .md-viewer-body { flex: 1; overflow: auto; padding: 14px 16px; }
   .md-viewer-body[data-mode="raw"] { display: flex; flex-direction: column; overflow: hidden; }
   .md-viewer .md-preview { border: 0; border-radius: 0; background: transparent; min-height: 0; padding: 0; }
@@ -393,24 +392,27 @@
   .md-viewer .md-viewer-raw { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0;
     border: 0; border-radius: 0; background: transparent; padding: 0; resize: none; box-shadow: none; }
   .md-viewer-foot { padding: 10px 16px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border); background: var(--surface); }
-  /* 卡 069 · R3（P-5，2026-11-20 拍板 A）：底栏一颗主按钮「预览」，其余操作收进 ⋯ 菜单
-   * （目前菜单内是「原文」；外部打开的「复制/下载原文」仍走 .md-viewer-ext）。触控 48，深浅一致。 */
-  .md-viewer-actions { display: flex; align-items: center; gap: 10px; }
-  .md-viewer-primary { flex: 1 1 auto; min-height: 48px; border: 0; border-radius: 999px;
-    background: var(--primary); color: var(--on-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
-  .md-viewer-more-wrap { position: relative; flex: 0 0 auto; }
-  .md-viewer-more { width: 48px; height: 48px; border: 1px solid var(--border); border-radius: 999px;
-    background: var(--icon-bg); color: var(--ink); font: inherit; font-size: 22px; line-height: 1; cursor: pointer; }
-  .md-viewer-menu { position: absolute; right: 0; bottom: calc(100% + 8px); min-width: 168px; padding: 6px;
-    border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
-  .md-viewer-menu-item { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 0 14px;
-    border: 0; border-radius: 10px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
-  .md-viewer-menu-item[aria-pressed="true"] { background: var(--icon-bg); font-weight: 600; }
-  /* 卡 059：外部打开时才有「复制/下载原文」（A7）——其余场景保持原查看器布局不变 */
-  .md-viewer-ext { display: flex; gap: 8px; margin-bottom: 10px; }
+  .md-viewer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .md-viewer-mode { min-height: 48px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--icon-bg); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .md-viewer-mode[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+  .md-viewer-mode:disabled { opacity: .55; cursor: default; }
+  /* 卡 081（B104 退修）：复制/下载原文 = 顶栏右侧两个图标按钮（⛔ 底栏不再有第二行）；
+   * 只有「系统打开方式」进来时才出现（卡 059 A7 口径不变，仍由 #mdViewerExt[hidden] 控制）。
+   * 44×44 与浅色 close 同径；底栏模式键的 ≥48 是另一条（R3/B084），别互相套用。 */
+  .md-viewer-ext { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
   .md-viewer-ext[hidden] { display: none; }
-  .md-viewer-ext .btn { flex: 1 1 auto; }
+  .md-viewer-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; padding: 0;
+    border: 0; border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; }
+  .md-viewer-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .md-viewer-icon:active { background: var(--icon-bg); }
+  /* 复制成功：图标当场换成对勾并高亮 ~1.5s 再自动恢复（2026-12-03 真机要求：只有聚焦框不够，
+   * 要有"办成了"的动静）。对勾与复制图标同时在同一按钮里，纯 CSS 切换，不改 DOM 结构。 */
+  .md-viewer-icon .icon-check { display: none; }
+  .md-viewer-icon.is-copied { background: var(--icon-bg); color: var(--success); }
+  .md-viewer-icon.is-copied .icon-copy { display: none; }
+  .md-viewer-icon.is-copied .icon-check { display: block; }
+  .md-viewer-icon:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   .batch-bar { position: fixed; left: 12px; right: 12px; z-index: 15; bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px); margin: 0 auto; max-width: 928px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
   .batch-spacer { flex: 0 0 auto; }
 
@@ -423,15 +425,11 @@
 .session-result { display: block; width: 100%; text-align: left; margin: 6px 0 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font-size: 13px; line-height: 1.35; }
 .session-result.muted { color: var(--muted); }
 .session-result:active { opacity: .85; }
-  .results-search { position: relative; margin: 10px 0 6px; }
-  .results-search svg { position: absolute; left: 12px; top: 50%; width: 18px; height: 18px; transform: translateY(-50%); fill: none; stroke: var(--muted); stroke-width: 1.8; }
-  #resultsSearch { width: 100%; padding: 10px 12px 10px 38px; border-radius: 999px; border: 1px solid var(--border); background: var(--icon-bg); color: var(--ink); font: inherit; font-size: 14px; }
   .results-selectbar { display: flex; align-items: center; justify-content: space-between; padding: 4px 2px 8px; color: var(--muted); font-size: 12.5px; }
   .results-selectall { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .results-selectall input, .row-select { width: 20px; height: 20px; accent-color: var(--primary); flex: 0 0 auto; }
   .linkbtn { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12.5px; cursor: pointer; padding: 6px; min-width: 44px; min-height: 44px; }
   /* 结果列表：整块半透明底 → 卡片与 gap 落在同一层遮罩上，滚动时星图不再一闪一闪 */
-  .results-nomatch { margin: 10px 2px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .results-list {
     display: flex; flex-direction: column; gap: 8px;
     padding: 8px; border: 1px solid var(--border); border-radius: 22px;
@@ -499,13 +497,33 @@
   .iconbtn svg { width: 20px; height: 20px; }
   .iconbtn[aria-expanded="true"] { background: var(--icon-bg); color: var(--primary); }
   .files-search { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; margin: -1px 0; padding: 0 2px 0 12px; height: 46px; border: 1px solid var(--border); border-radius: 999px; background: var(--icon-bg); }
-/* 卡 060 / A8/A16：app bar 搜索态 —— 标题 / 间隔 / 标签 / 图标让位给输入框（v8 原型口径） */
-.appbar.searching h1, .appbar.searching .grow, .appbar.searching .tag, .appbar.searching #filesSearchBtn { display: none; }
   .files-search svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; color: var(--muted); flex: 0 0 auto; }
   .files-search input { flex: 1 1 auto; min-width: 0; height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 2px 0; }
   .files-search input:focus { outline: none; }
   .files-search-clear { border: 0; background: var(--icon-bg); color: var(--muted); width: 44px; height: 44px; border-radius: 50%; flex: 0 0 auto; }
-  .files-search-count { flex: 0 0 auto; font-size: 12px; color: var(--muted); background: var(--icon-bg); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+  body.search-open { overflow: hidden; }
+  .search-page {
+    position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+    background: var(--bg); color: var(--ink); padding-top: var(--safe-top);
+  }
+  .search-page-header {
+    display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+    border-bottom: 1px solid var(--border); background: var(--surface);
+  }
+  .search-page-header .iconbtn { flex: 0 0 44px; }
+  .search-page-header .iconbtn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .search-page .files-search { height: 50px; }
+  .search-page .files-search-clear { width: 48px; height: 48px; }
+  .search-page-body {
+    width: 100%; max-width: 960px; margin: 0 auto; flex: 1; min-height: 0; overflow: auto;
+    padding: 0 16px calc(16px + var(--safe-bottom));
+  }
+  .search-page-count, .search-page-status { margin: 12px 0; color: var(--muted); font-size: 13px; }
+  .search-page-status:empty { display: none; }
+  .search-page-status.error { color: var(--warm-ink); }
+  #searchPageResults .results-panel { margin-top: 0; }
+  .search-page .results-count, .search-page .session-result { display: none; }
+  .search-page .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
   .files-list { display: flex; flex-direction: column; gap: 8px; }
   .file-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 88px; padding: 12px 8px 12px 14px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--hero-shadow); }
   .file-row:active { background: var(--icon-bg); }
@@ -558,7 +576,6 @@
   }
   [data-theme="light"] .files-search input { height: 44px; font-size: 16px; color: var(--ink); }
   [data-theme="light"] .files-search input::placeholder { color: var(--muted); }
-  [data-theme="light"] .files-search-count { font-size: 11px; color: var(--muted); background: var(--surface); }
   [data-theme="light"] .files-search-clear { width: 44px; height: 44px; font-size: 15px; color: var(--muted); background: transparent; }
 
   /* ── 底部导航（标签 11px 地板；每项 ≥44 高已在基础规则里）── */
@@ -642,7 +659,6 @@
     border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 13px; line-height: 1.45;
   }
   [data-theme="light"] .session-result:active { background: var(--icon-bg); }
-  [data-theme="light"] #resultsSearch { min-height: 44px; font-size: 14px; background: var(--surface); border-color: var(--border); }
   [data-theme="light"] .results-selectbar { font-size: 12px; }
   [data-theme="light"] .card { background: var(--surface); border-radius: 10px; }
   /* 结果列表容器铺了半透明底 ⇒ 行自身必须透明，卡片与 gap 才是同一层遮罩 */
@@ -693,17 +709,25 @@
   [data-theme="light"] .dialog-box h2 { font-size: 17px; }
   [data-theme="light"] .dialog-box p { font-size: 13px; line-height: 1.65; }
 
-  /* ── 查看器 = 纸面阅读（规格 §2 正文 16 serif / 1.85；§4 纸面卡片）── */
+  /* ── 查看器 = 纸面阅读（规格 §2 正文 16 serif / 1.85）。§4 的「纸面卡片」已按卡 081 取消：
+   *    正文直接铺在页底（浅色与深色同构），只保留阅读排版。── */
   [data-theme="light"] .md-viewer-bar { min-height: 60px; padding: 8px 12px; background: var(--bg); border-bottom-color: var(--border); }
   [data-theme="light"] .md-viewer-close { width: 44px; height: 44px; padding: 0; font-size: 20px; color: var(--ink); }
   [data-theme="light"] .md-viewer-name { font-size: 14px; line-height: 1.35; font-weight: 600; }
   [data-theme="light"] .md-viewer-status { font-size: 12px; line-height: 1.5; }
   [data-theme="light"] .md-viewer-body { padding: 14px 16px 22px; }
   [data-theme="light"] .md-viewer-foot { background: var(--bg); border-top-color: var(--border); }
+  [data-theme="light"] .md-viewer-mode { border-radius: 6px; }
+  /* 卡 081 追加第 4 项（2026-12-03 用户验收）：浅色**不再有整块纸页卡片**。
+   * 判据是计算值四个零 —— background rgba(0,0,0,0) / border 0 / border-radius 0 / box-shadow none；
+   * ⛔ 不要用「调小 padding、缩圆角、换个浅色底」让它看着不显眼：深色对照下那块白卡立刻露出来。
+   * 第 4 项之二（同日真机复验）：内边距也必须与深色一致 = 0 —— 保留 20px/18px 会让正文相对
+   * 「已打开：…」状态行整体右移、顶部多出 20px，两个主题的正文起点不一样。排版职责统一交给
+   * .md-viewer-body 的 padding（深浅同一组值）。height:100% 保留（承 B099 的两态等高）。 */
   [data-theme="light"] .md-viewer .md-preview {
-    padding: 20px 18px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
-    color: var(--ink);  font-size: 16px; line-height: 1.85;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 20px rgba(70, 50, 30, .05);
+    height: 100%; overflow: auto;
+    padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
+    color: var(--ink); font-size: 16px; line-height: 1.85;
   }
   [data-theme="light"] .md-viewer .md-preview h1 { font-size: 22px; line-height: 1.4; margin: 0 0 10px; padding-bottom: 0; border-bottom: 0; }
   [data-theme="light"] .md-viewer .md-preview h2 { font-size: 17px; line-height: 1.5; margin: 20px 0 8px; }
@@ -717,11 +741,11 @@
   [data-theme="light"] .md-viewer .md-preview pre { background: var(--icon-bg); border-radius: 6px; padding: 12px; }
   [data-theme="light"] .md-viewer .md-preview th { background: var(--icon-bg); }
   [data-theme="light"] .md-viewer .md-preview a { color: var(--primary); }
-  /* 卡 069 · R4：浅色走「纸页卡片」——原文与预览用同一组边框/圆角/底色/内边距（预览见 :674 那条）。 */
+  /* 卡 069 · R4 → 卡 081：原文与预览共享的是**阅读排版**（字号/行高），不再共享那张纸页卡片；
+   * 背景/边框/圆角/投影、以及内边距都与深色对齐（= 0，排版交给 .md-viewer-body）。 */
   [data-theme="light"] .md-viewer .md-viewer-raw {
-    padding: 20px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
     font-size: 13px; line-height: 1.7; color: var(--ink);
-    box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset, 0 8px 20px rgba(70, 50, 30, .05);
   }
 
   /* ══ 浅色增量（承重，勿按「与基础等价」删除）══════════════════════════════
@@ -740,7 +764,6 @@
   [data-theme="light"] .file-meta { font-size: 12px; }
   [data-theme="light"] .results-head h2 { font-size: 17px; }
   [data-theme="light"] .session-result.muted { color: var(--muted); }
-  [data-theme="light"] .results-search svg { stroke: var(--muted); }
   [data-theme="light"] .results-list .result-row, .results-list .result-row { background: transparent; box-shadow: none; border-color: color-mix(in srgb, var(--border) 70%, transparent); }
   [data-theme="light"] .warnings { font-size: 12px; color: var(--warm-ink); }
   [data-theme="light"] .batch-info { font-size: 13px; }
@@ -883,7 +906,7 @@
   .result-row .warnings { margin: 2px 0; }
   .result-row.failed .row-error { color: var(--warm-ink); overflow-wrap: anywhere; }
   .result-row.failed { background: color-mix(in srgb, var(--result-surface) 72%, transparent); }
-  .row-menu { top: 56px; right: 8px; border-color: var(--card-border); background: var(--settings-surface); }
+  .row-menu { top: 56px; right: 8px; border-color: var(--card-border); background: rgb(22 29 42); }
 
   /* ── 文件列表（390 下普通行 ~62；长名/失效可撑高）── */
   .files-list { gap: 8px; }
@@ -1010,15 +1033,9 @@
 <header class="appbar">
   <h1>文转MD助手</h1>
   <span class="grow"></span>
-  <button class="iconbtn" type="button" id="filesSearchBtn" aria-label="搜索记录" aria-expanded="false" hidden>
+  <button class="iconbtn" type="button" id="filesSearchBtn" aria-label="搜索文件" aria-controls="searchPage" aria-expanded="false" hidden>
     <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
   </button>
-  <div class="files-search" id="filesSearchBar" hidden>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
-    <input id="filesSearch" type="text" inputmode="search" enterkeyhint="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
-    <span class="files-search-count" id="filesSearchCount" aria-live="polite" hidden></span>
-    <button type="button" class="files-search-clear" id="filesSearchClose" aria-label="关闭搜索">✕</button>
-  </div>
 </header>
 
 <div class="sky" aria-hidden="true"><div class="sky-day"></div><div class="sky-night"></div></div>
@@ -1130,7 +1147,6 @@
         <button type="button" class="linkbtn" id="selectAllBtn">全选</button>
       </div>
       <div id="results" class="results-list"></div>
-      <p class="results-nomatch" id="resultsNoMatch" hidden>没有匹配的结果，换个关键词或清空搜索。</p>
       <div class="batch-spacer" id="batchSpacer"></div>
     </section>
     <div class="empty-hint" id="hint">选择上方的文档，转换结果会出现在这里 —— 预览 / 复制 / 下载 .md</div>
@@ -1163,12 +1179,6 @@
       <p class="empty-state-title">历史记录已清除</p>
       <p class="empty-state-sub">已经下载的文件还在 <b>Download/WenZhuanMD</b>，可在文件管理器中查看。</p>
       <button class="btn-ghost" type="button" id="goConvertCleared">去转换</button>
-    </div>
-    <div class="empty-state slim" id="filesEmptySearch" hidden>
-      <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div>
-      <p class="empty-state-title" id="filesEmptySearchTitle">没有匹配的记录</p>
-      <p class="empty-state-sub">试试别的关键词，或清除搜索查看全部记录。</p>
-      <button class="btn-ghost" type="button" id="filesSearchReset">清除搜索</button>
     </div>
     <div class="empty-state" id="filesError" hidden>
       <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4.5l8.5 15h-17z"/><path d="M12 10v4"/><path d="M12 17.2v.2"/></svg></div>
@@ -1255,26 +1265,46 @@
   </button>
 </nav>
 
+<section class="search-page" id="searchPage" role="dialog" aria-modal="true" aria-label="搜索文件" hidden>
+  <header class="search-page-header">
+    <button class="iconbtn" type="button" id="searchPageBack" aria-label="返回">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12"/></svg>
+    </button>
+    <div class="files-search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+      <input id="searchPageInput" type="text" inputmode="search" enterkeyhint="search" placeholder="搜索文件名" aria-label="搜索文件名" autocomplete="off">
+      <button class="files-search-clear" type="button" id="searchPageClear" aria-label="清除搜索" hidden>✕</button>
+    </div>
+  </header>
+  <div class="search-page-body">
+    <p class="search-page-count" id="searchPageCount" role="status"></p>
+    <p class="search-page-status" id="searchPageStatus" role="status"></p>
+    <p class="empty-state slim" id="searchPageEmpty" hidden></p>
+    <div id="searchPageResults"></div>
+    <div class="files-list" id="searchPageList" role="list"></div>
+  </div>
+</section>
+
 <div class="md-viewer" id="mdViewer" role="dialog" aria-modal="true" aria-label="Markdown 预览" hidden>
   <header class="md-viewer-bar">
     <button class="md-viewer-close" id="mdViewerClose" type="button" aria-label="关闭预览">✕</button>
     <span class="md-viewer-name" id="mdViewerName"></span>
+    <div class="md-viewer-ext" id="mdViewerExt" hidden>
+      <button class="md-viewer-icon" type="button" id="mdViewerCopy" aria-label="复制原文" title="复制原文">
+        <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg>
+        <svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7"/></svg>
+      </button>
+      <button class="md-viewer-icon" type="button" id="mdViewerDownload" aria-label="下载原文" title="下载原文">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5.5 19.5h13"/></svg>
+      </button>
+    </div>
   </header>
   <div id="mdViewerStatus" class="md-viewer-status" role="status" aria-live="polite"></div>
   <div class="md-viewer-body" id="mdViewerBody"></div>
   <div class="md-viewer-foot">
-    <div class="md-viewer-ext" id="mdViewerExt" hidden>
-      <button class="btn" type="button" id="mdViewerCopy">复制原文</button>
-      <button class="btn" type="button" id="mdViewerDownload">下载原文</button>
-    </div>
-    <div class="md-viewer-actions">
-      <button class="md-viewer-primary" type="button" id="mdViewerPreview" aria-pressed="true">预览</button>
-      <div class="md-viewer-more-wrap">
-        <button class="md-viewer-more" type="button" id="mdViewerMore" aria-label="更多操作" aria-haspopup="true" aria-expanded="false" aria-controls="mdViewerMenu">⋯</button>
-        <div class="md-viewer-menu" id="mdViewerMenu" hidden>
-          <button class="md-viewer-menu-item" type="button" id="mdViewerRaw" aria-pressed="false">原文</button>
-        </div>
-      </div>
+    <div class="md-viewer-actions" role="group" aria-label="查看模式">
+      <button class="md-viewer-mode" type="button" id="mdViewerPreview" aria-controls="mdViewerBody" aria-pressed="true" data-ripple>预览</button>
+      <button class="md-viewer-mode" type="button" id="mdViewerRaw" aria-controls="mdViewerBody" aria-pressed="false" data-ripple>原文</button>
     </div>
   </div>
 </div>

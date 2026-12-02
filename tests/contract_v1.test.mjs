@@ -6561,14 +6561,12 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
         // 卡 060 / 2-5 口径更新：空态三分（改前只有一句「当前版本不保存历史」）。
         const states = await page.evaluate(() => ({
           cleared: document.getElementById('filesEmptyCleared').hidden,
-          search: document.getElementById('filesEmptySearch').hidden,
+          search: document.getElementById('searchPage').hidden,
           error: document.getElementById('filesError').hidden,
-          searchBarHidden: document.getElementById('filesSearchBar').hidden,
         }));
         assert.equal(states.cleared, true, '「已清除」空态不应在从未转换时出现');
-        assert.equal(states.search, true, '搜索空态不应在非搜索态出现');
+        assert.equal(states.search, true, '全屏搜索页默认应关闭');
         assert.equal(states.error, true, '读取失败空态不应在正常读取时出现');
-        assert.equal(states.searchBarHidden, true, '搜索框默认应收起（拍板一：app bar 图标展开，⛔ 常显）');
       });
 
       await t.test('Z6-5 A6 设置四组齐 + 外观三档 + 「跟随系统」是真监听（emulateMedia 翻系统色必须生效）', async () => {
@@ -7252,16 +7250,14 @@ test('契约组 Z7：Markdown 渲染预览（卡 058）—— 先红', async (t)
           html: (document.querySelector('#mdViewerBody .md-preview') || {}).innerHTML || '',
           previewPressed: document.getElementById('mdViewerPreview').getAttribute('aria-pressed'),
           rawPressed: document.getElementById('mdViewerRaw').getAttribute('aria-pressed'),
-          primaryCount: document.querySelectorAll('.md-viewer-foot .md-viewer-primary').length,
-          menuHidden: document.getElementById('mdViewerMenu').hidden,
+          modeLabels: [...document.querySelectorAll('.md-viewer-actions button')].map((button) => button.textContent),
         }));
         assert.equal(first.name, 'toggle.txt', '全屏查看器标题不是文件名');
         assert.equal(first.preview, true, '全屏查看器默认未显示预览');
         assert.ok(first.html.includes('<h1'), '全屏预览未渲染标题');
         assert.equal(first.previewPressed, 'true', '默认「预览」未按下');
         assert.equal(first.rawPressed, 'false', '默认「原文」不应按下');
-        assert.equal(first.primaryCount, 1, '底栏主按钮不是恰好 1 个（P-5：主按钮=预览）');
-        assert.equal(first.menuHidden, true, '⋯ 菜单默认应收起');
+        assert.deepEqual(first.modeLabels, ['预览', '原文'], '底栏没有同时提供两种查看模式');
         /* 卡 068 返修 R9：有结果时「正在处理」状态必须可见（旧规则 body.has-results #status 整条 display:none） */
         const busyStatus = await page.evaluate(() => {
           const s = document.getElementById('status');
@@ -7300,10 +7296,7 @@ test('契约组 Z7：Markdown 渲染预览（卡 058）—— 先红', async (t)
         assert.equal(lightRow.radius, '18px', '浅色结果行圆角不是 18px：' + lightRow.radius);
         assert.ok(Math.abs(parseFloat(lightRow.nameLine) - 20.3) <= 0.3, '浅色结果行文件名行高不是 1.45×14：' + lightRow.nameLine);
         assert.equal(lightRow.bodyPad, '0px 0px 2px 48px', '浅色结果行正文内边距不是留白版：' + lightRow.bodyPad);
-        await page.click('#mdViewerMore');
-        assert.equal(await page.evaluate(() => document.getElementById('mdViewerMenu').hidden), false, '⋯ 菜单未展开（P-5 原文入口）');
         await page.click('#mdViewerRaw');
-        assert.equal(await page.evaluate(() => document.getElementById('mdViewerMenu').hidden), true, '选「原文」后 ⋯ 菜单未收起');
         const raw = await page.evaluate(() => {
           const ta = document.querySelector('#mdViewerBody textarea.md-viewer-raw');
           const body = document.getElementById('mdViewerBody').getBoundingClientRect();
@@ -7787,6 +7780,8 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         });
         await page.locator('#selectAllBtn').click();
         const failedCheck = page.locator('#results .result-row.failed .row-select');
+        assert.equal(await failedCheck.isChecked(), false, '转换页全选不得勾选失败行');
+        assert.equal(await page.locator('#selectedCount').textContent(), '100', '转换页全选应勾选全部成功行');
         await failedCheck.check();
         assert.equal(await page.locator('#selectedCount').textContent(), '101', '批量保存用例应显式混选失败行');
         await page.locator('#batchSave').click();
@@ -7833,21 +7828,28 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         await verifyResultCardActions(browser, server.base);
       });
 
-      await t.test('Z8-5 搜索：按文件名过滤；全选只作用于可见成功行', async () => {
-        await page.click('#filesSearchBtn');
-        await page.fill('#filesSearch', 'z8-9');
-        await page.waitForTimeout(100);
-        const filtered = await page.evaluate(() => ({
-          visible: [...document.querySelectorAll('#results .result-row')].filter((r) => !r.hidden).length,
-          total: document.querySelectorAll('#results .result-row').length,
-        }));
-        assert.ok(filtered.visible > 0 && filtered.visible < filtered.total, '搜索 z8-9 未过滤：' + JSON.stringify(filtered));
-        await page.locator('#selectAllBtn').click();
-        const selected = await page.evaluate(() => Number(document.getElementById('selectedCount').textContent));
-        assert.ok(selected > 0 && selected < 100, '搜索态全选选中数=' + selected + '（应只选可见行，不是 100）');
-        await page.fill('#filesSearch', '');
-        await page.click('#filesSearchClose');
-        await page.locator('#batchClose').click();
+      await t.test('Z8-5 转换页通过全屏搜索按文件名过滤', async () => {
+        const entry = page.locator('#filesSearchBtn');
+        const search = page.locator('#searchPage');
+        const input = search.locator('#searchPageInput');
+        const rows = search.locator('.result-row:visible');
+        await entry.click();
+        assert.equal(await search.isVisible(), true, '转换页未打开全屏搜索');
+        assert.equal(await entry.getAttribute('aria-controls'), 'searchPage');
+        const total = await rows.count();
+        assert.equal(total, 101, '空查询必须显示本次全部转换结果');
+        await input.fill('Z8-9');
+        const matches = await rows.locator('.name').allTextContents();
+        assert.ok(matches.length > 0 && matches.length < total);
+        assert.ok(matches.every((name) => name.toLowerCase().includes('z8-9')));
+        assert.equal(await search.locator('#searchPageCount').textContent(), matches.length + ' 条');
+        await input.fill('不存在的转换结果');
+        assert.equal(await rows.count(), 0);
+        assert.match(await search.locator('#searchPageEmpty').innerText(), /没有匹配/);
+        await search.locator('#searchPageClear').click();
+        assert.equal(await rows.count(), total);
+        await search.locator('#searchPageBack').click();
+        assert.equal(await page.locator('#panel-convert #results .result-row:visible').count(), total);
       });
 
       assert.deepEqual(errs, [], '页面有 JS 错误：' + JSON.stringify(errs));
@@ -8231,7 +8233,6 @@ test('契约组 Z9：用本 App 打开 .md（卡 059 · B018）—— 先红', a
         assert.equal(res && res.truncated, true, '>4 Mi 未标记 truncated');
         const status = await page.evaluate(() => document.getElementById('status').textContent);
         assert.ok(/仅预览/.test(status), '状态栏无「仅预览」提示：' + status);
-        await page.locator('#mdViewerMore').click();
         await page.locator('#mdViewerRaw').click();
         const rawText = await page.evaluate(() => document.getElementById('mdViewerBody').textContent);
         assert.ok(rawText.indexOf('全文未加载（文件过大）') >= 0, 'raw 态未显示「全文未加载」（A8b）');
@@ -8640,21 +8641,21 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         await page.click('#tab-files');
         await page.waitForTimeout(150);
         const closed = await page.evaluate(() => ({
-          bar: document.getElementById('filesSearchBar').hidden,
+          pageHidden: document.getElementById('searchPage').hidden,
           btn: document.getElementById('filesSearchBtn').hidden,
         }));
         assert.equal(closed.btn, false, '文件页应显示 app bar 搜索图标（拍板一：恢复 v8 交互）');
-        assert.equal(closed.bar, true, '搜索框默认应收起（⛔ 列表上方常显框）');
+        assert.equal(closed.pageHidden, true, '搜索页默认应关闭');
         await page.click('#filesSearchBtn');
         await page.waitForTimeout(80);
         const opened = await page.evaluate(() => ({
-          bar: document.getElementById('filesSearchBar').hidden,
-          focused: document.activeElement === document.getElementById('filesSearch'),
-          searching: document.querySelector('.appbar').classList.contains('searching'),
+          pageHidden: document.getElementById('searchPage').hidden,
+          focused: document.activeElement === document.getElementById('searchPageInput'),
+          expanded: document.getElementById('filesSearchBtn').getAttribute('aria-expanded'),
         }));
-        assert.equal(opened.bar, false, '点搜索图标未展开输入框');
-        assert.equal(opened.focused, true, '展开后输入框未聚焦');
-        assert.equal(opened.searching, true, 'app bar 未进入搜索态（标题/图标应让位）');
+        assert.equal(opened.pageHidden, false, '点搜索图标未打开搜索页');
+        assert.equal(opened.focused, true, '打开后输入框未聚焦');
+        assert.equal(opened.expanded, 'true', '文件页搜索入口未报告展开');
         const rows = await page.evaluate(() =>
           [...document.querySelectorAll('#filesList .file-row')].map((row) => ({
             name: row.querySelector('.file-name').textContent,
@@ -8666,56 +8667,56 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         assert.equal(rows[0].name, 'alpha.md', '列表不是 createdAt 倒序');
         assert.ok(rows[0].meta.includes('2.0 KB'), '行缺大小：' + rows[0].meta);
         assert.ok(rows[0].share.includes('alpha.md'), '分享按钮缺 aria-label');
-        await page.fill('#filesSearch', 'ALP');
+        await page.fill('#searchPageInput', 'ALP');
         await page.waitForTimeout(80);
         const filtered = await page.evaluate(() => ({
-          n: document.querySelectorAll('#filesList .file-row').length,
+          n: document.querySelectorAll('#searchPageList .file-row').length,
           meta: document.getElementById('filesMeta').textContent,
         }));
         assert.equal(filtered.n, 1, '搜索未实时过滤');
-        assert.ok(filtered.meta.includes('匹配 1 / 共 2'), '搜索计数不对：' + filtered.meta);
+        assert.ok(filtered.meta.includes('共 2 项'), '文件页原列表计数被搜索改写：' + filtered.meta);
         const inBar = await page.evaluate(() => {
-          const el = document.getElementById('filesSearchCount');
+          const el = document.getElementById('searchPageCount');
           return { hidden: el.hidden, text: el.textContent };
         });
-        assert.equal(inBar.hidden, false, '搜索时输入框旁未显示匹配数（敲字没有即时反馈）');
-        assert.ok(inBar.text.includes('匹配 1'), '输入框旁匹配数不对：' + inBar.text);
-        await page.press('#filesSearch', 'Enter');
+        assert.equal(inBar.hidden, false, '搜索页未显示匹配数（敲字没有即时反馈）');
+        assert.equal(inBar.text, '1 条', '搜索页匹配数不对');
+        await page.press('#searchPageInput', 'Enter');
         await page.waitForTimeout(150);
-        const flashed = await page.evaluate(() => Boolean(document.querySelector('#filesList .file-row.highlight')));
+        const flashed = await page.evaluate(() => Boolean(document.querySelector('#searchPageList .file-row.highlight')));
         assert.equal(flashed, true, '搜索回车后未跳转/高亮首条匹配');
-        await page.fill('#filesSearch', 'zzz');
+        await page.fill('#searchPageInput', 'zzz');
         await page.waitForTimeout(80);
         const none = await page.evaluate(() => ({
-          n: document.querySelectorAll('#filesList .file-row').length,
-          box: !document.getElementById('filesEmptySearch').hidden,
-          title: document.getElementById('filesEmptySearchTitle').textContent,
+          n: document.querySelectorAll('#searchPageList .file-row').length,
+          box: !document.getElementById('searchPageEmpty').hidden,
+          title: document.getElementById('searchPageEmpty').textContent,
         }));
         assert.equal(none.n, 0, '无匹配时仍有行');
         assert.equal(none.box, true, '无匹配空态不可见');
         assert.ok(none.title.includes('没有匹配「zzz」'), '无匹配空态文案不对：' + none.title);
-        await page.click('#filesSearchReset');
+        await page.click('#searchPageClear');
         await page.waitForTimeout(80);
-        assert.equal(await page.locator('#filesList .file-row').count(), 2, '清除搜索未恢复全量');
-        await page.click('#filesSearchClose');
+        assert.equal(await page.locator('#searchPageList .file-row').count(), 2, '清除搜索未恢复全量');
+        await page.click('#searchPageBack');
         await page.waitForTimeout(80);
-        const closedByX = await page.evaluate(() => ({
-          bar: document.getElementById('filesSearchBar').hidden,
-          q: document.getElementById('filesSearch').value,
-          searching: document.querySelector('.appbar').classList.contains('searching'),
+        const closedByBack = await page.evaluate(() => ({
+          pageHidden: document.getElementById('searchPage').hidden,
+          q: document.getElementById('searchPageInput').value,
+          expanded: document.getElementById('filesSearchBtn').getAttribute('aria-expanded'),
         }));
-        assert.equal(closedByX.bar, true, '点 X 未收起搜索框');
-        assert.equal(closedByX.q, '', '收起搜索未清空关键词');
-        assert.equal(closedByX.searching, false, '收起后 app bar 未恢复标题/图标');
+        assert.equal(closedByBack.pageHidden, true, '点返回未关闭搜索页');
+        assert.equal(closedByBack.q, '', '收起搜索未清空关键词');
+        assert.equal(closedByBack.expanded, 'false', '文件页搜索入口仍报告展开');
         await page.click('#tab-settings');
         await page.waitForTimeout(80);
         const gone = await page.evaluate(() => ({
           btn: document.getElementById('filesSearchBtn').hidden,
-          q: document.getElementById('filesSearch').value,
-          bar: document.getElementById('filesSearchBar').hidden,
+          q: document.getElementById('searchPageInput').value,
+          pageHidden: document.getElementById('searchPage').hidden,
         }));
         assert.equal(gone.btn, true, '离开「文件」页后搜索图标应隐藏');
-        assert.equal(gone.bar, true, '离开「文件」页后搜索框应收起（A8：切走 Tab 退出搜索）');
+        assert.equal(gone.pageHidden, true, '离开「文件」页后搜索页应关闭');
         assert.equal(gone.q, '', '切走 Tab 后关键词应清空');
 
         /* 卡 068 返修 R5/R6：320px 失效行移除键 44×44；浅色文件行用留白版几何 */
@@ -8879,7 +8880,7 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
           document.getElementById('filesSearchBtn').click();
           await wait(220);
           out.searchOpen = bar.getBoundingClientRect().height;
-          document.getElementById('filesSearchClose').click();
+          document.getElementById('searchPageBack').click();
           await wait(180);
           out.searchClosed = bar.getBoundingClientRect().height;
           return out;
@@ -9117,7 +9118,7 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
 
       await t.test('Z10-9 A13 产物：index.html 含文件页结构 / 清除对话框 / 历史测试缝', () => {
         const html = fs.readFileSync(PAGE, 'utf8');
-        for (const marker of ['id="filesList"', 'id="clearDialog"', 'id="keepHistorySwitch"', 'id="filesSearchBar"', 'id="filesSearchBtn"', 'id="filesSearchClose"']) {
+        for (const marker of ['id="filesList"', 'id="clearDialog"', 'id="keepHistorySwitch"', 'id="searchPage"', 'id="filesSearchBtn"', 'id="searchPageBack"']) {
           assert.ok(html.includes(marker), 'index.html 缺 ' + marker);
         }
         assert.ok(html.includes('__setBackend'), 'index.html 缺历史库测试缝（__setBackend）');
@@ -9302,39 +9303,69 @@ test('卡 079 返回层级与结果去向', async (t) => {
       await page.waitForFunction((n) => document.querySelectorAll('#results .result-row').length === n, inputs.length);
     };
 
-    await t.test('079-1 搜索中的行菜单先退，第二次收搜索并清掉关键词', () => withPage(async (page) => {
+    await t.test('079-1 全屏搜索中的行菜单先退，再关闭搜索并清除关键词', () => withPage(async (page) => {
       await convert(page, [txt('search-hit.txt'), txt('another.txt')]);
+      await page.evaluate(async () => {
+        const history = window.__doc2md.history;
+        history.__reset();
+        history.__setBackend('memory', { json: '' });
+        await history.load();
+        await history.append({ name: 'search-hit.md', uri: 'content://card080/search-hit',
+          bytes: 12, kind: 'md', createdAt: Date.now() });
+      });
       await page.locator('#filesSearchBtn').click();
-      await page.locator('#filesSearch').fill('search-hit');
-      await result(page, 'search-hit.txt').locator('.row-menu-btn').click();
-      assert.equal(await page.locator('.row-menu:visible').count(), 1);
+      const search = page.locator('#searchPage');
+      assert.equal(await search.isVisible(), true);
+      const input = search.locator('#searchPageInput');
+      await input.fill('search-hit');
+      const hit = search.locator('.result-row:visible', { hasText: 'search-hit.txt' });
+      assert.equal(await search.locator('.result-row:visible').count(), 1);
+      assert.equal(await search.locator('.file-row').count(), 0, '转换搜索混入了已保存的记录');
+      await hit.locator('.row-menu-btn').click();
+      assert.equal(await search.locator('.row-menu:visible').count(), 1);
       await back(page);
-      assert.equal(await page.locator('.row-menu:visible').count(), 0);
-      assert.equal(await page.locator('#filesSearchBar').isVisible(), true);
-      assert.equal(await page.locator('#filesSearch').inputValue(), 'search-hit');
+      assert.equal(await search.locator('.row-menu:visible').count(), 0);
+      assert.equal(await search.isVisible(), true);
+      assert.equal(await input.inputValue(), 'search-hit');
       await back(page);
-      assert.equal(await page.locator('#filesSearchBar').isVisible(), false);
-      assert.equal(await page.locator('#filesSearch').inputValue(), '');
+      assert.equal(await search.isVisible(), false);
+      assert.equal(await input.inputValue(), '');
       assert.equal(await result(page, 'another.txt').isVisible(), true);
       assert.equal(await tab(page), 'tab-convert');
+
+      await page.locator('#filesSearchBtn').click();
+      await input.fill('search-hit');
+      await hit.locator('.row-preview').click();
+      assert.equal(await page.locator('#mdViewer').isVisible(), true);
+      await back(page);
+      assert.equal(await input.inputValue(), 'search-hit');
+      assert.equal(await hit.locator('.row-preview').evaluate((el) => el === document.activeElement), true);
+      await back(page);
+
+      await page.locator('#tab-files').click();
+      await page.locator('#filesSearchBtn').click();
+      await input.fill('search-hit');
+      await search.locator('.file-name').waitFor({ state: 'visible' });
+      assert.deepEqual(await search.locator('.file-name').allTextContents(), ['search-hit.md']);
+      assert.equal(await search.locator('.result-row').count(), 0, '文件搜索混入了本次转换结果');
     }));
 
-    await t.test('079-2 连按三次依次关闭预览菜单、预览和搜索，文件 Tab 留在前台', () => withPage(async (page) => {
+    await t.test('079-2 切换原文后两次返回依次关闭查看器和搜索，文件 Tab 留在前台', () => withPage(async (page) => {
       await page.locator('#tab-files').click();
       await page.locator('#filesSearchBtn').click();
       await viewDocument(page);
-      await page.locator('#mdViewerMore').click();
+      await page.locator('#mdViewerRaw').click();
       const states = await page.evaluate(() => {
-        const layers = ['#mdViewerMenu', '#mdViewer', '#filesSearchBar'];
+        const layers = ['#mdViewer', '#searchPage'];
         const snapshot = () => layers.map((sel) => !document.querySelector(sel).hidden);
         const states = [snapshot()];
-        for (let i = 0; i < 3; i += 1) {
+        for (let i = 0; i < 2; i += 1) {
           window.__doc2md.back();
           states.push(snapshot());
         }
         return states;
       });
-      assert.deepEqual(states, [[true, true, true], [false, true, true], [false, false, true], [false, false, false]]);
+      assert.deepEqual(states, [[true, true], [false, true], [false, false]]);
       assert.equal(await tab(page), 'tab-files');
       await back(page);
       assert.equal(await tab(page), 'tab-convert');
@@ -9449,6 +9480,559 @@ test('卡 079 返回层级与结果去向', async (t) => {
       await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
       assert.equal(await menu.isVisible(), true);
     }, false));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+test('卡 080 搜索页', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    async function withSearch(names, run) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce' });
+      try {
+        await page.goto(server.base + '/index.html');
+        await page.evaluate(async (fileNames) => {
+          window.card080Opened = [];
+          window.Capacitor = { Plugins: { Doc2mdNative: {
+            async readContentUri() {
+              if (window.card080HoldRead) await new Promise((resolve) => { window.card080FinishRead = resolve; });
+              return { ok: true, text: '# Card 080' };
+            },
+            async openContentUri({ mime }) { window.card080Opened.push(mime); return { ok: true }; },
+          } } };
+          const h = window.__doc2md.history;
+          h.__reset();
+          h.__setBackend('memory', { json: '' });
+          await h.load();
+          for (let i = 0; i < fileNames.length; i += 1) {
+            const name = fileNames[i];
+            const result = await h.append({ name, uri: 'content://card080/' + i, bytes: 12,
+              kind: name.endsWith('.zip') ? 'zip' : 'md', createdAt: 1700000000000 + i });
+            if (!result.ok) throw new Error('无法写入搜索测试记录');
+          }
+          await h.refresh();
+        }, names);
+        await page.click('#tab-files');
+        await page.evaluate(() => {
+          const entry = document.getElementById('filesSearchBtn');
+          entry.click();
+          entry.click();
+        });
+        await run(page);
+      } finally {
+        await page.close();
+      }
+    }
+
+    const back = (page) => page.evaluate(() => window.__doc2md.back());
+    const search = (page) => page.locator('#searchPage');
+    const input = (page) => page.locator('#searchPageInput');
+    const count = (page) => page.locator('#searchPageCount').textContent();
+    const names = (page) => page.locator('#searchPageList .file-name').allTextContents();
+
+    await t.test('080-1 文件搜索覆盖视口、快速连点只开一层，按关闭方式处理焦点', () => withSearch(['Alpha.md'], async (page) => {
+      assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+      assert.equal(await page.locator('.search-page').count(), 1);
+      assert.deepEqual(await search(page).boundingBox(), { x: 0, y: 0, width: 390, height: 844 });
+      const coversNavigation = await page.evaluate(() => {
+        const rect = document.getElementById('tab-files').getBoundingClientRect();
+        return Boolean(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2).closest('#searchPage'));
+      });
+      assert.equal(coversNavigation, true, '搜索页下方的 Tab 仍可点');
+      assert.equal(await input(page).evaluate((el) => document.activeElement === el), true);
+      assert.equal(await back(page), 'handled');
+      assert.equal(await search(page).isVisible(), false);
+      assert.equal(await page.locator('#tab-files').getAttribute('aria-selected'), 'true');
+      const entry = page.locator('#filesSearchBtn');
+      const entryFocused = () => entry.evaluate((el) => el === document.activeElement || el.matches(':focus-visible'));
+      assert.equal(await entryFocused(), false, 'Android 返回不应在搜索图标留下焦点');
+      await entry.tap();
+      await input(page).fill('Alpha');
+      await page.locator('#searchPageBack').tap();
+      assert.equal(await search(page).isVisible(), false);
+      assert.equal(await entryFocused(), false, '触屏返回不应在搜索图标留下焦点');
+      await entry.focus();
+      await entry.press('Enter');
+      await input(page).press('Escape');
+      assert.equal(await search(page).isVisible(), false);
+      assert.equal(await entryFocused(), true, '键盘返回应回到搜索入口');
+    }));
+
+    await t.test('080-2 文件名、大小写、中文、空词、空态及清除', () => withSearch(
+      ['Alpha 中文.md', 'Beta.md', 'Archive.zip'], async (page) => {
+        assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+        assert.equal(await count(page), '3 条');
+        await input(page).fill('  ALPHA ');
+        assert.deepEqual(await names(page), ['Alpha 中文.md']);
+        await input(page).fill('中文');
+        assert.deepEqual(await names(page), ['Alpha 中文.md']);
+        assert.equal(await count(page), '1 条');
+        await input(page).fill('无匹配');
+        assert.deepEqual(await names(page), []);
+        assert.equal(await count(page), '0 条');
+        assert.match(await page.locator('#searchPageEmpty').innerText(), /没有匹配/);
+        await page.click('#searchPageClear');
+        assert.equal(await input(page).inputValue(), '');
+        assert.equal(await count(page), '3 条');
+        assert.equal(await page.locator('#searchPageEmpty').isVisible(), false);
+      }));
+
+    await t.test('080-3 Markdown 返回保留关键词、ZIP 继续走系统打开及逐层返回', () => withSearch(
+      ['记录.md', 'Archive.zip'], async (page) => {
+        assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+        await input(page).fill('记录');
+        const result = search(page).getByRole('button', { name: '打开 记录.md' });
+        await result.click();
+        await page.locator('#mdViewer').waitFor({ state: 'visible' });
+        assert.match(await page.locator('#mdViewerBody').innerText(), /Card 080/);
+        await page.evaluate(() => window.__doc2md.history.refresh());
+        assert.equal(await back(page), 'handled');
+        assert.equal(await search(page).isVisible(), true);
+        assert.equal(await input(page).inputValue(), '记录');
+        assert.equal(await result.evaluate((el) => document.activeElement === el), true);
+        await input(page).fill('zip');
+        await search(page).getByRole('button', { name: '打开 Archive.zip' }).click();
+        assert.deepEqual(await page.evaluate(() => window.card080Opened), ['application/zip']);
+        assert.equal(await page.locator('#mdViewer').isVisible(), false);
+        await page.click('#searchPageBack');
+        assert.equal(await search(page).isVisible(), false);
+        assert.equal(await input(page).inputValue(), '');
+        assert.equal(await page.locator('#tab-files').getAttribute('aria-selected'), 'true');
+        assert.equal(await back(page), 'handled');
+        assert.equal(await page.locator('#tab-convert').getAttribute('aria-selected'), 'true');
+        assert.equal(await back(page), 'exit');
+        await page.click('#tab-files');
+        await page.click('#filesSearchBtn');
+        await input(page).fill('记录');
+        await input(page).press('Enter');
+        await page.evaluate(() => {
+          window.card080HoldRead = true;
+          document.querySelector('#searchPageList .file-main').click();
+        });
+        await page.click('#searchPageBack');
+        await page.evaluate(async () => {
+          window.card080FinishRead();
+          await new Promise(requestAnimationFrame);
+        });
+        assert.equal(await page.locator('#mdViewer').isVisible(), false, '退出搜索后旧读取仍打开了查看器');
+      }));
+
+    await t.test('080-4 空查询列出上限内的 200 条历史', () => withSearch(
+      Array.from({ length: 201 }, (_, i) => '记录 ' + i + '.md'), async (page) => {
+        assert.equal(await search(page).isVisible(), true, '独立搜索页没有打开');
+        const rendered = await names(page);
+        assert.equal(rendered.length, 200);
+        assert.equal(rendered[0], '记录 200.md');
+        assert.equal(rendered.at(-1), '记录 1.md');
+        assert.equal(await count(page), '200 条');
+        await input(page).fill('   ');
+        assert.equal(await count(page), '200 条');
+        assert.equal((await names(page)).length, 200);
+      }));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+test('卡 080 查看器与结果菜单', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'light' });
+    await page.goto(server.base + '/index.html');
+    await t.test('080-5 预览与原文等宽并排，选中样式及按下态同步', async () => {
+      const preview = page.locator('#mdViewerPreview');
+      const raw = page.locator('#mdViewerRaw');
+      const body = page.locator('#mdViewerBody');
+      const background = (button) => button.evaluate(async (el) => {
+        // 等降动态模式下仍保留的最短 CSS 过渡落定，再读取实际选中色。
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return getComputedStyle(el).backgroundColor;
+      });
+      for (const theme of ['dark', 'light']) {
+        await closeViewer(page);
+        await page.click('#tab-settings');
+        await page.emulateMedia({ colorScheme: theme });
+        await page.click('[data-theme-set="' + theme + '"]');
+        await page.waitForTimeout(80);
+        assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), theme, '主题未落定：' + theme);
+        await openExternalInPage(page, { name: 'card080.md', text: '# 标题\n\n正文' });
+        assert.equal(await preview.isVisible(), true);
+        assert.equal(await raw.isVisible(), true, '原文按钮未直接显示在底栏');
+        assert.equal(await page.locator('#mdViewerMore, #mdViewerMenu').count(), 0);
+        assert.equal(await preview.innerText(), '预览');
+        assert.equal(await raw.innerText(), '原文');
+        const [left, right] = await page.locator('.md-viewer-actions').evaluate((group) =>
+          [...group.querySelectorAll('button')].map((button) => button.getBoundingClientRect().toJSON()));
+        assert.ok(left && right && left.x < right.x && left.y === right.y, '模式按钮未并排');
+        assert.ok(Math.abs(left.width - right.width) <= 0.5 && left.height === right.height && left.height >= 48,
+          '模式按钮尺寸不一致：' + JSON.stringify({ left, right }));
+        assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+        assert.equal(await raw.getAttribute('aria-pressed'), 'false');
+        const activeBackground = await background(preview);
+        const inactiveBackground = await background(raw);
+        assert.notEqual(activeBackground, inactiveBackground, '选中态无视觉区分');
+        await raw.click();
+        assert.equal(await body.getAttribute('data-mode'), 'raw');
+        assert.equal(await preview.getAttribute('aria-pressed'), 'false');
+        assert.equal(await raw.getAttribute('aria-pressed'), 'true');
+        assert.equal(await background(raw), activeBackground);
+        assert.equal(await background(preview), inactiveBackground);
+        await preview.click();
+        assert.equal(await body.getAttribute('data-mode'), 'preview');
+        assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+        assert.equal(await raw.getAttribute('aria-pressed'), 'false');
+        assert.equal(await background(preview), activeBackground);
+      }
+    });
+    await t.test('080-6 浅色纸页短文和长文的两态外框等高', async () => {
+      await closeViewer(page);
+      await page.click('#tab-settings');
+      await page.click('[data-theme-set="light"]');
+      for (const text of ['# 标题\n\n正文', '# 标题\n\n' + '长段落。\n\n'.repeat(120)]) {
+        await openExternalInPage(page, { name: 'card080.md', text });
+        // 入场动画从额外的 18px 顶部内边距开始。等最终布局再比较纸页。
+        await page.locator('#mdViewer').evaluate((viewer) =>
+          Promise.all(viewer.getAnimations().map((animation) => animation.finished)));
+        const preview = await page.locator('#mdViewerBody .md-preview').boundingBox();
+        await page.click('#mdViewerRaw');
+        const raw = await page.locator('#mdViewerBody .md-viewer-raw').boundingBox();
+        assert.ok(Math.abs(preview.height - raw.height) <= 2, '外框高度 ' + preview.height + ' / ' + raw.height);
+        await closeViewer(page);
+      }
+    });
+    await t.test('080-7 结果菜单暗色背景不透明，浅色沿用现有底色', async () => {
+      await closeViewer(page);
+      // 主题敏感：浅色断言也显式固定，避免继承上一条/运行环境的系统主题。
+      await page.click('#tab-settings');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.click('[data-theme-set="light"]');
+      await page.waitForTimeout(80);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
+      await page.click('#tab-convert');
+      await page.setInputFiles('#fileInput', { name: 'card080.txt', mimeType: 'text/plain', buffer: Buffer.from('# Card 080') });
+      await page.locator('#results .row-menu-btn').click();
+      const menu = page.locator('#results .row-menu:visible');
+      const background = () => menu.evaluate((el) => getComputedStyle(el).backgroundColor);
+      assert.equal(await background(), 'rgb(255, 255, 255)');
+      await page.click('#tab-settings');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.click('[data-theme-set="dark"]');
+      await page.waitForTimeout(80);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+      await page.click('#tab-convert');
+      await page.locator('#results .row-menu-btn').click();
+      await page.waitForTimeout(80);
+      assert.equal(await background(), 'rgb(22, 29, 42)');
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+
+/* 卡 081 · 预览器操作区收口（B104 退修）
+ * 口径（2026-12-03 拍板）：复制/下载原文进 .md-viewer-bar 右侧并图标化（ID 不变）；
+ * .md-viewer-foot 只留「预览 | 原文」一行 ⇒ foot 高度由 123px 降到 ≤83px，正文多出 ≥40px。
+ * ⚠️ 只量「位置与尺寸」，不量具体像素色值 —— 颜色归 080-5 / 080-6 / 080-7。 */
+test('卡 081 预览器操作区收口', async (t) => {
+  // 深浅两态的正文容器必须同一套排版（第 4 项之二）：深色实测值在 081-1 里取，浅色在 081-6 里比对。
+  let darkPaperPad = null;
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce', colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html');
+
+    const measure = () =>
+      page.evaluate(() => {
+        const box = (el) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { w: +r.width.toFixed(1), h: +r.height.toFixed(1), x: +r.x.toFixed(1), y: +r.y.toFixed(1), bottom: +r.bottom.toFixed(1), right: +r.right.toFixed(1) };
+        };
+        const foot = document.querySelector('.md-viewer-foot');
+        const segments = [...document.querySelectorAll('.md-viewer-actions button')].map(box);
+        return {
+          theme: document.documentElement.dataset.theme,
+          bar: box(document.querySelector('.md-viewer-bar')),
+          name: box(document.getElementById('mdViewerName')),
+          nameText: document.getElementById('mdViewerName').textContent,
+          copy: box(document.getElementById('mdViewerCopy')),
+          download: box(document.getElementById('mdViewerDownload')),
+          extInBar: !!document.querySelector('.md-viewer-bar #mdViewerExt'),
+          extInFoot: !!document.querySelector('.md-viewer-foot #mdViewerExt'),
+          labels: ['mdViewerCopy', 'mdViewerDownload'].map((id) => document.getElementById(id)?.getAttribute('aria-label') || ''),
+          foot: box(foot),
+          footGroups: [...foot.children].filter((child) => !child.hidden && child.getBoundingClientRect().height > 0).length,
+          segments,
+          menuCount: document.querySelectorAll('#mdViewerMore, #mdViewerMenu').length,
+          body: box(document.getElementById('mdViewerBody')),
+          paper: (() => {
+            const el = document.querySelector('#mdViewerBody .md-preview');
+            if (!el) return null;
+            const s = getComputedStyle(el);
+            return { bg: s.backgroundColor, bw: s.borderTopWidth, bs: s.borderTopStyle, br: s.borderTopLeftRadius, shadow: s.boxShadow, pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].join(' ') };
+          })(),
+        };
+      });
+
+    for (const theme of ['dark', 'light']) {
+      await t.test('081-' + (theme === 'dark' ? '1' : '4') + ' ' + theme + '：复制/下载在顶栏右侧，各 ≥44×44', async () => {
+        await closeViewer(page);
+        if (theme === 'light') {
+          await page.click('#tab-settings');
+          await page.emulateMedia({ colorScheme: 'light' });
+          await page.click('[data-theme-set="light"]');
+          await page.waitForTimeout(80);
+          await page.click('#tab-convert');
+        }
+        await openExternalInPage(page, { name: 'card081.md', text: '# 标题\n\n正文' });
+        await page.waitForTimeout(80);
+        const m = await measure();
+        assert.equal(m.theme, theme, '主题未落定：' + m.theme);
+        assert.ok(m.copy && m.download, '复制/下载按钮缺失');
+        for (const [id, rect] of [['mdViewerCopy', m.copy], ['mdViewerDownload', m.download]]) {
+          assert.ok(rect.w >= 44 && rect.h >= 44, id + ' 触控不足：' + rect.w + '×' + rect.h);
+          assert.ok(rect.y >= m.bar.y - 0.5 && rect.bottom <= m.bar.bottom + 0.5,
+            id + ' 不在顶栏内：rect ' + rect.y + '–' + rect.bottom + ' vs bar ' + m.bar.y + '–' + m.bar.bottom);
+          assert.ok(rect.x >= m.bar.x && rect.right <= m.bar.right + 0.5, id + ' 超出顶栏横向范围');
+        }
+        assert.ok(m.copy.x > m.name.x, '图标未排在文件名右侧');
+        assert.ok(m.name.w >= 100, '文件名被挤到 ' + m.name.w + 'px（两行/单行规则被破坏）');
+        assert.equal(m.nameText, 'card081.md');
+        assert.equal(m.extInBar, true, '#mdViewerCopy/#mdViewerDownload 容器不在 .md-viewer-bar 里');
+        assert.deepEqual(m.labels, ['复制原文', '下载原文'], '图标缺 aria-label：' + JSON.stringify(m.labels));
+        if (theme === 'dark') darkPaperPad = m.paper && m.paper.pad;
+      });
+
+      await t.test('081-' + (theme === 'dark' ? '2' : '5') + ' ' + theme + '：底栏只剩一行且 ≤83px，两段等宽', async () => {
+        const m = await measure();
+        assert.equal(m.extInFoot, false, '#mdViewerExt 仍在 .md-viewer-foot 内');
+        assert.equal(m.footGroups, 1, '底栏有 ' + m.footGroups + ' 组可见行（只允许「预览 | 原文」一组）');
+        assert.ok(m.foot.h <= 83, '底栏高度 ' + m.foot.h + ' > 83（基线 123，需 −≥40）');
+        assert.equal(m.segments.length, 2, '模式按钮不是两个：' + m.segments.length);
+        const [left, right] = m.segments;
+        assert.equal(left.y, right.y, '模式按钮未并排');
+        assert.ok(Math.abs(left.w - right.w) <= 2, '两段宽度差 ' + Math.abs(left.w - right.w) + ' > 2');
+        assert.ok(left.h >= 44 && right.h >= 44, '模式按钮触控不足：' + left.h + ' / ' + right.h);
+        assert.equal(m.menuCount, 0, '#mdViewerMore / #mdViewerMenu 仍有 DOM');
+        assert.ok(m.body.h >= m.foot.h * 6, '正文区被底栏挤压：body ' + m.body.h);
+      });
+    }
+
+    await t.test('081-3 内部打开（非外部）不显示复制/下载，外部打开显示', async () => {
+      await closeViewer(page);
+      const internal = await page.evaluate(() => {
+        const ext = document.getElementById('mdViewerExt');
+        return { hiddenAfterClose: ext.hidden };
+      });
+      assert.equal(internal.hiddenAfterClose, true, '关闭查看器后复制/下载应保持隐藏');
+      await openExternalInPage(page, { name: 'card081b.md', text: 'plain' });
+      const shown = await page.evaluate(() => ({
+        hidden: document.getElementById('mdViewerExt').hidden,
+        visible: [...document.querySelectorAll('#mdViewerCopy, #mdViewerDownload')].every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        }),
+        labels: ['mdViewerCopy', 'mdViewerDownload'].map((id) => document.getElementById(id).getAttribute('aria-label')),
+      }));
+      assert.equal(shown.hidden, false, '外部打开时复制/下载未显示');
+      assert.equal(shown.visible, true, '复制/下载不可见（尺寸为 0）');
+      assert.deepEqual(shown.labels, ['复制原文', '下载原文'], '外部入口文案被改：' + JSON.stringify(shown.labels));
+    });
+    /* 卡 081 追加第 4 项（2026-12-03 用户验收）：浅色**不再保留整块纸页卡片** —— 正文直接铺在页底，
+     * 与深色同构。判据是四个"零"（背景透明 / 边框 0 / 圆角 0 / 无投影），不是"看着不显眼"：
+     * 深色对照下，任何一个非零值都会立刻露出那块白卡。padding 保留（可读性），两态仍须等高。 */
+    await t.test('081-6 浅色正文去掉纸页卡片：背景透明 / 边框 0 / 圆角 0 / 无投影', async () => {
+      await closeViewer(page);
+      await page.click('#tab-settings');
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.click('[data-theme-set="light"]');
+      await page.waitForTimeout(80);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light', '主题未落定');
+      await page.click('#tab-convert');
+      await openExternalInPage(page, { name: 'card081flat.md', text: '# 标题\n\n正文' });
+      await page.waitForTimeout(80);
+      const flatOf = (selector) =>
+        page.$eval(selector, (el) => {
+          const s = getComputedStyle(el);
+          return {
+            bg: s.backgroundColor,
+            borderWidth: s.borderTopWidth,
+            borderStyle: s.borderTopStyle,
+            radius: s.borderTopLeftRadius,
+            shadow: s.boxShadow,
+            padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].join(' '),
+            height: +el.getBoundingClientRect().height.toFixed(1),
+          };
+        });
+      const assertFlat = (label, m) => {
+        assert.equal(m.bg, 'rgba(0, 0, 0, 0)', label + ' 背景不是透明：' + m.bg);
+        assert.ok(m.borderWidth === '0px' || m.borderStyle === 'none', label + ' 仍有边框：' + m.borderWidth + ' / ' + m.borderStyle);
+        assert.equal(m.radius, '0px', label + ' 仍有圆角：' + m.radius);
+        assert.equal(m.shadow, 'none', label + ' 仍有投影：' + m.shadow);
+        // 卡 081 第 4 项之二（2026-12-03 真机复验）：内边距必须与深色一致 —— 两边都是 0，
+        // 排版由 .md-viewer-body 统一负责；留 20px/18px 会让正文比「已打开：…」行右移且顶部更高。
+        assert.equal(m.padding, '0px 0px 0px 0px', label + ' 内边距未与深色对齐（应为 0）：' + m.padding);
+        assert.equal(m.padding, darkPaperPad, label + ' 内边距与深色不一致：' + m.padding + ' vs 深色 ' + darkPaperPad);
+      };
+      const preview = await flatOf('#mdViewerBody .md-preview');
+      assertFlat('预览', preview);
+      await page.click('#mdViewerRaw');
+      const raw = await flatOf('#mdViewerBody .md-viewer-raw');
+      assertFlat('原文', raw);
+      assert.ok(Math.abs(preview.height - raw.height) <= 2, '两态高度差 ' + Math.abs(preview.height - raw.height) + '（' + preview.height + ' / ' + raw.height + '）');
+    });
+
+    /* 卡 081 · 三入口的按钮集合（2026-12-03 用户口径）：
+     *   转换 Tab ⇒ 复制 + 下载（下载的是转换出的 Markdown）
+     *   文件 Tab ⇒ 只复制（文件已在手机公共文件夹，重复给「下载」没意义）
+     *   外部「打开方式」⇒ 复制 + 下载（081-3 已断言）
+     * ⚠️ 这里断言的是「可见性 + 文案」，不是「元素存在」—— 单按钮入口必须真的只剩一个按钮。 */
+    await t.test('081-7 三入口按钮集合：转换=复制+下载 · 文件=只复制 · 外部=复制+下载', async () => {
+      const buttonState = () =>
+        page.evaluate(() => {
+          const read = (id) => {
+            const el = document.getElementById(id);
+            const r = el.getBoundingClientRect();
+            return { visible: !el.hidden && r.width > 0 && r.height > 0, label: el.getAttribute('aria-label') };
+          };
+          return { ext: document.getElementById('mdViewerExt').hidden, copy: read('mdViewerCopy'), download: read('mdViewerDownload') };
+        });
+
+      // ① 转换 Tab 进预览：复制 + 下载，文案是 Markdown
+      await closeViewer(page);
+      await page.click('#tab-convert');
+      await page.setInputFiles('#fileInput', { name: 'card081-entry.txt', mimeType: 'text/plain', buffer: Buffer.from('# entry') });
+      const previewLink = page.locator('#results .row-preview').first();
+      await previewLink.waitFor({ state: 'visible', timeout: 8000 });
+      await previewLink.click();
+      await page.waitForSelector('#mdViewer:not([hidden])');
+      await page.waitForTimeout(80);
+      const convert = await buttonState();
+      assert.equal(convert.ext, false, '转换入口未显示按钮容器');
+      assert.equal(convert.copy.visible, true, '转换入口缺「复制」');
+      assert.equal(convert.download.visible, true, '转换入口缺「下载」');
+      assert.deepEqual([convert.copy.label, convert.download.label], ['复制 Markdown', '下载 Markdown'], '转换入口文案不是 Markdown：' + JSON.stringify([convert.copy.label, convert.download.label]));
+      assert.equal(await page.evaluate(() => document.getElementById('mdViewerBody').textContent.includes('entry')), true, '转换入口没打开对应内容');
+
+      // ② 文件 Tab 进预览：只剩「复制」（历史记录 = 已在公共文件夹里的 .md）
+      await closeViewer(page);
+      await page.evaluate(async () => {
+        window.__prevCapacitor = window.Capacitor;
+        window.Capacitor = {
+          Plugins: {
+            Doc2mdNative: {
+              historySupport: async () => ({ supported: true, sdkInt: 34 }),
+              historyLoad: async () => ({
+                ok: true,
+                json: JSON.stringify({
+                  schemaVersion: 1,
+                  keepHistory: true,
+                  records: [{ id: '22222222-2222-4222-8222-222222222222', name: 'saved.md', uri: 'content://card081/saved', bytes: 32, mime: 'text/markdown', kind: 'md', createdAt: Date.now() }],
+                }),
+              }),
+              historySave: async () => ({ ok: true }),
+              historyCheck: async ({ uris }) => ({ ok: true, results: uris.map((uri) => ({ uri, exists: true })) }),
+              readContentUri: async () => ({ ok: true, text: '# 已保存\n\n文件 Tab 记录', truncated: false }),
+            },
+          },
+        };
+        const h = window.__doc2md.history;
+        h.__setBackend('native');
+        await h.load();
+        await h.refresh();
+        document.getElementById('tab-files').click();
+        await new Promise((resolve) => setTimeout(resolve, 260));
+      });
+      await page.locator('#filesList .file-row .file-main').first().click();
+      await page.waitForSelector('#mdViewer:not([hidden])');
+      await page.waitForTimeout(80);
+      const files = await buttonState();
+      assert.equal(files.ext, false, '文件入口把按钮容器也藏了（应留「复制」）');
+      assert.equal(files.copy.visible, true, '文件入口缺「复制」');
+      assert.equal(files.download.visible, false, '文件入口仍显示「下载」（文件已在公共文件夹）');
+      assert.equal(files.copy.label, '复制原文');
+      assert.equal(await page.evaluate(() => document.getElementById('mdViewerBody').textContent.includes('文件 Tab 记录')), true, '文件入口没打开记录内容');
+
+      // 还原宿主环境，避免影响后续用例
+      await closeViewer(page);
+      await page.evaluate(async () => {
+        window.Capacitor = window.__prevCapacitor;
+        const h = window.__doc2md.history;
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        await h.refresh();
+      });
+    });
+
+    /* 卡 081 · 复制成功的图标态反馈（2026-12-03 真机要求）：
+     * 判据 —— 复制成功后按钮进 .is-copied 态：**复制图标让位给对勾**、底色高亮、浮层报「已复制」；
+     *        约 1.5s 后自动还原（对勾收起、复制图标回来、底色回常态）。 */
+    await t.test('081-8 复制成功的图标态反馈：对勾 + 高亮，约 1.5s 后还原', async () => {
+      await closeViewer(page);
+      await page.click('#tab-convert');
+      await page.evaluate(() => {
+        window.__copied = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: (t) => { window.__copied = t; return Promise.resolve(); } },
+        });
+      });
+      const previewLink = page.locator('#results .row-preview').first();
+      await previewLink.waitFor({ state: 'visible', timeout: 8000 });
+      await previewLink.click();
+      await page.waitForSelector('#mdViewer:not([hidden])');
+      await page.waitForTimeout(80);
+      await page.click('#mdViewerCopy');
+      await page.waitForTimeout(250);
+      const after = await page.evaluate(() => {
+        const copy = document.getElementById('mdViewerCopy');
+        const download = document.getElementById('mdViewerDownload');
+        const toasts = [...document.querySelectorAll('[role="status"]')]
+          .filter((el) => el.style && el.style.position === 'fixed')
+          .map((el) => ({ text: el.textContent, visible: getComputedStyle(el).display !== 'none' }));
+        return {
+          copyClass: copy.className,
+          copyStyle: copy.getAttribute('style') || '',
+          downloadClass: download.className,
+          copyBg: getComputedStyle(copy).backgroundColor,
+          downloadBg: getComputedStyle(download).backgroundColor,
+          copyIcon: getComputedStyle(copy.querySelector('.icon-copy')).display,
+          checkIcon: getComputedStyle(copy.querySelector('.icon-check')).display,
+          toasts,
+        };
+      });
+      // ① 成功当刻：按钮进 .is-copied 态 ⇒ 复制图标隐藏、对勾显示、底色高亮
+      assert.equal(/is-copied/.test(after.copyClass), true, '复制成功后没有进入 is-copied（对勾）态：' + after.copyClass);
+      assert.equal(after.copyStyle, '', '复制按钮被写入了内联样式：' + after.copyStyle);
+      assert.equal(after.checkIcon, 'block', '复制成功后没有显示对勾图标：' + after.checkIcon);
+      assert.equal(after.copyIcon, 'none', '复制成功后复制图标没让位给对勾：' + after.copyIcon);
+      assert.notEqual(after.copyBg, after.downloadBg, '复制成功的高亮底色没出现：' + after.copyBg + ' vs ' + after.downloadBg);
+      assert.equal(/is-copied/.test(after.downloadClass), false, '下载按钮出现残留状态：' + after.downloadClass);
+      const toast = after.toasts.find((t) => t.visible && /已复制/.test(t.text));
+      assert.ok(toast, '复制成功后没有浮层反馈：' + JSON.stringify(after.toasts));
+      assert.equal(await page.evaluate(() => window.__copied !== null), true, '复制没有写入剪贴板');
+
+      // ② 约 1.5s 后自动还原：对勾收起、复制图标回来、底色回到常态
+      await page.waitForTimeout(1400);
+      const restored = await page.evaluate(() => {
+        const copy = document.getElementById('mdViewerCopy');
+        const shown = (sel) => getComputedStyle(copy.querySelector(sel)).display;
+        return { cls: copy.className, copyIcon: shown('.icon-copy'), checkIcon: shown('.icon-check'), bg: getComputedStyle(copy).backgroundColor };
+      });
+      assert.equal(/is-copied/.test(restored.cls), false, '对勾没有在 ~1.5s 后收起：' + restored.cls);
+      assert.equal(restored.copyIcon, 'block', '复制图标没有还原：' + restored.copyIcon);
+      assert.equal(restored.checkIcon, 'none', '对勾没有收起：' + restored.checkIcon);
+      assert.equal(restored.bg, after.downloadBg, '还原后底色仍与下载不一致：' + restored.bg);
+    });
+
   } finally {
     try { await browser?.close(); } finally { await server.close(); }
   }
