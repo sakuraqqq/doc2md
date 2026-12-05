@@ -87,6 +87,39 @@ export function setStatus(msg, isError) {
 const TOAST_MS = 3200; // 2026-10-18（真机反馈）：6s → 3.2s —— 「存完想立刻点底栏，却被浮层挡着看不着」
 let toastEl = null;
 let toastTimer = null;
+function visibleObstacleTop(sel) {
+  const el = document.querySelector(sel);
+  if (!el || el.hidden) return null;
+  const cs = getComputedStyle(el);
+  if (cs.display === 'none' || cs.visibility === 'hidden') return null;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight) return null;
+  return r.top;
+}
+
+function toastBottomOffset() {
+  const tops = ['.navbar', '#dropzone', '#batchBar']
+    .map(visibleObstacleTop)
+    .filter((v) => v !== null);
+  if (tops.length) return Math.max(8, Math.round(window.innerHeight - Math.min(...tops) + 12));
+  const nav = document.querySelector('.navbar');
+  const navH = nav ? nav.getBoundingClientRect().height : 0;
+  return Math.max(8, Math.round(navH + 12));
+}
+
+function applyToastColors(el, isError) {
+  const isLight = document.documentElement.dataset.theme === 'light';
+  if (isError) {
+    el.style.background = isLight ? '#7f1d1d' : '#fecaca';
+    el.style.color = isLight ? '#fee2e2' : '#7f1d1d';
+    el.style.border = isLight ? '1px solid rgba(254,226,226,.2)' : '1px solid rgba(127,29,29,.25)';
+    return;
+  }
+  el.style.background = isLight ? '#1f2937' : '#e5e9f2';
+  el.style.color = isLight ? '#f9fafb' : '#12254b';
+  el.style.border = isLight ? '1px solid rgba(255,255,255,.12)' : '1px solid rgba(181,202,255,.4)';
+}
+
 /** 在当前视口内弹一条提示（`position:fixed` ⇒ 与滚动位置无关） */
 function showToast(msg, isError) {
   if (typeof document === 'undefined' || !document.body) return;
@@ -104,20 +137,22 @@ function showToast(msg, isError) {
       'font-size:15px',
       'line-height:1.45',
       'pointer-events:none',
-      'word-break:break-all',
+      'word-break:normal',
+      'overflow-wrap:break-word',
       'box-shadow:0 6px 20px rgba(0,0,0,.4)',
     ].join(';');
     document.body.appendChild(toastEl);
   }
-  /* 浮层底边 = 底部导航高度 + 12px：导航自 2026-10-18 起是 fixed，浮层压在它上面就"看不着 Tab"了。
-   * 每次现算（旋转/安全区变化后导航高度会变）。 */
-  const nav = document.querySelector('.navbar');
-  const navH = nav ? nav.getBoundingClientRect().height : 0;
-  toastEl.style.bottom = Math.round(navH + 12) + 'px';
+  /* 卡 087 · A2：动态避让可见的底栏 / 主按钮容器 / 批量条，三者皆不可见时退化为 navH + 12，且距视口上下边 ≥8px */
+  const bottom = toastBottomOffset();
+  toastEl.style.bottom = bottom + 'px';
   toastEl.textContent = msg;
-  toastEl.style.background = isError ? '#7f1d1d' : '#1f2937';
-  toastEl.style.color = isError ? '#fee2e2' : '#f9fafb';
+  applyToastColors(toastEl, isError);
   toastEl.style.display = 'block';
+  const rect = toastEl.getBoundingClientRect();
+  if (rect.top < 8) {
+    toastEl.style.bottom = Math.max(8, Math.round(bottom - (8 - rect.top))) + 'px';
+  }
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     if (toastEl) toastEl.style.display = 'none';
@@ -392,6 +427,8 @@ function selectedSuccessRows() {
 function closeRowMenu() {
   if (!openRowMenu) return;
   openRowMenu.menu.hidden = true;
+  openRowMenu.menu.classList.remove('open-up');
+  openRowMenu.row.el.classList.remove('menu-open');
   openRowMenu.btn.setAttribute('aria-expanded', 'false');
   openRowMenu = null;
 }
@@ -418,6 +455,31 @@ function syncSelectAll() {
   selectAllEl.indeterminate = selected > 0 && selected < visible.length;
   selectAllBtn.textContent = all ? '取消全选' : '全选';
 }
+function renderHighlightedText(el, text, query) {
+  const src = String(text || '');
+  const q = String(query || '').trim();
+  if (!q) {
+    el.textContent = src;
+    return;
+  }
+  const lower = src.toLowerCase();
+  const needle = q.toLowerCase();
+  const frag = document.createDocumentFragment();
+  let start = 0;
+  let idx = lower.indexOf(needle, start);
+  while (idx >= 0) {
+    if (idx > start) frag.appendChild(document.createTextNode(src.slice(start, idx)));
+    const mark = document.createElement('mark');
+    mark.className = 'search-hit';
+    mark.textContent = src.slice(idx, idx + needle.length);
+    frag.appendChild(mark);
+    start = idx + needle.length;
+    idx = lower.indexOf(needle, start);
+  }
+  if (start < src.length) frag.appendChild(document.createTextNode(src.slice(start)));
+  el.replaceChildren(frag);
+}
+
 function paintSearchChrome() {
   const searching = showingResultSearch();
   const query = searching ? searchInput.value.trim() : '';
@@ -426,6 +488,7 @@ function paintSearchChrome() {
   // 失败行也参与文件名搜索与计数，成功条件只用于全选和批量动作。
   for (const row of resultRows) {
     row.el.hidden = !row.file.name.toLowerCase().includes(folded);
+    if (row.nameEl) renderHighlightedText(row.nameEl, row.file.name, query);
     if (!row.el.hidden) visibleCount += 1;
   }
   document.body.classList.toggle('few-results', visibleCount < 2 && !searching);
@@ -862,12 +925,19 @@ function markdownNameOf(name) {
   const dot = base.lastIndexOf('.');
   return (dot > 0 ? base.slice(0, dot) : base) + '.md';
 }
+function resetViewerStatus(error) {
+  const viewerStatus = document.getElementById('mdViewerStatus');
+  if (!viewerStatus) return;
+  viewerStatus.textContent = error || '';
+  viewerStatus.className = 'md-viewer-status' + (error ? ' error' : '');
+}
 function openMarkdownViewer(state, trigger) {
   if (!mdViewer) return;
   viewerState = state;
   viewerState.entry = state.entry || (state.external ? 'external' : 'convert');
   viewerTrigger = trigger || document.activeElement;
   if (mdViewerName) mdViewerName.textContent = state.fileName;
+  resetViewerStatus(state.error);
   applyViewerActions(viewerState.entry);
   mdViewer.hidden = false;
   searchPage.inert = true;
@@ -1064,10 +1134,11 @@ function buildRowMenu(row) {
   menu.id = 'row-menu-' + row.id;
   menu.setAttribute('role', 'menu');
   menu.hidden = true;
-  const add = (label, fn) => {
+  const add = (label, fn, cls) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.setAttribute('role', 'menuitem');
+    if (cls) btn.className = cls;
     btn.textContent = label;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1076,13 +1147,26 @@ function buildRowMenu(row) {
     });
     menu.appendChild(btn);
   };
+  const addSep = () => {
+    const sep = document.createElement('div');
+    sep.className = 'row-menu-sep';
+    sep.setAttribute('role', 'separator');
+    menu.appendChild(sep);
+  };
   if (row.success) {
     add('查看 Markdown', () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, row.menuBtn));
     add('复制 Markdown', (btn) => {
       copyText(row.text, btn)
-        .then(() => setStatus('✅ 已复制：' + row.file.name))
-        .catch(() => setStatus('复制失败：剪贴板不可用', true));
+        .then(() => {
+          setStatus('✅ 已复制：' + row.file.name);
+          showToast('✅ 已复制：' + row.file.name);
+        })
+        .catch(() => {
+          setStatus('复制失败：剪贴板不可用', true);
+          showToast('复制失败：剪贴板不可用', true);
+        });
     });
+    addSep();
     const assets = row.result.meta.assets || [];
     if (assets.length) add('下载 .md + 图片（zip）', (btn) => { downloadZip(row.text, row.file.name, assets, btn); });
     add(assets.length ? '下载 .md（图片内嵌）' : '下载 .md', (btn) => {
@@ -1097,13 +1181,22 @@ function buildRowMenu(row) {
     add('查看错误', () => showResultError(row));
     add('复制错误', () => { copyResultError(row); });
   }
-  add('移除', () => removeResultRow(row));
+  addSep();
+  add('移除', () => removeResultRow(row), 'row-menu-danger');
   return menu;
 }
 function toggleRowMenu(row) {
   if (openRowMenu && openRowMenu.row === row) { closeRowMenu(); return; }
   closeRowMenu();
+  row.el.classList.add('menu-open');
+  row.menu.classList.remove('open-up');
   row.menu.hidden = false;
+  const cardRect = row.el.getBoundingClientRect();
+  const menuH = row.menu.getBoundingClientRect().height;
+  const bottomLimit = window.innerHeight - 90;
+  if (cardRect.bottom + menuH + 8 > bottomLimit && cardRect.top - menuH - 8 >= 64) {
+    row.menu.classList.add('open-up');
+  }
   row.menuBtn.setAttribute('aria-expanded', 'true');
   openRowMenu = { row: row, menu: row.menu, btn: row.menuBtn };
   const first = row.menu.querySelector('button');
@@ -1136,6 +1229,7 @@ function makeRowHead(row) {
   name.className = 'name';
   name.textContent = row.file.name;
   name.title = row.file.name;
+  row.nameEl = name;
   const meta = document.createElement('span');
   meta.className = 'meta';
   meta.textContent = metaText(row.file, row.result);
@@ -1240,19 +1334,12 @@ function syncResultEnterClock(rows) {
     }
   }
 }
-/** 本批行备齐再一同起播，转换耗时不能撑大相邻行的动画间隔。 */
+/** 卡 087 · A6：每完成一份即插卡，确保「已完成数」与可见结果卡数同源（不再等整批备齐才插）。 */
 function queueResultEnter(el, enter) {
   const { batch, index } = enter;
-  batch.rows.push({ el, index });
-  if (batch.rows.length < batch.count) return;
-  const fragment = document.createDocumentFragment();
-  for (const row of batch.rows) {
-    markRowEnter(row.el, row.index, batch);
-    fragment.appendChild(row.el);
-  }
-  resultsEl.appendChild(fragment);
-  syncResultEnterClock(batch.rows);
-  batch.rows.length = 0;
+  markRowEnter(el, index, batch);
+  resultsEl.appendChild(el);
+  syncResultEnterClock([{ el, index }]);
 }
 function markRowEnter(el, index, batch) {
   if (prefersReducedMotion()) return;
@@ -2036,17 +2123,17 @@ function copyExternalOriginalNative() {
   return true;
 }
 
-/** 页面内文本（转换 / 文件 Tab）：走通用复制，成功反馈 = 对勾 + 浮层（与「下载」同一套观感）。 */
+/** 页面内文本（转换 / 文件 Tab）：走通用复制，成功反馈 = 对勾 + 浮层（不写状态行，避免三套同现）。 */
 function copyViewerText() {
   if (viewerState.truncated) {
-    setStatus('文件过大：复制仅支持 ≤1 MiB，请用「下载原文」导出完整文件', true);
+    showToast('文件过大：复制仅支持 ≤1 MiB，请用「下载原文」导出完整文件', true);
     return;
   }
   const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
   const done = viewerState.entry === 'files' ? '✅ 已复制原文' : '✅ 已复制 Markdown';
   copyText(text, mdViewerCopy)
-    .then(() => nativeNotice(done))
-    .catch(() => nativeNotice('复制失败：剪贴板不可用', true));
+    .then(() => showToast(done))
+    .catch(() => showToast('复制失败：剪贴板不可用', true));
 }
 
 function copyViewerRaw() {
@@ -2308,7 +2395,7 @@ function makeRemoveButton(rec) {
   return rm;
 }
 
-function makeMainButton(rec, invalid, supported) {
+function makeMainButton(rec, invalid, supported, query) {
   const main = document.createElement('button');
   main.type = 'button';
   main.className = 'file-main';
@@ -2316,7 +2403,7 @@ function makeMainButton(rec, invalid, supported) {
   main.disabled = !supported;
   const name = document.createElement('span');
   name.className = 'file-name';
-  name.textContent = rec.name;
+  renderHighlightedText(name, rec.name, query);
   const meta = document.createElement('span');
   meta.className = 'file-meta' + (invalid ? ' file-invalid' : '');
   meta.textContent = recordMetaText(rec);
@@ -2325,15 +2412,15 @@ function makeMainButton(rec, invalid, supported) {
   return main;
 }
 
-function renderRecordRow(rec, supported) {
+function renderRecordRow(rec, supported, query) {
   const invalid = invalidByUri.has(rec.uri);
   const row = document.createElement('div');
   row.className = 'file-row' + (invalid ? ' invalid' : '');
   row.setAttribute('role', 'listitem');
   row.dataset.id = rec.id;
-  row.append(makeTypeIcon(rec, invalid), makeMainButton(rec, invalid, supported));
+  row.append(makeTypeIcon(rec, invalid), makeMainButton(rec, invalid, supported, query));
   if (invalid && supported) row.append(makeRemoveButton(rec));
-  row.append(makeShareButton(rec, invalid, supported));
+  if (!invalid) row.append(makeShareButton(rec, invalid, supported));
   return row;
 }
 
@@ -2486,7 +2573,7 @@ function renderSearchPage(resetScroll = false) {
   const state = historyGetState();
   const query = searchInput.value.trim();
   const records = filterHistoryRecords(state.records, query);
-  searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, state.support.supported)));
+  searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, state.support.supported, query)));
   paintSearchSummary(records.length, query, state.error);
 }
 

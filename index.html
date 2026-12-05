@@ -29,7 +29,7 @@
     --surface-soft: #101722; --soft-border: #273042; --success: #aad8c6;
     --glow: #1e438e; --nebula: #5c5791;
     --card-border: rgb(139 163 205 / .28);
-    --result-surface: rgb(14 24 40 / .64);
+    --result-surface: rgb(14 24 40);
     --file-surface: rgb(22 31 47 / .64);
     --settings-surface: rgb(22 29 42 / .80);
     --hero-shadow: 0 12px 28px #0002;
@@ -54,7 +54,7 @@
   [data-theme="light"] {
     color-scheme: light;
     --bg: #f7f9fc; --sky: #dce7fd; --surface: #ffffff; --surface-solid: #ffffff;
-    --ink: #24374f; --muted: #596d85; --primary: #355e9f; --on-primary: #ffffff;
+    --ink: #24374f; --muted: #4a5d73; --primary: #355e9f; --on-primary: #ffffff;
     --border: #cdd9e7; --star: #3f648d; --star-line: #607d9e; --warm: #996f4d;
     --warm-ink: #8a5a3d; --nav: #f8fbff; --icon-bg: #e0eaf7;
     --surface-soft: #eef3f8; --soft-border: #dfe7f0; --success: #326955;
@@ -184,7 +184,12 @@
   body.has-results #dropzone { padding: 10px 12px; gap: 6px; }
   body.has-results #dropzone .picker-icon { width: 32px; height: 32px; }
   body.has-results #dropzone .picker-icon svg { width: 18px; height: 18px; }
-  body.has-results #dropzone .picker-sub { display: none; }
+  body.has-results #dropzone .picker-sub,
+  body.has-results #dropzone .picker-foot { display: none; }
+  .results-foot { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 0 4px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+  .results-foot .picker-lock svg { width: 12px; height: 12px; display: block; }
+  body.has-batch .navbar, body.has-batch #dropzone { display: none; }
+  body.has-batch .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
   /* 选择卡固定悬浮在 tabbar 之上（2026-11-11 用户：滚动时不能跟着走）*/
   #dropzone {
     position: fixed; left: 22px; right: 22px; width: auto;
@@ -248,8 +253,7 @@
   .empty-state.slim .empty-state-icon { display: none; }
   .empty-state.slim .empty-state-title { font-size: 15px; font-weight: 500; }
   .empty-state.slim .empty-state-sub { max-width: none; margin: 0 0 4px; }
-  .empty-state-sub { margin: 0 0 6px; color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 250px;
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .empty-state-sub { margin: 0 0 6px; color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 280px; }
   .btn-ghost { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px;
     border: 1px solid var(--border); border-radius: 14px; background: transparent; color: var(--ink);
     font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
@@ -375,7 +379,7 @@
     background: var(--bg); color: var(--ink); padding-top: var(--safe-top);
   }
   body.md-viewer-open { overflow: hidden; }
-  .md-viewer-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .md-viewer-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg); }
   .md-viewer-status { padding: 4px 14px 6px; font-size: 13px; color: var(--muted); min-height: 18px; }
   .md-viewer-status.error { color: var(--warm-ink); }
   /* R3：查看器内所有控件触控 ≥48（B084 判据）；闭合键原为 34.7×38。 */
@@ -459,9 +463,14 @@
   .result-row-sub .ok { color: var(--primary); }
   .result-row-sub .err { color: var(--warm-ink); }
   .row-preview { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12.5px; padding: 6px; cursor: pointer; }
-  .row-menu { position: absolute; right: 6px; top: 52px; z-index: 20; min-width: 220px; background: var(--icon-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 6px; }
-  .row-menu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
+  .result-row.menu-open { z-index: 30; }
+  .row-menu { position: absolute; right: 6px; top: calc(100% + 4px); z-index: 20; min-width: 220px; background: var(--icon-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 6px; }
+  .row-menu.open-up { top: auto; bottom: calc(100% + 4px); }
+  .row-menu button { display: block; width: 100%; min-height: 44px; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
   .row-menu button:hover { background: var(--surface); }
+  .row-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+  .row-menu button.row-menu-danger { color: var(--warm-ink); }
+  mark.search-hit { background: color-mix(in srgb, var(--primary) 28%, transparent); color: var(--ink); border-radius: 3px; padding: 0 2px; }
   .batch-bar { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
   .batch-info { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .batch-sub { color: var(--muted); font-size: 12px; }
@@ -487,7 +496,8 @@
     textarea.md { font-size: 14px; }
     .md-preview { font-size: 15px; }
     .batch-bar { left: 8px; right: 8px; }
-    .batch-actions { flex-direction: column; }
+    .batch-actions { flex-direction: row; }
+    .batch-actions .btn { flex: 1 1 0; min-width: 0; padding: 8px 10px; }
     .md-viewer-body { padding: 12px; }
     .seg-btn { min-height: 44px; font-size: 14px; }
   }
@@ -508,7 +518,7 @@
   }
   .search-page-header {
     display: flex; align-items: center; gap: 8px; padding: 8px 16px;
-    border-bottom: 1px solid var(--border); background: var(--surface);
+    border-bottom: 1px solid var(--border); background: var(--bg);
   }
   .search-page-header .iconbtn { flex: 0 0 44px; }
   .search-page-header .iconbtn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -709,43 +719,26 @@
   [data-theme="light"] .dialog-box h2 { font-size: 17px; }
   [data-theme="light"] .dialog-box p { font-size: 13px; line-height: 1.65; }
 
-  /* ── 查看器 = 纸面阅读（规格 §2 正文 16 serif / 1.85）。§4 的「纸面卡片」已按卡 081 取消：
-   *    正文直接铺在页底（浅色与深色同构），只保留阅读排版。── */
+  /* ── 查看器（卡 087 · A9：深浅几何一致，浅色覆盖块只调色不改左距/字号/底线）── */
   [data-theme="light"] .md-viewer-bar { min-height: 60px; padding: 8px 12px; background: var(--bg); border-bottom-color: var(--border); }
   [data-theme="light"] .md-viewer-close { width: 44px; height: 44px; padding: 0; font-size: 20px; color: var(--ink); }
   [data-theme="light"] .md-viewer-name { font-size: 14px; line-height: 1.35; font-weight: 600; }
   [data-theme="light"] .md-viewer-status { font-size: 12px; line-height: 1.5; }
-  [data-theme="light"] .md-viewer-body { padding: 14px 16px 22px; }
   [data-theme="light"] .md-viewer-foot { background: var(--bg); border-top-color: var(--border); }
   [data-theme="light"] .md-viewer-mode { border-radius: 6px; }
-  /* 卡 081 追加第 4 项（2026-12-03 用户验收）：浅色**不再有整块纸页卡片**。
-   * 判据是计算值四个零 —— background rgba(0,0,0,0) / border 0 / border-radius 0 / box-shadow none；
-   * ⛔ 不要用「调小 padding、缩圆角、换个浅色底」让它看着不显眼：深色对照下那块白卡立刻露出来。
-   * 第 4 项之二（同日真机复验）：内边距也必须与深色一致 = 0 —— 保留 20px/18px 会让正文相对
-   * 「已打开：…」状态行整体右移、顶部多出 20px，两个主题的正文起点不一样。排版职责统一交给
-   * .md-viewer-body 的 padding（深浅同一组值）。height:100% 保留（承 B099 的两态等高）。 */
   [data-theme="light"] .md-viewer .md-preview {
     height: 100%; overflow: auto;
     padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
-    color: var(--ink); font-size: 16px; line-height: 1.85;
+    color: var(--ink);
   }
-  [data-theme="light"] .md-viewer .md-preview h1 { font-size: 22px; line-height: 1.4; margin: 0 0 10px; padding-bottom: 0; border-bottom: 0; }
-  [data-theme="light"] .md-viewer .md-preview h2 { font-size: 17px; line-height: 1.5; margin: 20px 0 8px; }
-  [data-theme="light"] .md-viewer .md-preview h3 { font-size: 15px; margin: 16px 0 6px; }
-  [data-theme="light"] .md-viewer .md-preview p,
-  [data-theme="light"] .md-viewer .md-preview ul,
-  [data-theme="light"] .md-viewer .md-preview ol,
-  [data-theme="light"] .md-viewer .md-preview blockquote { margin: 0 0 12px; }
-  [data-theme="light"] .md-viewer .md-preview blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--warm); }
-  [data-theme="light"] .md-viewer .md-preview code { background: var(--icon-bg); border-radius: 3px; font-size: 13px; }
-  [data-theme="light"] .md-viewer .md-preview pre { background: var(--icon-bg); border-radius: 6px; padding: 12px; }
+  [data-theme="light"] .md-viewer .md-preview blockquote { border-left-color: var(--warm); }
+  [data-theme="light"] .md-viewer .md-preview code { background: var(--icon-bg); }
+  [data-theme="light"] .md-viewer .md-preview pre { background: var(--icon-bg); }
   [data-theme="light"] .md-viewer .md-preview th { background: var(--icon-bg); }
   [data-theme="light"] .md-viewer .md-preview a { color: var(--primary); }
-  /* 卡 069 · R4 → 卡 081：原文与预览共享的是**阅读排版**（字号/行高），不再共享那张纸页卡片；
-   * 背景/边框/圆角/投影、以及内边距都与深色对齐（= 0，排版交给 .md-viewer-body）。 */
   [data-theme="light"] .md-viewer .md-viewer-raw {
     padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
-    font-size: 13px; line-height: 1.7; color: var(--ink);
+    color: var(--ink);
   }
 
   /* ══ 浅色增量（承重，勿按「与基础等价」删除）══════════════════════════════
@@ -872,7 +865,12 @@
     font-size: 11px; line-height: 1.5; }
   #dropzone .picker-foot { order: 3; display: flex; width: 100%; justify-content: center; color: var(--muted);
     font-size: 11px; line-height: 1.5; }
-  body.has-results #dropzone .picker-sub { display: none; }
+  body.has-results #dropzone .picker-sub,
+  body.has-results #dropzone .picker-foot { display: none; }
+  .results-foot { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 12px 0 4px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+  .results-foot .picker-lock svg { width: 12px; height: 12px; display: block; }
+  body.has-batch .navbar, body.has-batch #dropzone { display: none; }
+  body.has-batch .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
 
   /* ── 结果区 ── */
   .results-panel { margin-top: 18px; }
@@ -880,11 +878,12 @@
   .results-count { font-size: 11px; color: var(--muted); }
   .session-result { margin: 8px 0 10px; padding: 10px 13px; border-radius: 13px;
     border: 1px solid var(--card-border); background: var(--settings-surface); font-size: 12px; }
-  .results-selectbar { padding: 2px 2px 8px; font-size: 12px; }
+  .results-selectbar { padding: 2px 2px 8px 9px; font-size: 12px; }
   .results-selectall input { width: 19px; height: 19px; }
   .linkbtn { color: var(--primary); font-size: 12px; padding: 6px 2px; }
   .results-list { padding: 0; border: 0; background: transparent; gap: 8px; }
   .results-list .result-row { background: var(--result-surface); border: 1px solid var(--card-border); box-shadow: none; }
+  .results-list .result-row.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
   .result-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; padding: 8px;
     border-radius: 18px; overflow: visible; }
   .result-row .card-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px;
@@ -906,7 +905,7 @@
   .result-row .warnings { margin: 2px 0; }
   .result-row.failed .row-error { color: var(--warm-ink); overflow-wrap: anywhere; }
   .result-row.failed { background: color-mix(in srgb, var(--result-surface) 72%, transparent); }
-  .row-menu { top: 56px; right: 8px; border-color: var(--card-border); background: rgb(22 29 42); }
+  .row-menu { top: calc(100% + 4px); right: 8px; border-color: var(--card-border); background: rgb(22 29 42); }
 
   /* ── 文件列表（390 下普通行 ~62；长名/失效可撑高）── */
   .files-list { gap: 8px; }
@@ -915,7 +914,7 @@
   .file-row:active { background: color-mix(in srgb, var(--file-surface) 80%, var(--icon-bg)); }
   .file-row.invalid { opacity: 1; background: color-mix(in srgb, var(--file-surface) 70%, transparent); }
   .file-row.invalid .file-name { color: var(--muted); }
-  .file-row.invalid .file-icon, .file-row.invalid .file-meta { color: var(--warm); }
+  .file-row.invalid .file-icon, .file-row.invalid .file-meta { color: var(--warm-ink); }
   .file-row.highlight { outline: 0; border-color: var(--primary);
     box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 18%, transparent);
     animation: locate-file 1.3s ease-out; }
@@ -969,8 +968,8 @@
     to { opacity: 1; padding-top: var(--safe-top); }
   }
 
-  /* ── 批量条：与结果卡同一层玻璃，主按钮统一 primary/on-primary ── */
-  .batch-bar { left: 20px; right: 20px; border-radius: 18px; background: var(--settings-surface);
+  /* ── 批量条：不透明实底，主按钮统一 primary/on-primary ── */
+  .batch-bar { left: 20px; right: 20px; border-radius: 18px; background: var(--surface-solid);
     border-color: var(--card-border); box-shadow: 0 12px 32px #0003; }
   .batch-actions .btn { min-height: 46px; border-radius: 12px; }
   .batch-actions .btn.primary, #batchSave { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
@@ -1147,6 +1146,7 @@
         <button type="button" class="linkbtn" id="selectAllBtn">全选</button>
       </div>
       <div id="results" class="results-list"></div>
+      <p class="results-foot" id="resultsFoot"><span class="picker-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>本地处理 · 单文件最大 50 MB</p>
       <div class="batch-spacer" id="batchSpacer"></div>
     </section>
     <div class="empty-hint" id="hint">选择上方的文档，转换结果会出现在这里 —— 预览 / 复制 / 下载 .md</div>
@@ -3808,6 +3808,34 @@ ${xlsxRowsToMd(kept)}`);
   var TOAST_MS = 3200;
   var toastEl = null;
   var toastTimer = null;
+  function visibleObstacleTop(sel) {
+    const el = document.querySelector(sel);
+    if (!el || el.hidden) return null;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight) return null;
+    return r.top;
+  }
+  function toastBottomOffset() {
+    const tops = [".navbar", "#dropzone", "#batchBar"].map(visibleObstacleTop).filter((v) => v !== null);
+    if (tops.length) return Math.max(8, Math.round(window.innerHeight - Math.min(...tops) + 12));
+    const nav = document.querySelector(".navbar");
+    const navH = nav ? nav.getBoundingClientRect().height : 0;
+    return Math.max(8, Math.round(navH + 12));
+  }
+  function applyToastColors(el, isError) {
+    const isLight = document.documentElement.dataset.theme === "light";
+    if (isError) {
+      el.style.background = isLight ? "#7f1d1d" : "#fecaca";
+      el.style.color = isLight ? "#fee2e2" : "#7f1d1d";
+      el.style.border = isLight ? "1px solid rgba(254,226,226,.2)" : "1px solid rgba(127,29,29,.25)";
+      return;
+    }
+    el.style.background = isLight ? "#1f2937" : "#e5e9f2";
+    el.style.color = isLight ? "#f9fafb" : "#12254b";
+    el.style.border = isLight ? "1px solid rgba(255,255,255,.12)" : "1px solid rgba(181,202,255,.4)";
+  }
   function showToast(msg, isError) {
     if (typeof document === "undefined" || !document.body) return;
     if (!toastEl) {
@@ -3824,18 +3852,21 @@ ${xlsxRowsToMd(kept)}`);
         "font-size:15px",
         "line-height:1.45",
         "pointer-events:none",
-        "word-break:break-all",
+        "word-break:normal",
+        "overflow-wrap:break-word",
         "box-shadow:0 6px 20px rgba(0,0,0,.4)"
       ].join(";");
       document.body.appendChild(toastEl);
     }
-    const nav = document.querySelector(".navbar");
-    const navH = nav ? nav.getBoundingClientRect().height : 0;
-    toastEl.style.bottom = Math.round(navH + 12) + "px";
+    const bottom = toastBottomOffset();
+    toastEl.style.bottom = bottom + "px";
     toastEl.textContent = msg;
-    toastEl.style.background = isError ? "#7f1d1d" : "#1f2937";
-    toastEl.style.color = isError ? "#fee2e2" : "#f9fafb";
+    applyToastColors(toastEl, isError);
     toastEl.style.display = "block";
+    const rect = toastEl.getBoundingClientRect();
+    if (rect.top < 8) {
+      toastEl.style.bottom = Math.max(8, Math.round(bottom - (8 - rect.top))) + "px";
+    }
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       if (toastEl) toastEl.style.display = "none";
@@ -4038,6 +4069,8 @@ ${xlsxRowsToMd(kept)}`);
   function closeRowMenu() {
     if (!openRowMenu) return;
     openRowMenu.menu.hidden = true;
+    openRowMenu.menu.classList.remove("open-up");
+    openRowMenu.row.el.classList.remove("menu-open");
     openRowMenu.btn.setAttribute("aria-expanded", "false");
     openRowMenu = null;
   }
@@ -4064,6 +4097,30 @@ ${xlsxRowsToMd(kept)}`);
     selectAllEl.indeterminate = selected > 0 && selected < visible.length;
     selectAllBtn.textContent = all ? "\u53D6\u6D88\u5168\u9009" : "\u5168\u9009";
   }
+  function renderHighlightedText(el, text, query) {
+    const src = String(text || "");
+    const q = String(query || "").trim();
+    if (!q) {
+      el.textContent = src;
+      return;
+    }
+    const lower = src.toLowerCase();
+    const needle = q.toLowerCase();
+    const frag = document.createDocumentFragment();
+    let start = 0;
+    let idx = lower.indexOf(needle, start);
+    while (idx >= 0) {
+      if (idx > start) frag.appendChild(document.createTextNode(src.slice(start, idx)));
+      const mark = document.createElement("mark");
+      mark.className = "search-hit";
+      mark.textContent = src.slice(idx, idx + needle.length);
+      frag.appendChild(mark);
+      start = idx + needle.length;
+      idx = lower.indexOf(needle, start);
+    }
+    if (start < src.length) frag.appendChild(document.createTextNode(src.slice(start)));
+    el.replaceChildren(frag);
+  }
   function paintSearchChrome() {
     const searching = showingResultSearch();
     const query = searching ? searchInput.value.trim() : "";
@@ -4071,6 +4128,7 @@ ${xlsxRowsToMd(kept)}`);
     let visibleCount = 0;
     for (const row of resultRows) {
       row.el.hidden = !row.file.name.toLowerCase().includes(folded);
+      if (row.nameEl) renderHighlightedText(row.nameEl, row.file.name, query);
       if (!row.el.hidden) visibleCount += 1;
     }
     document.body.classList.toggle("few-results", visibleCount < 2 && !searching);
@@ -4452,12 +4510,19 @@ ${xlsxRowsToMd(kept)}`);
     const dot = base.lastIndexOf(".");
     return (dot > 0 ? base.slice(0, dot) : base) + ".md";
   }
+  function resetViewerStatus(error) {
+    const viewerStatus = document.getElementById("mdViewerStatus");
+    if (!viewerStatus) return;
+    viewerStatus.textContent = error || "";
+    viewerStatus.className = "md-viewer-status" + (error ? " error" : "");
+  }
   function openMarkdownViewer(state2, trigger) {
     if (!mdViewer) return;
     viewerState = state2;
     viewerState.entry = state2.entry || (state2.external ? "external" : "convert");
     viewerTrigger = trigger || document.activeElement;
     if (mdViewerName) mdViewerName.textContent = state2.fileName;
+    resetViewerStatus(state2.error);
     applyViewerActions(viewerState.entry);
     mdViewer.hidden = false;
     searchPage.inert = true;
@@ -4639,10 +4704,11 @@ ${xlsxRowsToMd(kept)}`);
     menu.id = "row-menu-" + row.id;
     menu.setAttribute("role", "menu");
     menu.hidden = true;
-    const add = (label, fn) => {
+    const add = (label, fn, cls) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.setAttribute("role", "menuitem");
+      if (cls) btn.className = cls;
       btn.textContent = label;
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -4651,11 +4717,24 @@ ${xlsxRowsToMd(kept)}`);
       });
       menu.appendChild(btn);
     };
+    const addSep = () => {
+      const sep = document.createElement("div");
+      sep.className = "row-menu-sep";
+      sep.setAttribute("role", "separator");
+      menu.appendChild(sep);
+    };
     if (row.success) {
       add("\u67E5\u770B Markdown", () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, row.menuBtn));
       add("\u590D\u5236 Markdown", (btn) => {
-        copyText(row.text, btn).then(() => setStatus("\u2705 \u5DF2\u590D\u5236\uFF1A" + row.file.name)).catch(() => setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
+        copyText(row.text, btn).then(() => {
+          setStatus("\u2705 \u5DF2\u590D\u5236\uFF1A" + row.file.name);
+          showToast("\u2705 \u5DF2\u590D\u5236\uFF1A" + row.file.name);
+        }).catch(() => {
+          setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true);
+          showToast("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true);
+        });
       });
+      addSep();
       const assets = row.result.meta.assets || [];
       if (assets.length) add("\u4E0B\u8F7D .md + \u56FE\u7247\uFF08zip\uFF09", (btn) => {
         downloadZip(row.text, row.file.name, assets, btn);
@@ -4674,7 +4753,8 @@ ${xlsxRowsToMd(kept)}`);
         copyResultError(row);
       });
     }
-    add("\u79FB\u9664", () => removeResultRow(row));
+    addSep();
+    add("\u79FB\u9664", () => removeResultRow(row), "row-menu-danger");
     return menu;
   }
   function toggleRowMenu(row) {
@@ -4683,7 +4763,15 @@ ${xlsxRowsToMd(kept)}`);
       return;
     }
     closeRowMenu();
+    row.el.classList.add("menu-open");
+    row.menu.classList.remove("open-up");
     row.menu.hidden = false;
+    const cardRect = row.el.getBoundingClientRect();
+    const menuH = row.menu.getBoundingClientRect().height;
+    const bottomLimit = window.innerHeight - 90;
+    if (cardRect.bottom + menuH + 8 > bottomLimit && cardRect.top - menuH - 8 >= 64) {
+      row.menu.classList.add("open-up");
+    }
     row.menuBtn.setAttribute("aria-expanded", "true");
     openRowMenu = { row, menu: row.menu, btn: row.menuBtn };
     const first = row.menu.querySelector("button");
@@ -4715,6 +4803,7 @@ ${xlsxRowsToMd(kept)}`);
     name.className = "name";
     name.textContent = row.file.name;
     name.title = row.file.name;
+    row.nameEl = name;
     const meta = document.createElement("span");
     meta.className = "meta";
     meta.textContent = metaText(row.file, row.result);
@@ -4817,16 +4906,9 @@ ${xlsxRowsToMd(kept)}`);
   }
   function queueResultEnter(el, enter) {
     const { batch, index } = enter;
-    batch.rows.push({ el, index });
-    if (batch.rows.length < batch.count) return;
-    const fragment = document.createDocumentFragment();
-    for (const row of batch.rows) {
-      markRowEnter(row.el, row.index, batch);
-      fragment.appendChild(row.el);
-    }
-    resultsEl.appendChild(fragment);
-    syncResultEnterClock(batch.rows);
-    batch.rows.length = 0;
+    markRowEnter(el, index, batch);
+    resultsEl.appendChild(el);
+    syncResultEnterClock([{ el, index }]);
   }
   function markRowEnter(el, index, batch) {
     if (prefersReducedMotion()) return;
@@ -5559,12 +5641,12 @@ ${xlsxRowsToMd(kept)}`);
   }
   function copyViewerText() {
     if (viewerState.truncated) {
-      setStatus("\u6587\u4EF6\u8FC7\u5927\uFF1A\u590D\u5236\u4EC5\u652F\u6301 \u22641 MiB\uFF0C\u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6", true);
+      showToast("\u6587\u4EF6\u8FC7\u5927\uFF1A\u590D\u5236\u4EC5\u652F\u6301 \u22641 MiB\uFF0C\u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6", true);
       return;
     }
     const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
     const done = viewerState.entry === "files" ? "\u2705 \u5DF2\u590D\u5236\u539F\u6587" : "\u2705 \u5DF2\u590D\u5236 Markdown";
-    copyText(text, mdViewerCopy).then(() => nativeNotice(done)).catch(() => nativeNotice("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
+    copyText(text, mdViewerCopy).then(() => showToast(done)).catch(() => showToast("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
   }
   function copyViewerRaw() {
     if (!viewerState) return;
@@ -5779,7 +5861,7 @@ ${xlsxRowsToMd(kept)}`);
     });
     return rm;
   }
-  function makeMainButton(rec, invalid, supported) {
+  function makeMainButton(rec, invalid, supported, query) {
     const main = document.createElement("button");
     main.type = "button";
     main.className = "file-main";
@@ -5787,7 +5869,7 @@ ${xlsxRowsToMd(kept)}`);
     main.disabled = !supported;
     const name = document.createElement("span");
     name.className = "file-name";
-    name.textContent = rec.name;
+    renderHighlightedText(name, rec.name, query);
     const meta = document.createElement("span");
     meta.className = "file-meta" + (invalid ? " file-invalid" : "");
     meta.textContent = recordMetaText(rec);
@@ -5795,15 +5877,15 @@ ${xlsxRowsToMd(kept)}`);
     main.addEventListener("click", () => openHistoryRecord(rec));
     return main;
   }
-  function renderRecordRow(rec, supported) {
+  function renderRecordRow(rec, supported, query) {
     const invalid = invalidByUri.has(rec.uri);
     const row = document.createElement("div");
     row.className = "file-row" + (invalid ? " invalid" : "");
     row.setAttribute("role", "listitem");
     row.dataset.id = rec.id;
-    row.append(makeTypeIcon(rec, invalid), makeMainButton(rec, invalid, supported));
+    row.append(makeTypeIcon(rec, invalid), makeMainButton(rec, invalid, supported, query));
     if (invalid && supported) row.append(makeRemoveButton(rec));
-    row.append(makeShareButton(rec, invalid, supported));
+    if (!invalid) row.append(makeShareButton(rec, invalid, supported));
     return row;
   }
   var filesAnimatedIds = /* @__PURE__ */ new Set();
@@ -5936,7 +6018,7 @@ ${xlsxRowsToMd(kept)}`);
     const state2 = getState();
     const query = searchInput.value.trim();
     const records = filterRecords(state2.records, query);
-    searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, state2.support.supported)));
+    searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, state2.support.supported, query)));
     paintSearchSummary(records.length, query, state2.error);
   }
   function showSearchPage(show) {
@@ -7057,6 +7139,9 @@ ${p.text}
     busyDone += 1;
     if (error) busyFailed += 1;
     else busyOk += 1;
+    if (busyDone < busyTotal) {
+      setStatus("\u6B63\u5728\u5904\u7406 " + Math.max(1, busyTotal - busyDone) + " \u4E2A\u6587\u4EF6\u2026");
+    }
   }
   function endBusy() {
     busyDepth = Math.max(0, busyDepth - 1);

@@ -37,6 +37,9 @@ function noteBusyResult(error) {
   busyDone += 1;
   if (error) busyFailed += 1;
   else busyOk += 1;
+  if (busyDone < busyTotal) {
+    setStatus('正在处理 ' + Math.max(1, busyTotal - busyDone) + ' 个文件…');
+  }
 }
 
 function endBusy() {

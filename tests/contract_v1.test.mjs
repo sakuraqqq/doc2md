@@ -10037,3 +10037,538 @@ test('卡 081 预览器操作区收口', async (t) => {
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+/* ── 卡 087：UI 审评修复（P0 保存提示与避让 + P1 九项 + P2 八项可测）──
+ * 参照系写死 360×800（vivo V2573A / DPR 4）；浅/深两态逐项量化；不改既有条目语义。 */
+test('卡 087 UI 审评修复', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  const rgbFromCss = (s) => {
+    const str = String(s || '');
+    const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str);
+    if (m) return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+    const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)/i.exec(str);
+    if (srgb) return { r: Number(srgb[1]) * 255, g: Number(srgb[2]) * 255, b: Number(srgb[3]) * 255, a: srgb[4] === undefined ? 1 : Number(srgb[4]) };
+    return null;
+  };
+  const relLum = ({ r, g, b }) => {
+    const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrastRatio = (c1, c2) => {
+    const l1 = relLum(c1), l2 = relLum(c2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const rectsIntersect = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+  const setTheme = async (page, theme) => {
+    await page.click('#tab-settings');
+    await page.emulateMedia({ colorScheme: theme });
+    await page.click(`[data-theme-set="${theme}"]`);
+    await page.waitForTimeout(80);
+    await page.click('#tab-convert');
+    await page.waitForTimeout(80);
+  };
+
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, reducedMotion: 'reduce', colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html');
+
+    await t.test('087-A1 P0 保存回执可见且完全落视口内（360×800 + 负例）', async () => {
+      await page.evaluate(() => {
+        window.Capacitor = {
+          getPlatform: () => 'android',
+          Plugins: {
+            Doc2mdNative: {
+              saveText: async ({ filename, text }) => ({
+                uri: 'content://downloads/public_downloads/871',
+                filename,
+                bytes: new TextEncoder().encode(text).length,
+              }),
+              historySupport: async () => ({ supported: true, sdkInt: 34 }),
+              historyLoad: async () => ({ ok: true, json: '' }),
+              historySave: async () => ({ ok: true }),
+              historyCheck: async ({ uris }) => ({ ok: true, results: uris.map((uri) => ({ uri, exists: true })) }),
+            },
+          },
+        };
+      });
+      const files = Array.from({ length: 5 }, (_, i) => ({
+        name: `a1-sample-${i + 1}.txt`,
+        mimeType: 'text/plain',
+        buffer: Buffer.from(`# Doc ${i + 1}\n\nHello world ${i + 1}`),
+      }));
+      await page.setInputFiles('#fileInput', files);
+      await page.locator('#results .result-row').nth(4).waitFor({ state: 'visible', timeout: 10000 });
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(80);
+
+      const lastRow = page.locator('#results .result-row').last();
+      await clickRowMenuAction(page, lastRow, '下载 .md');
+      await page.waitForTimeout(150);
+
+      const m = await page.evaluate(() => {
+        const el = document.getElementById('toast');
+        if (!el) return { exists: false };
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          exists: true,
+          display: cs.display,
+          opacity: parseFloat(cs.opacity),
+          rect: { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height },
+          vw: window.innerWidth,
+          vh: window.innerHeight,
+          text: el.textContent || '',
+        };
+      });
+      assert.equal(m.exists, true, '缺少 #toast 回执元素');
+      assert.notEqual(m.display, 'none', '回执 display 为 none');
+      assert.ok(m.opacity > 0, '回执 opacity 不大于 0：' + m.opacity);
+      assert.ok(m.rect.width > 0 && m.rect.height > 0, '回执矩形为空');
+      assert.ok(
+        m.rect.top >= 0 && m.rect.bottom <= m.vh && m.rect.left >= 0 && m.rect.right <= m.vw,
+        '回执未完全落在视口内：' + JSON.stringify(m)
+      );
+      assert.ok(/已保存/.test(m.text), '回执缺少成功文案：' + m.text);
+    });
+
+    await t.test('087-A2 P0 toast 与主按钮/导航/批量条两两不相交且距上下边 ≥8px', async () => {
+      const lastRow = page.locator('#results .result-row').last();
+      await clickRowMenuAction(page, lastRow, '下载 .md');
+      await page.waitForTimeout(120);
+      const geo = await page.evaluate(() => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+        };
+        const toast = document.getElementById('toast');
+        const dropzone = document.getElementById('dropzone');
+        const nav = document.querySelector('.navbar');
+        return {
+          vh: window.innerHeight,
+          toast: box(toast),
+          dropzone: box(dropzone),
+          nav: box(nav),
+        };
+      });
+      for (const [k, r] of [['toast', geo.toast], ['dropzone', geo.dropzone], ['nav', geo.nav]]) {
+        assert.ok(r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= geo.vh, `${k} 不在视口内：${JSON.stringify(r)}`);
+      }
+      assert.equal(rectsIntersect(geo.toast, geo.dropzone), false, 'toast 与主按钮容器相交：' + JSON.stringify(geo));
+      assert.equal(rectsIntersect(geo.toast, geo.nav), false, 'toast 与底部导航相交：' + JSON.stringify(geo));
+      assert.ok(geo.toast.top >= 8 && geo.vh - geo.toast.bottom >= 8, 'toast 距视口上下边不足 8px：' + JSON.stringify(geo.toast));
+    });
+
+    await t.test('087-A3 P1 原生 saveText 重名序号插在扩展名前（源码与命名规范）', () => {
+      const javaPath = nodePath.join(ROOT, 'android', 'app', 'src', 'main', 'java', 'io', 'github', 'sakuraqqq', 'doc2md', 'Doc2mdNativePlugin.java');
+      const java = fs.readFileSync(javaPath, 'utf8');
+      assert.ok(/resolveUniqueDownloadName/.test(java), 'Doc2mdNativePlugin.java 缺少扩展名前预查命名方法 resolveUniqueDownloadName');
+      assert.ok(/queryDisplayName\(target\)/.test(java), 'Doc2mdNativePlugin.java 必须继续回查真实 DISPLAY_NAME');
+      assert.ok(/cr\.delete\(target/.test(java), 'Doc2mdNativePlugin.java 必须保留 F7 失败删待发布行路径');
+    });
+
+    await t.test('087-A4 P1 结果页隐私脚注与结果卡不相交', async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(80);
+      const checkAtCurrentScroll = () =>
+        page.evaluate(() => {
+          const cards = [...document.querySelectorAll('#results .result-row')].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+          });
+          const foots = [...document.querySelectorAll('.picker-foot, #resultsFoot')]
+            .filter((el) => {
+              const cs = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+            })
+            .map((el) => {
+              const r = el.getBoundingClientRect();
+              return { id: el.id || el.className, top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+            });
+          return { cards, foots };
+        });
+      const atTop = await checkAtCurrentScroll();
+      assert.ok(atTop.foots.length >= 1, '结果页未找到可见隐私脚注');
+      for (const foot of atTop.foots) {
+        for (const card of atTop.cards) {
+          assert.equal(rectsIntersect(foot, card), false, `顶滚时脚注与卡片相交：foot=${JSON.stringify(foot)} card=${JSON.stringify(card)}`);
+        }
+      }
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(80);
+      const atBottom = await checkAtCurrentScroll();
+      for (const foot of atBottom.foots) {
+        for (const card of atBottom.cards) {
+          assert.equal(rectsIntersect(foot, card), false, `底滚时脚注与卡片相交：foot=${JSON.stringify(foot)} card=${JSON.stringify(card)}`);
+        }
+      }
+    });
+
+    await t.test('087-A5 P1 行内复制可见回执 · 阅读器复制不写状态行 · 打开阅读器不串页', async () => {
+      await page.evaluate(() => {
+        window.__copied087 = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: (txt) => { window.__copied087 = txt; return Promise.resolve(); } },
+        });
+      });
+      const firstRow = page.locator('#results .result-row').first();
+      await clickRowMenuAction(page, firstRow, '复制 Markdown');
+      await page.waitForTimeout(150);
+      const inlineCopy = await page.evaluate(() => {
+        const toast = document.getElementById('toast');
+        if (!toast) return { visible: false };
+        const cs = getComputedStyle(toast);
+        const r = toast.getBoundingClientRect();
+        return { visible: cs.display !== 'none' && parseFloat(cs.opacity) > 0 && r.height > 0, text: toast.textContent || '' };
+      });
+      assert.equal(inlineCopy.visible, true, '结果卡行内复制成功后无可见回执');
+      assert.ok(/已复制/.test(inlineCopy.text), '行内复制回执文案异常：' + inlineCopy.text);
+
+      // 注入全局残留状态后打开阅读器 ⇒ 不串页
+      await page.evaluate(() => {
+        const st = document.getElementById('status');
+        if (st) st.textContent = '完成：共 5 个文件。';
+        const vs = document.getElementById('mdViewerStatus');
+        if (vs) vs.textContent = '完成：共 5 个文件。';
+      });
+      await page.locator('#results .row-preview').first().click();
+      await page.waitForSelector('#mdViewer:not([hidden])');
+      await page.waitForTimeout(80);
+      const afterOpen = await page.evaluate(() => (document.getElementById('mdViewerStatus')?.textContent || '').trim());
+      assert.equal(afterOpen, '', '进阅读器出现上一页残留状态：' + JSON.stringify(afterOpen));
+
+      // 阅读器复制：不得写状态行，图标 + 浮层保留（符合 081-8）
+      await page.click('#mdViewerCopy');
+      await page.waitForTimeout(150);
+      const viewerCopy = await page.evaluate(() => {
+        const vs = (document.getElementById('mdViewerStatus')?.textContent || '').trim();
+        const isCopied = document.getElementById('mdViewerCopy')?.classList.contains('is-copied');
+        const toast = document.getElementById('toast');
+        const toastVisible = Boolean(toast && getComputedStyle(toast).display !== 'none' && /已复制/.test(toast.textContent || ''));
+        return { vs, isCopied, toastVisible };
+      });
+      assert.equal(viewerCopy.vs, '', '阅读器复制不应再写 #mdViewerStatus：' + JSON.stringify(viewerCopy.vs));
+      assert.equal(viewerCopy.isCopied, true, '阅读器复制图标态未生效');
+      assert.equal(viewerCopy.toastVisible, true, '阅读器复制浮层未出现');
+      await closeViewer(page);
+    });
+
+    await t.test('087-A6 P1 转换进度与可见结果卡同源（受控 5 文件逐件插卡）', async () => {
+      const fresh = await browser.newPage({ viewport: { width: 360, height: 800 }, reducedMotion: 'reduce', colorScheme: 'dark' });
+      try {
+        await fresh.goto(server.base + '/index.html');
+        await fresh.evaluate(() => {
+          const orig = window.__doc2md.registry.text;
+          window.__doc2md.registry.text = async (file, buf) => {
+            await new Promise((r) => setTimeout(r, 140));
+            return orig(file, buf);
+          };
+          window.__samples087 = [];
+          const timer = setInterval(() => {
+            const countText = document.getElementById('resultsCount')?.textContent || '';
+            const m = /已完成\s*(\d+)/.exec(countText);
+            const done = m ? Number(m[1]) : 0;
+            const domCards = document.querySelectorAll('#results .result-row').length;
+            const statusText = document.getElementById('status')?.textContent || '';
+            window.__samples087.push({ done, domCards, statusText });
+          }, 40);
+          window.__stop087 = () => clearInterval(timer);
+        });
+        const five = Array.from({ length: 5 }, (_, i) => ({
+          name: `prog-${i + 1}.txt`,
+          mimeType: 'text/plain',
+          buffer: Buffer.from(`content ${i + 1}`),
+        }));
+        await fresh.setInputFiles('#fileInput', five);
+        await fresh.locator('#results .result-row').nth(4).waitFor({ state: 'visible', timeout: 10000 });
+        await fresh.waitForTimeout(100);
+        const samples = await fresh.evaluate(() => {
+          window.__stop087();
+          return window.__samples087;
+        });
+        const midSamples = samples.filter((s) => s.done > 0 && s.done < 5);
+        assert.ok(midSamples.length > 0, '未采到批内中间态样本');
+        for (const s of samples) {
+          assert.equal(s.domCards, s.done, `进度与卡脱节：已完成=${s.done} 但 DOM 卡数=${s.domCards}（status=${s.statusText}）`);
+        }
+        const decremented = midSamples.some((s) => /正在处理\s*[1-4]\s*个文件/.test(s.statusText));
+        assert.equal(decremented, true, '批内状态行未递减剩余文件数：' + JSON.stringify(midSamples));
+      } finally {
+        await fresh.close();
+      }
+    });
+
+    await t.test('087-A7 P1 选择态批量条顶替底栏且占高 ≤20%（360×800 浅/深，退选恢复）', async () => {
+      for (const theme of ['dark', 'light']) {
+        await setTheme(page, theme);
+        await page.locator('#results .row-select').first().check();
+        await page.waitForTimeout(100);
+        const selectedState = await page.evaluate(() => {
+          const nav = document.querySelector('.navbar');
+          const bar = document.getElementById('batchBar');
+          const navCs = getComputedStyle(nav);
+          const barRect = bar.getBoundingClientRect();
+          const navVisible = !nav.hidden && navCs.display !== 'none' && nav.getBoundingClientRect().height > 0;
+          const occupiedBottom = window.innerHeight - barRect.top;
+          return { navVisible, barHeight: barRect.height, occupiedBottom, vh: window.innerHeight };
+        });
+        assert.equal(selectedState.navVisible, false, `${theme} 选中态 .navbar 未隐藏`);
+        assert.ok(
+          selectedState.occupiedBottom <= selectedState.vh * 0.2,
+          `${theme} 选中态底栏占高 ${selectedState.occupiedBottom}px > 20% (${selectedState.vh * 0.2}px)`
+        );
+        await page.click('#batchClose');
+        await page.waitForTimeout(100);
+        const restored = await page.evaluate(() => {
+          const nav = document.querySelector('.navbar');
+          const navCs = getComputedStyle(nav);
+          return !nav.hidden && navCs.display !== 'none' && nav.getBoundingClientRect().height > 0;
+        });
+        assert.equal(restored, true, `${theme} 退选后 .navbar 未恢复可见`);
+      }
+    });
+
+    await t.test('087-A8 P1 结果卡菜单分组/危险色移除/不遮本卡警告/触控 ≥44×44', async () => {
+      await setTheme(page, 'dark');
+      // 注入一条带警告的卡片
+      await page.evaluate(() => {
+        const card = document.querySelector('#results .result-row');
+        if (card && !card.querySelector('.warnings')) {
+          const w = document.createElement('div');
+          w.className = 'warnings';
+          w.textContent = '⚠ 测试警告：图片内嵌提示';
+          card.querySelector('.card-body').appendChild(w);
+        }
+      });
+      const firstRow = page.locator('#results .result-row').first();
+      await firstRow.locator('.row-menu-btn').click();
+      await page.waitForTimeout(80);
+      const m = await page.evaluate(() => {
+        const card = document.querySelector('#results .result-row');
+        const menu = card.querySelector('.row-menu');
+        const warn = card.querySelector('.warnings');
+        const buttons = [...menu.querySelectorAll('button')];
+        const removeBtn = buttons.find((b) => b.textContent.trim() === '移除');
+        const normalBtn = buttons.find((b) => b.textContent.trim() !== '移除');
+        const rect = (el) => {
+          const r = el.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height };
+        };
+        return {
+          seps: menu.querySelectorAll('[role="separator"], .row-menu-sep').length,
+          minH: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)),
+          minW: Math.min(...buttons.map((b) => b.getBoundingClientRect().width)),
+          removeColor: removeBtn ? getComputedStyle(removeBtn).color : '',
+          normalColor: normalBtn ? getComputedStyle(normalBtn).color : '',
+          menuRect: rect(menu),
+          warnRect: rect(warn),
+        };
+      });
+      assert.ok(m.seps >= 1, '结果卡菜单缺少分组分隔');
+      assert.notEqual(m.removeColor, m.normalColor, '「移除」与普通菜单项同色：' + m.removeColor);
+      assert.ok(m.minH >= 44 && m.minW >= 44, `菜单项触控不足 44×44：minW=${m.minW}, minH=${m.minH}`);
+      assert.equal(rectsIntersect(m.menuRect, m.warnRect), false, '菜单遮挡所属卡片警告条：' + JSON.stringify(m));
+      await page.keyboard.press('Escape');
+    });
+
+    await t.test('087-A9 P1 深浅主题阅读器几何一致（left/height ≤1px，H1 底线一致）', async () => {
+      const readViewerGeo = async (theme) => {
+        await setTheme(page, theme);
+        await openExternalInPage(page, { name: 'geo-087.md', text: '# 标题\n\n第一段正文内容' });
+        await page.waitForTimeout(80);
+        const geo = await page.evaluate(() => {
+          const h1 = document.querySelector('#mdViewerBody .md-preview h1');
+          const p = document.querySelector('#mdViewerBody .md-preview p');
+          const h1r = h1.getBoundingClientRect();
+          const pr = p.getBoundingClientRect();
+          const h1s = getComputedStyle(h1);
+          return {
+            h1Left: h1r.left,
+            h1Height: h1r.height,
+            h1FontSize: parseFloat(h1s.fontSize),
+            h1BorderBottom: h1s.borderBottomWidth,
+            pLeft: pr.left,
+          };
+        });
+        await closeViewer(page);
+        return geo;
+      };
+      const dark = await readViewerGeo('dark');
+      const light = await readViewerGeo('light');
+      assert.ok(Math.abs(dark.pLeft - light.pLeft) <= 1, `正文左距不一致：dark=${dark.pLeft} light=${light.pLeft}`);
+      assert.ok(Math.abs(dark.h1Left - light.h1Left) <= 1, `H1 左距不一致：dark=${dark.h1Left} light=${light.h1Left}`);
+      assert.ok(Math.abs(dark.h1Height - light.h1Height) <= 1, `H1 高度不一致：dark=${dark.h1Height} light=${light.h1Height}`);
+      assert.equal(dark.h1BorderBottom, light.h1BorderBottom, `H1 底线不一致：dark=${dark.h1BorderBottom} light=${light.h1BorderBottom}`);
+    });
+
+    await t.test('087-A10 P1 深色批量条与结果卡不透底（alpha=1）且选中态有可测差异', async () => {
+      await setTheme(page, 'dark');
+      const before = await page.evaluate(() => {
+        const card = document.querySelector('#results .result-row');
+        const cs = getComputedStyle(card);
+        return { bg: cs.backgroundColor, border: cs.borderTopColor, shadow: cs.boxShadow };
+      });
+      await page.locator('#results .row-select').first().check();
+      await page.waitForTimeout(80);
+      const after = await page.evaluate(() => {
+        const card = document.querySelector('#results .result-row');
+        const bar = document.getElementById('batchBar');
+        const cs = getComputedStyle(card);
+        const bs = getComputedStyle(bar);
+        return {
+          cardBg: cs.backgroundColor,
+          cardBorder: cs.borderTopColor,
+          cardShadow: cs.boxShadow,
+          barBg: bs.backgroundColor,
+        };
+      });
+      await page.click('#batchClose');
+      const cardRgba = rgbFromCss(after.cardBg);
+      const barRgba = rgbFromCss(after.barBg);
+      assert.equal(cardRgba?.a, 1, '深色结果卡背景透底：' + after.cardBg);
+      assert.equal(barRgba?.a, 1, '深色批量条背景透底：' + after.barBg);
+      assert.ok(
+        after.cardBorder !== before.border || after.cardShadow !== 'none',
+        `深色选中态与未选中无差异：before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
+      );
+      if (after.cardBorder !== before.border) {
+        const borderContrast = contrastRatio(rgbFromCss(after.cardBorder), cardRgba);
+        assert.ok(borderContrast >= 3, `深色选中边框对比度不足 3:1：${borderContrast.toFixed(2)}`);
+      }
+    });
+
+    await t.test('087-A11 P2 八项可测修复逐条量化', async () => {
+      // ① toast word-break 不是 break-all + ⑧ 深色 toast 与底栏对比 ≥3:1
+      await setTheme(page, 'dark');
+      const lastRow = page.locator('#results .result-row').last();
+      await clickRowMenuAction(page, lastRow, '复制 Markdown');
+      await page.waitForTimeout(100);
+      const toastStyle = await page.evaluate(() => {
+        const t = document.getElementById('toast');
+        const nav = document.querySelector('.navbar');
+        return {
+          wordBreak: getComputedStyle(t).wordBreak,
+          toastBg: getComputedStyle(t).backgroundColor,
+          navBg: getComputedStyle(nav).backgroundColor,
+        };
+      });
+      assert.notEqual(toastStyle.wordBreak, 'break-all', 'toast word-break 仍是 break-all');
+      const toastVsNav = contrastRatio(rgbFromCss(toastStyle.toastBg), rgbFromCss(toastStyle.navBg));
+      assert.ok(toastVsNav >= 3, `深色 toast 与底栏对比度不足 3:1：${toastVsNav.toFixed(2)}`);
+
+      // ② 顶栏色缝：搜索页与阅读器顶栏与容器背景一致（色差 = 0）
+      for (const theme of ['dark', 'light']) {
+        await setTheme(page, theme);
+        await page.click('#filesSearchBtn');
+        await page.waitForSelector('#searchPage:not([hidden])');
+        const searchColors = await page.evaluate(() => ({
+          pageBg: getComputedStyle(document.getElementById('searchPage')).backgroundColor,
+          headerBg: getComputedStyle(document.querySelector('.search-page-header')).backgroundColor,
+        }));
+        assert.equal(searchColors.headerBg, searchColors.pageBg, `${theme} 搜索页顶栏存在色缝：${JSON.stringify(searchColors)}`);
+        await page.click('#searchPageBack');
+        await openExternalInPage(page, { name: 'seam-087.md', text: '# hi' });
+        const viewerColors = await page.evaluate(() => ({
+          pageBg: getComputedStyle(document.getElementById('mdViewer')).backgroundColor,
+          headerBg: getComputedStyle(document.querySelector('.md-viewer-bar')).backgroundColor,
+        }));
+        assert.equal(viewerColors.headerBg, viewerColors.pageBg, `${theme} 阅读器顶栏存在色缝：${JSON.stringify(viewerColors)}`);
+        await closeViewer(page);
+      }
+
+      // ④ 全选框与卡片复选框横向差 ≤1px
+      const align = await page.evaluate(() => {
+        const all = document.getElementById('selectAll').getBoundingClientRect().left;
+        const row = document.querySelector('#results .row-select').getBoundingClientRect().left;
+        return { all, row, diff: Math.abs(all - row) };
+      });
+      assert.ok(align.diff <= 1, `全选框与卡片复选框横向差 ${align.diff.toFixed(1)}px > 1px`);
+
+      // ⑥ 搜索命中项有可见 <mark> 高亮
+      await page.click('#filesSearchBtn');
+      await page.fill('#searchPageInput', 'sample');
+      await page.waitForTimeout(80);
+      const hitMark = await page.evaluate(() => {
+        const mark = document.querySelector('#searchPage mark');
+        if (!mark) return { exists: false };
+        const parent = mark.parentElement;
+        return {
+          exists: true,
+          text: mark.textContent,
+          markBg: getComputedStyle(mark).backgroundColor,
+          parentBg: getComputedStyle(parent).backgroundColor,
+        };
+      });
+      assert.equal(hitMark.exists, true, '搜索命中项缺少 <mark> 高亮');
+      assert.notEqual(hitMark.markBg, hitMark.parentBg, '搜索命中 <mark> 无可见底色差');
+      await page.click('#searchPageBack');
+
+      // ③ 两处浅色对比度 ≥4.5:1 + ⑤ 失效行不给分享按钮 + ⑦ 空态说明不被截断
+      await setTheme(page, 'light');
+      const lightSub = await page.evaluate(() => {
+        const sub = document.querySelector('#dropzone .picker-sub');
+        return getComputedStyle(sub).color;
+      });
+      const subContrast = contrastRatio(rgbFromCss(lightSub), { r: 217, g: 232, b: 247 });
+      assert.ok(subContrast >= 4.5, `浅色格式行对比度不足 4.5:1：${subContrast.toFixed(2)}`);
+
+      await page.click('#tab-files');
+      await page.waitForTimeout(80);
+      const emptyCheck = await page.evaluate(async () => {
+        const h = window.__doc2md.history;
+        h.__reset();
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        await h.refresh();
+        const sub = document.getElementById('filesEmptySub');
+        return { sw: sub.scrollWidth, cw: sub.clientWidth, sh: sub.scrollHeight, ch: sub.clientHeight };
+      });
+      assert.ok(emptyCheck.sw <= emptyCheck.cw + 1 && emptyCheck.sh <= emptyCheck.ch + 1, '空态说明被截断：' + JSON.stringify(emptyCheck));
+
+      const invalidRow = await page.evaluate(async () => {
+        const h = window.__doc2md.history;
+        const prevCap = window.Capacitor;
+        window.Capacitor = {
+          getPlatform: () => 'android',
+          Plugins: {
+            Doc2mdNative: {
+              historySupport: async () => ({ supported: true, sdkInt: 34 }),
+              historyLoad: async () => ({
+                ok: true,
+                json: JSON.stringify({
+                  schemaVersion: 1,
+                  keepHistory: true,
+                  records: [{ id: '87000000-0000-4000-8000-000000000001', name: 'gone-087.md', uri: 'content://x/gone87', bytes: 128, mime: 'text/markdown', kind: 'md', createdAt: Date.now() }],
+                }),
+              }),
+              historySave: async () => ({ ok: true }),
+              historyCheck: async ({ uris }) => ({ ok: true, results: uris.map((uri) => ({ uri, exists: false })) }),
+            },
+          },
+        };
+        h.__setBackend('native');
+        await h.load();
+        await h.refresh();
+        const row = document.querySelector('#filesList .file-row.invalid');
+        const share = row?.querySelector('.file-share');
+        const metaColor = row ? getComputedStyle(row.querySelector('.file-meta')).color : '';
+        window.Capacitor = prevCap;
+        return {
+          hasRow: Boolean(row),
+          hasVisibleShare: Boolean(share && getComputedStyle(share).display !== 'none'),
+          metaColor,
+        };
+      });
+      assert.equal(invalidRow.hasRow, true, '未渲染失效行');
+      assert.equal(invalidRow.hasVisibleShare, false, '失效行仍渲染了可见分享按钮');
+      const invalidContrast = contrastRatio(rgbFromCss(invalidRow.metaColor), { r: 255, g: 255, b: 255 });
+      assert.ok(invalidContrast >= 4.5, `浅色失效行文字对比度不足 4.5:1：${invalidContrast.toFixed(2)}`);
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});

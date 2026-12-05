@@ -39,6 +39,9 @@ import java.security.MessageDigest;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 
 // doc2md 原生插件骨架（卡 008 / A7）—— 目的是证明「逐环节替换原生」（Strangler Fig）这条路能走通一次，
 // 而不是"跑通了一次"。它是**直接写进原生工程**的插件：Capacitor 的 native runtime 会把已加载插件导出到
@@ -1401,6 +1404,78 @@ public class Doc2mdNativePlugin extends Plugin {
         super.handleOnDestroy();
     }
 
+    // Card 087 A3: normalize MIME by stripping parameters (e.g. ";charset=utf-8") for MediaStore.
+    private static String normalizeMime(String mime) {
+        if (mime == null) return "text/plain";
+        int semi = mime.indexOf(';');
+        String clean = (semi >= 0 ? mime.substring(0, semi) : mime).trim();
+        return clean.isEmpty() ? "text/plain" : clean;
+    }
+
+    // Card 087 A3: split requested name into base + ext (dot > 0 keeps dotfiles intact).
+    private static String[] splitFileName(String requested) {
+        String safe = (requested == null || requested.isEmpty()) ? "doc2md-output.txt" : requested;
+        int dot = safe.lastIndexOf('.');
+        if (dot > 0 && dot < safe.length() - 1) {
+            return new String[] {safe.substring(0, dot), safe.substring(dot)};
+        }
+        return new String[] {safe, ""};
+    }
+
+    // Card 087 A3: pre-query existing DISPLAY_NAMEs in Download/WenZhuanMD and pick first free "base (n).ext".
+    private String resolveUniqueDownloadName(ContentResolver cr, String requested) {
+        String[] parts = splitFileName(requested);
+        String base = parts[0];
+        String ext = parts[1];
+        Set<String> existing = new HashSet<>();
+        String relNoSlash = Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBDIR;
+        String relWithSlash = relNoSlash + "/";
+        Cursor cursor = null;
+        try {
+            cursor = cr.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[] {MediaStore.Downloads.DISPLAY_NAME},
+                    MediaStore.Downloads.RELATIVE_PATH + "=? OR " + MediaStore.Downloads.RELATIVE_PATH + "=?",
+                    new String[] {relWithSlash, relNoSlash},
+                    null);
+            if (cursor != null) {
+                while (cursor.moveToNext()) {
+                    String n = cursor.getString(0);
+                    if (n != null) existing.add(n.toLowerCase(Locale.ROOT));
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "UNIQUE_NAME_QUERY_FAIL " + e);
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        String candidate = base + ext;
+        if (!existing.contains(candidate.toLowerCase(Locale.ROOT))) {
+            return candidate;
+        }
+        for (int i = 1; i <= 9999; i++) {
+            String next = base + " (" + i + ")" + ext;
+            if (!existing.contains(next.toLowerCase(Locale.ROOT))) {
+                return next;
+            }
+        }
+        return base + " (" + System.currentTimeMillis() + ")" + ext;
+    }
+
+    // Card 087 A3: legacy API 24-28 unique file name before extension.
+    private static File resolveUniqueLegacyFile(File dir, String requested) {
+        String[] parts = splitFileName(requested);
+        String base = parts[0];
+        String ext = parts[1];
+        File out = new File(dir, base + ext);
+        if (!out.exists()) return out;
+        for (int i = 1; i <= 9999; i++) {
+            File next = new File(dir, base + " (" + i + ")" + ext);
+            if (!next.exists()) return next;
+        }
+        return new File(dir, base + " (" + System.currentTimeMillis() + ")" + ext);
+    }
+
     // 共享实现（saveText 与 load() 自测都走这里）。
     // API 29+（本项目真机是 Android 16）走 MediaStore.Downloads，无需任何存储权限；
     // API 24-28 退化为公共 Downloads 目录直写（那里需要 WRITE_EXTERNAL_STORAGE，本骨架不申请，
@@ -1410,16 +1485,17 @@ public class Doc2mdNativePlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("bytes", bytes.length);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver cr = getContext().getContentResolver();
+            String uniqueName = resolveUniqueDownloadName(cr, filename);
             ContentValues values = new ContentValues();
-            values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+            values.put(MediaStore.Downloads.DISPLAY_NAME, uniqueName);
             // 卡 044（A1/A2）：落点 = Download/WenZhuanMD/ —— 用【两分支共用常量】拼，不写字面量。
             // RELATIVE_PATH 是 API 29+ 的字段，而本分支正是 >= Q，故安全。
             values.put(
                     MediaStore.Downloads.RELATIVE_PATH,
                     Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBDIR);
-            values.put(MediaStore.Downloads.MIME_TYPE, mime);
+            values.put(MediaStore.Downloads.MIME_TYPE, normalizeMime(mime));
             values.put(MediaStore.Downloads.IS_PENDING, 1);
-            ContentResolver cr = getContext().getContentResolver();
             Uri target = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (target == null) {
                 throw new Exception("MediaStore insert returned null");
@@ -1462,7 +1538,7 @@ public class Doc2mdNativePlugin extends Plugin {
             if (!dir.exists() && !dir.mkdirs()) {
                 Log.w(TAG, "SUBDIR_MKDIR_FAIL " + dir);
             }
-            File out = new File(dir, filename);
+            File out = resolveUniqueLegacyFile(dir, filename);
             FileOutputStream fos = null;
             try {
                 fos = new FileOutputStream(out);
@@ -1474,7 +1550,7 @@ public class Doc2mdNativePlugin extends Plugin {
                 }
             }
             ret.put("path", out.getAbsolutePath());
-            ret.put("filename", filename);
+            ret.put("filename", out.getName());
             ret.put("location", "Downloads/" + DOWNLOAD_SUBDIR + " (legacy public dir)");
         }
         return ret;
