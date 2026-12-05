@@ -3824,17 +3824,19 @@ ${xlsxRowsToMd(kept)}`);
     const navH = nav ? nav.getBoundingClientRect().height : 0;
     return Math.max(8, Math.round(navH + 12));
   }
+  var TOAST_PALETTE = {
+    lightError: { bg: "#7f1d1d", fg: "#fee2e2", border: "1px solid rgba(254,226,226,.2)" },
+    darkError: { bg: "#fecaca", fg: "#7f1d1d", border: "1px solid rgba(127,29,29,.25)" },
+    lightOk: { bg: "#1f2937", fg: "#f9fafb", border: "1px solid rgba(255,255,255,.12)" },
+    darkOk: { bg: "#e5e9f2", fg: "#12254b", border: "1px solid rgba(181,202,255,.4)" }
+  };
   function applyToastColors(el, isError) {
     const isLight = document.documentElement.dataset.theme === "light";
-    if (isError) {
-      el.style.background = isLight ? "#7f1d1d" : "#fecaca";
-      el.style.color = isLight ? "#fee2e2" : "#7f1d1d";
-      el.style.border = isLight ? "1px solid rgba(254,226,226,.2)" : "1px solid rgba(127,29,29,.25)";
-      return;
-    }
-    el.style.background = isLight ? "#1f2937" : "#e5e9f2";
-    el.style.color = isLight ? "#f9fafb" : "#12254b";
-    el.style.border = isLight ? "1px solid rgba(255,255,255,.12)" : "1px solid rgba(181,202,255,.4)";
+    const key = (isLight ? "light" : "dark") + (isError ? "Error" : "Ok");
+    const p = TOAST_PALETTE[key];
+    el.style.background = p.bg;
+    el.style.color = p.fg;
+    el.style.border = p.border;
   }
   function showToast(msg, isError) {
     if (typeof document === "undefined" || !document.body) return;
@@ -4757,6 +4759,13 @@ ${xlsxRowsToMd(kept)}`);
     add("\u79FB\u9664", () => removeResultRow(row), "row-menu-danger");
     return menu;
   }
+  function positionRowMenu(row) {
+    const cardRect = row.el.getBoundingClientRect();
+    const menuH = row.menu.getBoundingClientRect().height;
+    const bottomLimit = window.innerHeight - 90;
+    const shouldOpenUp = cardRect.bottom + menuH + 8 > bottomLimit && cardRect.top - menuH - 8 >= 64;
+    row.menu.classList.toggle("open-up", shouldOpenUp);
+  }
   function toggleRowMenu(row) {
     if (openRowMenu && openRowMenu.row === row) {
       closeRowMenu();
@@ -4766,12 +4775,7 @@ ${xlsxRowsToMd(kept)}`);
     row.el.classList.add("menu-open");
     row.menu.classList.remove("open-up");
     row.menu.hidden = false;
-    const cardRect = row.el.getBoundingClientRect();
-    const menuH = row.menu.getBoundingClientRect().height;
-    const bottomLimit = window.innerHeight - 90;
-    if (cardRect.bottom + menuH + 8 > bottomLimit && cardRect.top - menuH - 8 >= 64) {
-      row.menu.classList.add("open-up");
-    }
+    positionRowMenu(row);
     row.menuBtn.setAttribute("aria-expanded", "true");
     openRowMenu = { row, menu: row.menu, btn: row.menuBtn };
     const first = row.menu.querySelector("button");
