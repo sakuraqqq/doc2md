@@ -10405,32 +10405,57 @@ test('卡 087 UI 审评修复', async (t) => {
       assert.equal(dark.h1BorderBottom, light.h1BorderBottom, `H1 底线不一致：dark=${dark.h1BorderBottom} light=${light.h1BorderBottom}`);
     });
 
-    await t.test('087-A10 P1 深色批量条与结果卡不透底（alpha=1）且选中态有可测差异', async () => {
+    await t.test('087-A10 P1 深色批量条实色 + 结果卡保持半透明（星图透出）', async () => {
       await setTheme(page, 'dark');
       const before = await page.evaluate(() => {
         const card = document.querySelector('#results .result-row');
         const cs = getComputedStyle(card);
-        return { bg: cs.backgroundColor, border: cs.borderTopColor, shadow: cs.boxShadow };
+        const root = getComputedStyle(document.documentElement);
+        const skyBg = getComputedStyle(document.querySelector('.sky-night')).backgroundImage;
+        const dz = document.getElementById('dropzone').getBoundingClientRect();
+        const nav = document.querySelector('.navbar').getBoundingClientRect();
+        return {
+          bg: cs.backgroundColor,
+          border: cs.borderTopColor,
+          shadow: cs.boxShadow,
+          lineOpacity: parseFloat(root.getPropertyValue('--line-opacity')),
+          starOpacity: parseFloat(root.getPropertyValue('--star-opacity')),
+          nodeSize: parseFloat(root.getPropertyValue('--node-size')),
+          skyBg,
+          dzBottomGap: window.innerHeight - dz.bottom,
+          navH: nav.height,
+        };
       });
+      // A0 保护区：猎户座星图三 token 与 radial-gradient 未破坏；#dropzone 锚在底栏之上（拇指区）
+      assert.ok(before.lineOpacity > 0 && before.starOpacity > 0 && before.nodeSize > 0, 'A0 星图 token 被破坏：' + JSON.stringify(before));
+      assert.ok(/radial-gradient/i.test(before.skyBg), 'A0 星图 radial-gradient 层丢失');
+      assert.ok(before.dzBottomGap >= before.navH && before.dzBottomGap <= before.navH + 60, 'A0 主按钮未锚在底栏之上：' + before.dzBottomGap);
+
       await page.locator('#results .row-select').first().check();
       await page.waitForTimeout(80);
       const after = await page.evaluate(() => {
         const card = document.querySelector('#results .result-row');
+        const list = document.getElementById('results');
         const bar = document.getElementById('batchBar');
         const cs = getComputedStyle(card);
+        const ls = getComputedStyle(list);
         const bs = getComputedStyle(bar);
         return {
           cardBg: cs.backgroundColor,
           cardBorder: cs.borderTopColor,
           cardShadow: cs.boxShadow,
+          cardBackdrop: cs.backdropFilter || 'none',
+          listBackdrop: ls.backdropFilter || 'none',
           barBg: bs.backgroundColor,
         };
       });
       await page.click('#batchClose');
       const cardRgba = rgbFromCss(after.cardBg);
       const barRgba = rgbFromCss(after.barBg);
-      assert.equal(cardRgba?.a, 1, '深色结果卡背景透底：' + after.cardBg);
+      assert.ok((cardRgba?.a ?? 1) <= 0.64, '深色结果卡被改实色（星图透不出）：' + after.cardBg);
       assert.equal(barRgba?.a, 1, '深色批量条背景透底：' + after.barBg);
+      assert.equal(after.cardBackdrop, 'none', '结果卡不得引入 backdrop-filter（会锁住行菜单包含块）：' + after.cardBackdrop);
+      assert.equal(after.listBackdrop, 'none', '结果列表不得引入 backdrop-filter：' + after.listBackdrop);
       assert.ok(
         after.cardBorder !== before.border || after.cardShadow !== 'none',
         `深色选中态与未选中无差异：before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
