@@ -848,7 +848,7 @@
   body[data-tab="files"] { --glow-opacity: .48; --ambient-opacity: .16; --orion-opacity: 0; }
   body[data-tab="settings"] { --glow-opacity: .34; --ambient-opacity: .08; --orion-opacity: 0; }
   /* 卡 089 · A2（B112 升级版方案 A）：结果态环境杂星归 0，猎户座迁入页眉舞台并随页眉滚动 */
-  body[data-tab="convert"].has-results { --glow-opacity: .68; --ambient-opacity: 0; --orion-opacity: .88; }
+  body[data-tab="convert"].has-results { --glow-opacity: .68; --ambient-opacity: 0; --orion-opacity: 1; }
   body[data-tab="convert"].is-busy { --glow-opacity: .56; --ambient-opacity: 0; --orion-opacity: .24; }
   /* 卡 069 · R6 / 卡 089 · A3：浅色只留渐变 —— 星点层、猎户座与结果页眉舞台整层关闭（display:none，不参与绘制）。
    * ⚠️ 必须放在上面 body[data-tab] 的 display:block 之后：两边同为 (0,2,1)，靠源序覆盖。 */
@@ -857,27 +857,37 @@
   [data-theme="light"] .results-art-stage { display: none; }
 
   /* 卡 089 · A2/A3：结果页眉星图舞台（仅深色渲染；overflow:hidden + mask-image 严格裁在页眉区；
+   * 作用域内单独恢复星线/星点对比度与参宿四橙星亮度，不改 :root 与空态 A0 常量；
    * 点亮动画只动 opacity，与内层 .art 的静态 transform:scale 分层，满足 css-guard C1） */
   .results-art-stage {
+    --line-opacity: .22; --star-opacity: .7;
     position: absolute; inset: 0; z-index: 0; pointer-events: none;
-    overflow: hidden; opacity: .92;
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 76%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 76%, transparent 100%);
+    overflow: hidden; opacity: .96;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 76%, transparent 94%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 76%, transparent 94%);
   }
+  /* 暖琥珀星云中心精准对齐参宿四（viewBox 58,50 → 225×300 中 x=70.5/距右 154.5, y=50；
+   * 在 .art { top:0; right:4px; scale(.45) } 下中心落于距右 4+154.5×.45=73.5px、距顶 50×.45=22.5px；
+   * 宽 146px（半径 73px ≤ 73.5px）确保右缘在容器内自然淡尽，不出现垂直接缝） */
   .results-nebula {
-    position: absolute; top: -10px; right: -8px; width: 152px; height: 86px; pointer-events: none;
-    background: radial-gradient(closest-side, rgb(240 192 138 / .20), rgb(240 192 138 / .07) 48%, transparent 78%);
+    position: absolute; top: -43.5px; right: .5px; width: 146px; height: 132px; pointer-events: none;
+    background: radial-gradient(closest-side, rgb(244 196 138 / .34) 0%, rgb(240 192 138 / .17) 30%, rgb(240 192 138 / .06) 60%, transparent 92%);
   }
   .results-art-stage .art {
-    position: absolute; top: 2px; right: 8px; bottom: auto; left: auto; z-index: 0;
+    position: absolute; top: 0; right: 4px; bottom: auto; left: auto; z-index: 0;
     width: 225px; height: 300px;
-    transform: scale(.25); transform-origin: top right;
+    transform: scale(.45); transform-origin: top right;
     opacity: var(--orion-opacity);
   }
+  .results-art-stage .orion path { stroke-width: 1.1; }
+  .results-art-stage .orion .ostar-warm { r: 3.8px; fill: #f5c38b; fill-opacity: .96; }
+  .results-art-stage .orion .ohalo-warm { r: 16px; }
+  .results-art-stage .art .ohw-core { stop-color: #f5c38b; stop-opacity: .68; }
+  .results-art-stage .art .ohw-mid { stop-color: #f0c08a; stop-opacity: .22; }
   @keyframes orionIgnite {
-    0% { opacity: .35; }
-    38% { opacity: 1; }
-    100% { opacity: .92; }
+    0% { opacity: .28; }
+    42% { opacity: 1; }
+    100% { opacity: .96; }
   }
   .results-art-stage.is-igniting { animation: orionIgnite 560ms var(--ease-standard) 1; }
   .search-page .results-art-stage { display: none; }
@@ -950,15 +960,21 @@
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     min-height: 80px; padding: 12px 12px 12px 2px; border-radius: var(--card-radius);
   }
+  /* 转换页主结果区：页眉向上吸收顶栏下空隙（轻微探入顶栏下沿 10px）以完整容纳 scale(.45) 猎户座，
+   * 下沿多出的 14px 由 selectbar/results 紧凑边距抵消，保证首张结果卡纵向位置零下移 */
+  #panel-convert .results-head {
+    align-items: flex-start; margin-top: -32px; min-height: 136px; padding: 48px 12px 12px 2px;
+  }
   .results-head-text { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 3px; }
   .results-head h2 { font-size: 16px; font-weight: 600; line-height: 1.3; margin: 0; }
   .results-count { font-size: 12px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
-  .session-result { margin: 8px 0 10px; padding: 10px 13px; border-radius: 13px;
+  .session-result { position: relative; z-index: 2; margin: 8px 0 10px; padding: 10px 13px; border-radius: 13px;
     border: 1px solid var(--card-border); background: var(--settings-surface); font-size: 12px; }
   .results-selectbar { padding: 2px 2px 6px 9px; font-size: 12px; }
+  #panel-convert .results-selectbar { position: relative; z-index: 2; margin-top: -14px; padding: 0 2px 0 9px; }
   .results-selectall input { width: 19px; height: 19px; }
   .linkbtn { color: var(--primary); font-size: 12px; padding: 6px 2px; }
-  #results:not(:empty) { margin-top: 4px; }
+  #results:not(:empty) { margin-top: 2px; }
   .results-list { padding: 0; border: 0; background: transparent; gap: var(--card-gap); }
   .results-list .result-row { background: var(--result-surface); border: 1px solid var(--card-border); box-shadow: none; }
   .results-list .result-row::before {
@@ -1245,7 +1261,7 @@
           <circle cx="142" cy="60" r="1.9"/><circle cx="84" cy="158" r="1.9"/><circle cx="100" cy="152" r="1.9"/>
           <circle cx="116" cy="146" r="1.9"/><circle cx="70" cy="250" r="1.9"/><circle cx="154" cy="238" r="1.9"/>
         </g>
-        <circle cx="58" cy="50" r="2.4" fill="var(--warm)" fill-opacity="var(--star-opacity)"/>
+        <circle class="ostar-warm" cx="58" cy="50" r="2.4" fill="var(--warm)" fill-opacity="var(--star-opacity)"/>
       </svg>
     </div>
 
