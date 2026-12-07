@@ -50,17 +50,54 @@ const batchSave = $('#batchSave');
 const batchClose = $('#batchClose');
 const batchSpacer = $('#batchSpacer');
 
-export function setStatus(msg, isError) {
-  statusEl.textContent = msg || '';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICON_SHAPES = {
+  check: [['path', { d: 'm5 12.5 4.5 4.5L19 7' }]],
+  warn: [['path', { d: 'M12 4 3.5 19h17z' }], ['path', { d: 'M12 9.5v4.5' }], ['path', { d: 'M12 16.8h.01' }]],
+};
+/** 卡 088 · 内联线性 SVG 图标工厂（纯 DOM API，零 innerHTML / 零外域依赖） */
+function createSvgIcon(name) {
+  const shapes = ICON_SHAPES[name];
+  if (!shapes) return null;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('class', name === 'check' ? 'ui-icon ui-icon-success' : 'ui-icon');
+  for (const [tag, attrs] of shapes) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.appendChild(node);
+  }
+  return svg;
+}
+function renderNotice(el, msg, iconName) {
+  if (!el) return;
+  const text = msg || '';
+  el.textContent = '';
+  if (!text) return;
+  const icon = iconName ? createSvgIcon(iconName) : null;
+  if (icon) el.appendChild(icon);
+  el.appendChild(document.createTextNode(text));
+}
+function noticeIconOf(msg, isError, iconName) {
+  if (iconName) return iconName;
+  if (!isError && typeof msg === 'string' && /^(已复制|已保存)/.test(msg)) return 'check';
+  return '';
+}
+
+export function setStatus(msg, isError, iconName) {
+  const icon = noticeIconOf(msg, isError, iconName);
+  renderNotice(statusEl, msg, icon);
   statusEl.className = isError ? 'error' : '';
   // 查看器是 fixed 覆盖层：状态栏在主页面里会被挡住 ⇒ 同步一份到查看器内（A7e：失败必须可见）。
   const viewerStatus = document.getElementById('mdViewerStatus');
   if (viewerStatus) {
-    viewerStatus.textContent = msg || '';
+    renderNotice(viewerStatus, msg, icon);
     viewerStatus.className = 'md-viewer-status' + (isError ? ' error' : '');
   }
   if (!searchPage.hidden) {
-    searchStatus.textContent = msg || '';
+    renderNotice(searchStatus, msg, icon);
     searchStatus.classList.toggle('error', Boolean(isError));
   }
   // A12（卡 060）：诊断日志不得含文件名 / 路径 / 内容 —— 状态文案本身带真实文件名（保存回话），
@@ -124,7 +161,7 @@ function applyToastColors(el, isError) {
 }
 
 /** 在当前视口内弹一条提示（`position:fixed` ⇒ 与滚动位置无关） */
-function showToast(msg, isError) {
+function showToast(msg, isError, iconName) {
   if (typeof document === 'undefined' || !document.body) return;
   if (!toastEl) {
     toastEl = document.createElement('div');
@@ -136,7 +173,7 @@ function showToast(msg, isError) {
       'right:12px',
       'z-index:9999',
       'padding:12px 14px',
-      'border-radius:10px',
+      'border-radius:var(--float-radius,16px)',
       'font-size:15px',
       'line-height:1.45',
       'pointer-events:none',
@@ -149,7 +186,7 @@ function showToast(msg, isError) {
   /* 卡 087 · A2：动态避让可见的底栏 / 主按钮容器 / 批量条，三者皆不可见时退化为 navH + 12，且距视口上下边 ≥8px */
   const bottom = toastBottomOffset();
   toastEl.style.bottom = bottom + 'px';
-  toastEl.textContent = msg;
+  renderNotice(toastEl, msg, noticeIconOf(msg, isError, iconName));
   applyToastColors(toastEl, isError);
   toastEl.style.display = 'block';
   const rect = toastEl.getBoundingClientRect();
@@ -264,9 +301,9 @@ export async function copyText(text, btn) {
     flashCopied(btn);
     return;
   }
-  const old = btn.textContent;
-  btn.textContent = '✅ 已复制';
-  setTimeout(() => { btn.textContent = old; }, 1500);
+  const oldNodes = [...btn.childNodes];
+  renderNotice(btn, '已复制', 'check');
+  setTimeout(() => { btn.replaceChildren(...oldNodes); }, 1500);
 }
 /** 触发浏览器下载：`<a download>` + blob URL（原先 downloadMd / downloadZip / downloadMdEmbedded
  * 三处各写一遍；卡 010 的 B1 重构抽成单一实现 —— 抽函数、行为逐字不变，≤50 行配额内）。 */
@@ -333,7 +370,7 @@ const NATIVE_LIMIT = {
 };
 /** 原生壳里「成功」的回话（卡 011 第二轮 A8：**成功也要有回话**，否则用户仍会以为没反应）。
  * 卡 044（A6）：**文案必须写明真实落点** —— 落点已改为 `Download/WenZhuanMD/`（由原生插件建子目录）。 */
-const NATIVE_SAVED = '✅ 已保存到「下载/WenZhuanMD」：';
+const NATIVE_SAVED = '已保存到「下载/WenZhuanMD」：';
 /** 保存/下载用的基名：去最后扩展名 + 空兜底（复审 §1.7：.env/.gitignore 等「扩展名即整个名」的文件名
  * replace 后会变空 ⇒ 兜底 'doc2md'）。原先在 saveTextArtifact / downloadZip 各写一遍 ⇒ 卡 011 的 B1 抽成单一实现。 */
 function baseName(fileName) {
@@ -544,7 +581,7 @@ async function copySelected() {
   syncBatchActions();
   try {
     await copyText(text, batchCopy);
-    setStatus('✅ 已复制 ' + rows.length + ' 个文件的内容' + (rows.length > 1 ? '（按文件名分段）' : ''));
+    setStatus('已复制 ' + rows.length + ' 个文件的内容' + (rows.length > 1 ? '（按文件名分段）' : ''), false, 'check');
   } catch {
     setStatus('复制失败：剪贴板不可用', true);
   } finally {
@@ -645,7 +682,7 @@ function reportAssetFailures(btn, failed, mode) {
   const t = ASSET_FAIL_TEXT[mode] || ASSET_FAIL_TEXT.zip;
   const msg = t.verb + '缺 ' + failed.length + ' 张图：' + failed.join('、') + '；' + t.tail;
   setStatus(msg, true);
-  if (card) assetFailSlot(card).textContent = '⚠ ' + msg;
+  if (card) renderNotice(assetFailSlot(card), msg, 'warn');
 }
 /* ── 卡 055（P1=A · zip 原生接线）：二进制产物怎么写进原生 Downloads ──────────────────
  * 病：`downloadZip` 在原生壳里只弹「暂不支持」就 return ⇒ 带图文档在 APK 上**拿不到 zip 结果**
@@ -1161,8 +1198,8 @@ function buildRowMenu(row) {
     add('复制 Markdown', (btn) => {
       copyText(row.text, btn)
         .then(() => {
-          setStatus('✅ 已复制：' + row.file.name);
-          showToast('✅ 已复制：' + row.file.name);
+          setStatus('已复制：' + row.file.name, false, 'check');
+          showToast('已复制：' + row.file.name, false, 'check');
         })
         .catch(() => {
           setStatus('复制失败：剪贴板不可用', true);
@@ -1281,7 +1318,7 @@ function makeRowBody(row) {
   if (row.result.meta.warnings && row.result.meta.warnings.length) {
     const w = document.createElement('div');
     w.className = 'warnings';
-    w.textContent = '⚠ ' + row.result.meta.warnings.join('；');
+    renderNotice(w, row.result.meta.warnings.join('；'), 'warn');
     body.appendChild(w);
   }
   return body;
@@ -1670,6 +1707,8 @@ export function applyTheme(choice, persist) {
   themeChoice = THEME_CHOICES.includes(choice) ? choice : 'system';
   const resolved = resolveTheme(themeChoice);
   document.documentElement.dataset.theme = resolved;
+  const metaScheme = document.querySelector('meta[name="color-scheme"]');
+  if (metaScheme) metaScheme.setAttribute('content', resolved);
   syncSystemBars(resolved);
   paintThemeButtons();
   if (persist) {
@@ -2121,8 +2160,8 @@ function copyExternalOriginalNative() {
       }
       flashCopied(mdViewerCopy);
       setStatus(res.verified
-        ? '✅ 已复制原文（' + res.chars + ' 字符，回读校验通过）'
-        : '复制后回读不一致 —— 请用「下载原文」复核', !res.verified);
+        ? '已复制原文（' + res.chars + ' 字符，回读校验通过）'
+        : '复制后回读不一致 —— 请用「下载原文」复核', !res.verified, res.verified ? 'check' : '');
     })
     .catch(() => setStatus('复制失败 —— 请用「下载原文」', true));
   return true;
@@ -2135,7 +2174,7 @@ function copyViewerText() {
     return;
   }
   const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
-  const done = viewerState.entry === 'files' ? '✅ 已复制原文' : '✅ 已复制 Markdown';
+  const done = viewerState.entry === 'files' ? '已复制原文' : '已复制 Markdown';
   copyText(text, mdViewerCopy)
     .then(() => showToast(done))
     .catch(() => showToast('复制失败：剪贴板不可用', true));
@@ -2810,7 +2849,7 @@ let recordSkipNote = '';
 /** 批量保存汇总句（纯函数；R2-03 的原因后缀不得丢） */
 export function saveSummary(ok, failed, where, note) {
   const base = failed === 0
-    ? '✅ 已保存 ' + ok + ' 个 .md 到「' + where + '」'
+    ? '已保存 ' + ok + ' 个 .md 到「' + where + '」'
     : '已保存 ' + ok + ' 个 / ' + failed + ' 个失败（共 ' + (ok + failed) + ' 个）';
   return note ? base + ' · ' + note : base;
 }

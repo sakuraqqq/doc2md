@@ -16,8 +16,8 @@
 <meta name="application-name" content="doc2md">
 <style>
   /* 设计令牌（深色为默认；浅色见 [data-theme="light"]）。
-   * ⚠️ 浅色值一律用 rgb() 写法：pwa-audit 的对比度检查按 "#hex" 取令牌（取文件里最后一个），
-   *    用 rgb() 可让它继续只量深色（浅色由契约组 Z6 单独量对比度）。 */
+   * 注：自卡 066 起 pwa-audit 已分块解析 :root 与 [data-theme="light"] 的 #hex 令牌，
+   * 两块色值统一写 #hex 以便双主题对比度守卫各自取到完整令牌。 */
   /* 星空 05.1 · 星夜（深色默认）。token 表 = 界面/20261017-批次2-门面/星空-规格与契约对照-20261109.md §1.1 */
   :root {
     color-scheme: dark;
@@ -26,13 +26,21 @@
     --border: #343d50; --star: #cad9f8; --star-line: #7083a9; --warm: #d3ae91;
     --warm-ink: #d3ae91; --nav: #0c1221; --icon-bg: #273755;
     /* 卡 068 · 留白版（refined-ui）：新增语义层令牌；旧 16 token 名保持不变 */
-    --surface-soft: #101722; --soft-border: #273042; --success: #aad8c6;
+    --surface-soft: #101722; --soft-border: #273042; --success: #8bd3a8;
     --glow: #1e438e; --nebula: #5c5791;
     --card-border: rgb(139 163 205 / .28);
     --result-surface: rgb(14 24 40 / .64);
     --file-surface: rgb(22 31 47 / .64);
     --settings-surface: rgb(22 29 42 / .80);
     --hero-shadow: 0 12px 28px #0002;
+    /* 卡 088 · 质感地基与 Token 统一（B111 + B110） */
+    --icon-stroke: 1.75px; --icon-size: 20px;
+    --btn-h: 48px; --btn-h-sm: 40px;
+    --radius-pill: 999px; --card-radius: 16px; --float-radius: 16px;
+    --card-pad-x: 16px; --card-pad-y: 12px; --card-gap: 10px; --row-min-h: 64px;
+    --cta-bg-dark: linear-gradient(180deg, rgb(80 100 166 / .98), rgb(56 72 126 / .98));
+    --cta-border-dark: rgb(169 184 255 / .24);
+    --cta-ink-dark: #edf1ff;
     /* 星图层参数（SVG 内用，不进 16 token 契约）*/
     --line-opacity: .127; --star-opacity: .53; --node-size: 1.9px;   /* 卡 069 v4：.11 → .127（+15.5%），线宽不动 */
     /* 留白版：三页背景强度（激活页由 body[data-tab] / .has-results / .is-busy 驱动） */
@@ -355,7 +363,16 @@
     min-width: 8em; overflow-wrap: break-word; }
   .md-preview th { background: var(--icon-bg); }
   .md-preview img { max-width: 100%; height: auto; border-radius: 6px; }
-  .md-preview input[type="checkbox"] { margin-right: 6px; }
+  .ui-icon {
+    width: var(--icon-size); height: var(--icon-size);
+    flex: 0 0 auto; display: inline-block; vertical-align: -0.22em; margin-right: 6px;
+    fill: none; stroke: currentColor; stroke-width: var(--icon-stroke);
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+  .btn .ui-icon { margin-right: 0; vertical-align: middle; }
+  .ui-icon-success { color: var(--success); }
+  #toast .ui-icon-success { color: currentColor; }
+  .md-preview input[type="checkbox"] { margin-right: 6px; accent-color: var(--primary); }
   .md-preview a { color: var(--primary); }
   .md-img-placeholder {
     display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px;
@@ -446,7 +463,7 @@
   [data-theme="light"] .result-row .card-body { padding: 0 10px 8px; }
   .results-list .result-row { background: transparent; box-shadow: none;
     border-color: color-mix(in srgb, var(--border) 70%, transparent); }
-  .result-row { position: relative; overflow: visible; border-radius: 18px; box-shadow: var(--hero-shadow); }
+  .result-row { position: relative; overflow: visible; border-radius: var(--card-radius); box-shadow: var(--hero-shadow); }
   /* ⚠️ 底色必须是 transparent：.result-row 为了三点菜单必须 overflow: visible（不能用 .card 的 hidden 裁圆角），
    *    子层若自带底色，它的**方角**会盖住卡片圆角处的 1px 边框 ⇒ 选中时肉眼可见「上两角缺一块」
    *    （深色同样存在，只是 panel 与卡片同色时不明显；底色交给 .card 后两套主题一起修好）。 */
@@ -464,7 +481,7 @@
   .result-row-sub .err { color: var(--warm-ink); }
   .row-preview { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12.5px; padding: 6px; cursor: pointer; }
   .result-row.menu-open { z-index: 30; }
-  .row-menu { position: absolute; right: 6px; top: calc(100% + 4px); z-index: 20; min-width: 220px; background: var(--icon-bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 6px; }
+  .row-menu { position: absolute; right: 6px; top: calc(100% + 4px); z-index: 20; min-width: 220px; background: var(--icon-bg); border: 1px solid var(--border); border-radius: var(--float-radius); box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 6px; }
   .row-menu.open-up { top: auto; bottom: calc(100% + 4px); }
   .row-menu button { display: block; width: 100%; min-height: 44px; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
   .row-menu button:hover { background: var(--surface); }
@@ -535,7 +552,7 @@
   .search-page .results-count, .search-page .session-result { display: none; }
   .search-page .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
   .files-list { display: flex; flex-direction: column; gap: 8px; }
-  .file-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 88px; padding: 12px 8px 12px 14px; border: 1px solid var(--border); border-radius: 20px; background: var(--surface); box-shadow: var(--hero-shadow); }
+  .file-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--row-min-h); padding: 12px 8px 12px 14px; border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--hero-shadow); }
   .file-row:active { background: var(--icon-bg); }
   .file-row.invalid { opacity: .72; }
   .file-row.highlight { outline: 2px solid var(--primary); outline-offset: 1px; background: var(--icon-bg); transition: background .15s ease; }
@@ -553,7 +570,7 @@
   .switch { padding: 0; }
   .switch[aria-disabled="true"] { opacity: .45; }
   .dialog { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .45); }
-  .dialog-box { width: min(360px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+  .dialog-box { width: min(360px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: var(--float-radius); padding: var(--card-pad-x); }
   .dialog-box h2 { margin: 0 0 8px; font-size: 16px; }
   .dialog-box p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; }
   .dialog-actions { display: flex; gap: 10px; justify-content: flex-end; }
@@ -600,7 +617,7 @@
   [data-theme="light"] .sect-head .sect-meta { font-size: 11px; }
   [data-theme="light"] .sect-empty { padding: 16px 14px; font-size: 13px; line-height: 1.6; background: var(--surface); border-radius: 10px; }
   /* 0 条那次：同选择器优先级要压回 8px（A6 整块 ≤72） */
-  [data-theme="light"] .list { background: var(--surface); border-radius: 10px; }
+  [data-theme="light"] .list { background: var(--surface); border-radius: var(--card-radius); }
   [data-theme="light"] .row { padding: 13px 14px; background: var(--surface); border-bottom-color: var(--border); }
   [data-theme="light"] .row-name { font-size: 15px; line-height: 1.35; font-weight: 500; }
   [data-theme="light"] .row-sub, [data-theme="light"] .row-val { font-size: 12px; line-height: 1.4; }
@@ -612,12 +629,7 @@
   /* ── 选择文档卡片（纸面卡；几何由基础规则给，这里只调色）── */
   [data-theme="light"] #dropzone { background: var(--surface); }
 
-  /* ── 段控 / 开关 / 按钮（44px 触控；纸面白底 + 墨字主按钮）── */
-  [data-theme="light"] .seg-btn {
-    min-height: 44px; font-size: 13px; border-radius: 6px;
-    background: var(--surface); border-color: var(--border); color: var(--muted);
-  }
-  [data-theme="light"] .seg-btn[aria-pressed="true"] { background: var(--icon-bg); border-color: var(--ink); color: var(--ink); font-weight: 600; }
+  /* ── 段控 / 开关 / 按钮（段控由下方统一 token 块接管，深浅同形；开关/按钮走 44px 触控）── */
   [data-theme="light"] .switch { width: 48px; height: 44px; border: 0; border-radius: 999px; background: transparent; }
   [data-theme="light"] .switch::before {
     content: ""; position: absolute; left: 0; top: 8px; width: 48px; height: 28px;
@@ -648,7 +660,7 @@
   [data-theme="light"] .btn-ghost { border-color: var(--border); color: var(--primary); }
 
   /* ── 文件页（060 结构不动：只换纸色与 44px 命中区）── */
-  [data-theme="light"] .file-row { padding: 10px 12px; background: var(--surface); border-color: var(--border); border-radius: 10px; }
+  [data-theme="light"] .file-row { padding: 10px 12px; background: var(--surface); border-color: var(--border); border-radius: var(--card-radius); }
   [data-theme="light"] .file-row.highlight { outline-color: var(--primary); background: var(--icon-bg); }
   [data-theme="light"] .file-icon { background: var(--icon-bg); color: var(--ink); border-radius: 6px; }
   [data-theme="light"] .file-icon.gone { color: var(--primary); }
@@ -715,7 +727,7 @@
   #selectAll:disabled, .row-select:disabled { opacity: .45; cursor: default; }
 
   /* ── 弹层 ── */
-  [data-theme="light"] .dialog-box { background: var(--surface); border-color: var(--border); border-radius: 14px; }
+  [data-theme="light"] .dialog-box { background: var(--surface); border-color: var(--border); border-radius: var(--float-radius); }
   [data-theme="light"] .dialog-box h2 { font-size: 17px; }
   [data-theme="light"] .dialog-box p { font-size: 13px; line-height: 1.65; }
 
@@ -725,7 +737,6 @@
   [data-theme="light"] .md-viewer-name { font-size: 14px; line-height: 1.35; font-weight: 600; }
   [data-theme="light"] .md-viewer-status { font-size: 12px; line-height: 1.5; }
   [data-theme="light"] .md-viewer-foot { background: var(--bg); border-top-color: var(--border); }
-  [data-theme="light"] .md-viewer-mode { border-radius: 6px; }
   [data-theme="light"] .md-viewer .md-preview {
     height: 100%; overflow: auto;
     padding: 0; background: transparent; border: 0; border-radius: 0; box-shadow: none;
@@ -858,8 +869,11 @@
   [data-theme="light"] #dropzone { background: transparent; border: 0; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none; }
   #dropzone .picker-head { display: none; }
-  #dropzone .pick-btn { order: 1; min-height: 50px; width: 100%; border-radius: 27px; background: var(--primary);
+  #dropzone .pick-btn { order: 1; height: var(--btn-h); min-height: var(--btn-h); width: 100%; border-radius: var(--radius-pill); background: var(--primary);
     color: var(--on-primary); font-size: 15px; font-weight: 600; box-shadow: 0 10px 26px #0003; }
+  :root:not([data-theme="light"]) #dropzone .pick-btn {
+    background: var(--cta-bg-dark); border: 1px solid var(--cta-border-dark); color: var(--cta-ink-dark);
+  }
   #dropzone .pick-btn:active { filter: brightness(.95); }
   #dropzone .picker-sub { order: 2; display: block; width: 100%; padding: 0; text-align: center; color: var(--muted);
     font-size: 11px; line-height: 1.5; }
@@ -881,11 +895,11 @@
   .results-selectbar { padding: 2px 2px 8px 9px; font-size: 12px; }
   .results-selectall input { width: 19px; height: 19px; }
   .linkbtn { color: var(--primary); font-size: 12px; padding: 6px 2px; }
-  .results-list { padding: 0; border: 0; background: transparent; gap: 8px; }
+  .results-list { padding: 0; border: 0; background: transparent; gap: var(--card-gap); }
   .results-list .result-row { background: var(--result-surface); border: 1px solid var(--card-border); box-shadow: none; }
   .results-list .result-row.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
   .result-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; padding: 8px;
-    border-radius: 18px; overflow: visible; }
+    border-radius: var(--card-radius); overflow: visible; }
   .result-row .card-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px;
     grid-template-areas: "check name menu" "check meta menu"; grid-column: 1 / -1; align-items: start;
     gap: 1px 4px; padding: 0; border: 0; background: transparent; }
@@ -907,10 +921,10 @@
   .result-row.failed { background: color-mix(in srgb, var(--result-surface) 72%, transparent); }
   .row-menu { top: calc(100% + 4px); right: 8px; border-color: var(--card-border); background: rgb(22 29 42); }
 
-  /* ── 文件列表（390 下普通行 ~62；长名/失效可撑高）── */
-  .files-list { gap: 8px; }
-  .file-row { min-height: 62px; padding: 8px; gap: 4px; border: 1px solid var(--card-border);
-    border-radius: 14px; background: var(--file-surface); box-shadow: none; }
+  /* ── 文件列表（390 下普通行 ≥64；长名/失效可撑高）── */
+  .files-list { gap: var(--card-gap); }
+  .file-row { min-height: var(--row-min-h); padding: 8px; gap: 4px; border: 1px solid var(--card-border);
+    border-radius: var(--card-radius); background: var(--file-surface); box-shadow: none; }
   .file-row:active { background: color-mix(in srgb, var(--file-surface) 80%, var(--icon-bg)); }
   .file-row.invalid { opacity: 1; background: color-mix(in srgb, var(--file-surface) 70%, transparent); }
   .file-row.invalid .file-name { color: var(--muted); }
@@ -929,17 +943,27 @@
   .file-share, .row-action.icon-only { width: 44px; height: 44px; flex: 0 0 44px; border: 0; background: transparent;
     color: var(--muted); border-radius: 10px; }
 
-  /* ── 设置页 ── */
+  /* ── 设置页与分段控件统一（卡 088 · A3：设置页 .seg 与阅读器 .md-viewer-actions 同形）── */
   .sect { margin-top: 22px; }
   .sect-head h2, .sect-title { font-size: 12px; font-weight: 500; color: var(--muted); }
-  .list { border: 1px solid var(--card-border); border-radius: 18px; background: var(--settings-surface); box-shadow: none; }
-  .row { min-height: 73px; padding: 14px 16px; background: transparent; }
+  .list { border: 1px solid var(--card-border); border-radius: var(--card-radius); background: var(--settings-surface); box-shadow: none; }
+  .row { min-height: var(--row-min-h); padding: var(--card-pad-y) var(--card-pad-x); background: transparent; }
   .row + .row { border-top-color: var(--soft-border); }
   .row-name { font-size: 14px; font-weight: 500; }
   .row-sub { margin-top: 3px; font-size: 11px; line-height: 1.7; }
-  .seg { gap: 6px; padding: 4px; border: 1px solid var(--card-border); border-radius: 14px; background: var(--settings-surface); }
-  .seg-btn { border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 13px; }
-  .seg-btn[aria-pressed="true"] { background: var(--icon-bg); color: var(--primary); font-weight: 600; }
+  .seg, .md-viewer-actions {
+    gap: 4px; padding: 4px; border: 1px solid var(--card-border);
+    border-radius: var(--radius-pill); background: var(--settings-surface);
+  }
+  .seg-btn, .md-viewer-mode {
+    height: var(--btn-h); min-height: var(--btn-h); padding: 0 12px;
+    border: 0; border-radius: var(--radius-pill);
+    background: transparent; color: var(--muted);
+    font-size: 13.5px; font-weight: 500;
+  }
+  .seg-btn[aria-pressed="true"], .md-viewer-mode[aria-pressed="true"] {
+    background: var(--icon-bg); color: var(--primary); font-weight: 600;
+  }
 
   /* ── 底部导航：单枚胶囊横移（marker 由 syncTabButtons 计算宽度/位移）── */
   .navbar { left: 20px; right: 20px; bottom: calc(10px + var(--safe-bottom)); height: 64px; padding: 8px;
@@ -968,15 +992,19 @@
     to { opacity: 1; padding-top: var(--safe-top); }
   }
 
-  /* ── 批量条：不透明实底，主按钮统一 primary/on-primary ── */
-  .batch-bar { left: 20px; right: 20px; border-radius: 18px; background: var(--surface-solid);
+  /* ── 批量条：不透明实底，小按钮视觉 40px + ::after 热区 ≥44px（卡 088 · 拍板 1b(a)）── */
+  .batch-bar { left: 20px; right: 20px; padding: var(--card-pad-y) var(--card-pad-x); border-radius: var(--float-radius); background: var(--surface-solid);
     border-color: var(--card-border); box-shadow: 0 12px 32px #0003; }
-  .batch-actions .btn { min-height: 46px; border-radius: 12px; }
+  #batchBar .batch-actions .btn {
+    position: relative; height: var(--btn-h-sm); min-height: var(--btn-h-sm);
+    padding: 0 10px; border-radius: var(--radius-pill); font-size: 13px; white-space: nowrap;
+  }
+  #batchBar .batch-actions .btn::after { content: ""; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; }
   .batch-actions .btn.primary, #batchSave { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 
   /* ── 浅色对齐：旧纸墨浅色规则（[data-theme="light"] X，0-2-0）特异性高于 068 基础规则，
    * 这里用同等特异性并靠后覆盖；只列与留白版冲突的组（不改交互与 44px 命中区）。 ── */
-  [data-theme="light"] .file-row { padding: 8px; gap: 4px; border-radius: 14px; background: var(--file-surface); border-color: var(--card-border); min-height: 62px; }
+  [data-theme="light"] .file-row { padding: 8px; gap: 4px; border-radius: var(--card-radius); background: var(--file-surface); border-color: var(--card-border); min-height: var(--row-min-h); }
   [data-theme="light"] .file-row:active { background: color-mix(in srgb, var(--file-surface) 80%, var(--icon-bg)); }
   [data-theme="light"] .file-row.invalid { opacity: 1; background: color-mix(in srgb, var(--file-surface) 70%, transparent); }
   [data-theme="light"] .file-row.highlight { outline: 0; border-color: var(--primary); background: var(--file-surface);
@@ -992,7 +1020,7 @@
   [data-theme="light"] .session-result { margin: 8px 0 10px; padding: 10px 13px; border: 1px solid var(--card-border);
     border-radius: 13px; background: var(--settings-surface); color: var(--ink); font-size: 12px; line-height: 1.45; }
   [data-theme="light"] .results-list .result-row { background: var(--result-surface); border: 1px solid var(--card-border); box-shadow: none; }
-  [data-theme="light"] .result-row { border-radius: 18px; border-color: var(--card-border); }
+  [data-theme="light"] .result-row { border-radius: var(--card-radius); border-color: var(--card-border); }
   [data-theme="light"] .result-row .card-head { background: transparent; border-bottom: 0; }
   [data-theme="light"] .result-row .card-body { padding: 0 0 2px 48px; }
   [data-theme="light"] .result-row .name { font-size: 14px; font-weight: 550; line-height: 1.45; }
@@ -1158,8 +1186,8 @@
         <button type="button" class="batch-close" id="batchClose" aria-label="取消选择">×</button>
       </div>
       <div class="batch-actions">
-        <button type="button" class="btn" id="batchCopy">📋 复制内容</button>
-        <button type="button" class="btn primary" id="batchSave">💾 全部保存 .md</button>
+        <button type="button" class="btn" id="batchCopy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg><span>复制内容</span></button>
+        <button type="button" class="btn primary" id="batchSave"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5.5 19.5h13"/></svg><span>全部保存 .md</span></button>
       </div>
     </div>
   </section>

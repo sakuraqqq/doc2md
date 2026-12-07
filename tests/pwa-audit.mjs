@@ -152,6 +152,40 @@ for (const [theme, V] of [['dark', DARK_TOKENS], ['light', LIGHT_TOKENS]]) {
   }
 }
 
+/* ---------- 6. 深色主 CTA 渐变对比度守卫（卡 088 · B110） ---------- */
+console.log('\n[6] 深色主 CTA 渐变对比度守卫（文字 ≥4.5:1 · 背景 vs bg/surface ≥3:1 · --primary 纯色）');
+const rootBlock = cssBlock(html, ':root') || '';
+const ctaBgM = /--cta-bg-dark:\s*([^;]+);/i.exec(rootBlock);
+const ctaBorderM = /--cta-border-dark:\s*([^;]+);/i.exec(rootBlock);
+const ctaInkHex = DARK_TOKENS['cta-ink-dark'];
+const primaryRawM = /--primary:\s*([^;]+);/i.exec(rootBlock);
+ok(Boolean(primaryRawM && /^#[0-9a-f]{6}$/i.test(primaryRawM[1].trim())), '--primary 保持纯色 #hex（未被渐变污染）', primaryRawM ? primaryRawM[1] : '缺失');
+ok(Boolean(ctaBgM && /linear-gradient\(/i.test(ctaBgM[1])), ':root 含 --cta-bg-dark 渐变 token');
+ok(Boolean(ctaBorderM), ':root 含 --cta-border-dark 描边 token');
+ok(Boolean(ctaInkHex), ':root 含 --cta-ink-dark 文字 token');
+ok(/#dropzone\s+\.pick-btn\s*\{[^}]*background:\s*var\(--cta-bg-dark\)/i.test(html), '深色主 CTA 使用 var(--cta-bg-dark)');
+if (ctaBgM && ctaInkHex && DARK_TOKENS['bg'] && DARK_TOKENS['surface']) {
+  const stops = [...ctaBgM[1].matchAll(/rgb\(\s*(\d+)\s+(\d+)\s+(\d+)(?:\s*\/\s*([.\d]+))?\s*\)/gi)].map((m) => ({
+    rgb: [Number(m[1]), Number(m[2]), Number(m[3])],
+    a: m[4] === undefined ? 1 : Number(m[4]),
+  }));
+  ok(stops.length >= 2, `--cta-bg-dark 含 ≥2 个渐变色标（实测 ${stops.length} 个）`);
+  if (stops.length >= 2) {
+    const bgRgb = parseHex(DARK_TOKENS['bg']);
+    const surfRgb = parseHex(DARK_TOKENS['surface']);
+    const inkRgb = parseHex(ctaInkHex);
+    const lightestStop = stops.reduce((a, b) => (relLum(a.rgb) >= relLum(b.rgb) ? a : b));
+    const lightestOverBg = blend(lightestStop.rgb, bgRgb, lightestStop.a);
+    const rInk = contrast(inkRgb, lightestStop.rgb);
+    const rBg = contrast(lightestOverBg, bgRgb);
+    const rSurf = contrast(lightestStop.rgb, surfRgb);
+    ok(rInk >= 4.5, `[dark CTA] 文字 ${ctaInkHex} vs 最浅端 rgb(${lightestStop.rgb.join(',')}) = ${rInk.toFixed(2)}:1 (≥4.5)`);
+    ok(rBg >= 3.0, `[dark CTA] 最浅端合成 vs bg = ${rBg.toFixed(2)}:1 (≥3.0)`);
+    ok(rSurf >= 3.0, `[dark CTA] 最浅端 vs surface = ${rSurf.toFixed(2)}:1 (≥3.0)`);
+    ok(relLum(lightestOverBg) < relLum(parseHex(DARK_TOKENS['primary'])), '[dark CTA] 亮度低于旧 --primary 纯色块（收敛刺眼感）');
+  }
+}
+
 /* ---------- 汇总 ---------- */
 console.log(`\n===== pwa-audit 结果：${pass} 通过 / ${fail} 失败 =====`);
 process.exit(fail ? 1 : 0);
