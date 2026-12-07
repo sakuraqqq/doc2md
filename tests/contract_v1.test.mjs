@@ -10455,7 +10455,9 @@ test('卡 087 UI 审评修复', async (t) => {
       await page.click('#batchClose');
       const cardRgba = rgbFromCss(after.cardBg);
       const barRgba = rgbFromCss(after.barBg);
-      assert.ok((cardRgba?.a ?? 1) <= 0.64, '深色结果卡被改实色（星图透不出）：' + after.cardBg);
+      // 原断言：assert.ok((cardRgba?.a ?? 1) <= 0.64, '深色结果卡被改实色（星图透不出）：' + after.cardBg);
+      // 2026-12-07 拍板：升级版方案 A 取代 087-A10b（星图收进页眉，结果卡提升为近不透明 ≥0.94）
+      assert.ok((cardRgba?.a ?? 1) >= 0.94, '深色结果卡未达近不透明（≥0.94）：' + after.cardBg);
       assert.equal(barRgba?.a, 1, '深色批量条背景透底：' + after.barBg);
       assert.equal(after.cardBackdrop, 'none', '结果卡不得引入 backdrop-filter（会锁住行菜单包含块）：' + after.cardBackdrop);
       assert.equal(after.listBackdrop, 'none', '结果列表不得引入 backdrop-filter：' + after.listBackdrop);
@@ -11010,6 +11012,491 @@ test('卡 088 质感地基与 Token 统一', async (t) => {
       assert.ok(state.light.selAllBg.includes('%23ffffff'), '浅色未选复选框底色不是白色（仍发黑）：' + state.light.selAllBg);
       assert.equal(state.light.mdCbScheme, 'light', 'md-preview 复选框浅色 color-scheme 未跟随');
       assert.equal(state.light.mdCbAccent, state.light.primaryRgb, 'md-preview 复选框未设置 accent-color: var(--primary)');
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+/* ── 卡 089：UI 收口第 2 卡 —— 列表与页面视觉升级（B112 + B113 + B114 + B115）──
+ * 参照系 360×800；覆盖 A0 保护区与 088 地基 / A1 空态星图保留 / A2 结果态星图移入页眉与滚动 /
+ * A3 点亮动效与 reduced-motion 与浅色隐藏 / A4 结果卡近不透明与暖琥珀限于页眉 /
+ * A5 结果卡瘦身与 1px 高光与一屏 ≥4 卡 / A6 失败卡第三行区分 / A7 .scrim 遮罩与穿透 / A8 设置页四组。 */
+test('卡 089 列表与页面视觉升级', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  const rgbFromCss = (s) => {
+    const str = String(s || '');
+    const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str);
+    if (m) return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+    const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)/i.exec(str);
+    if (srgb) return { r: Number(srgb[1]) * 255, g: Number(srgb[2]) * 255, b: Number(srgb[3]) * 255, a: srgb[4] === undefined ? 1 : Number(srgb[4]) };
+    return null;
+  };
+  const rectsIntersect = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const setTheme = async (page, theme) => {
+    await page.click('#tab-settings');
+    await page.emulateMedia({ colorScheme: theme });
+    await page.click(`[data-theme-set="${theme}"]`);
+    await page.waitForTimeout(80);
+    await page.click('#tab-convert');
+    await page.waitForTimeout(80);
+  };
+
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, reducedMotion: 'no-preference', colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+
+    await t.test('089-A0 保护区与 088 地基不回退（含星图 token 归零负例）', async () => {
+      const m = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        const dz = document.getElementById('dropzone').getBoundingClientRect();
+        const nav = document.querySelector('.navbar').getBoundingClientRect();
+        return {
+          lineOpacity: parseFloat(root.getPropertyValue('--line-opacity')),
+          starOpacity: parseFloat(root.getPropertyValue('--star-opacity')),
+          nodeSize: parseFloat(root.getPropertyValue('--node-size')),
+          primary: root.getPropertyValue('--primary').trim().toLowerCase(),
+          cardRadius: root.getPropertyValue('--card-radius').trim(),
+          btnH: root.getPropertyValue('--btn-h').trim(),
+          btnHSm: root.getPropertyValue('--btn-h-sm').trim(),
+          dzBottomGap: window.innerHeight - dz.bottom,
+          navH: nav.height,
+        };
+      });
+      const checkA0 = (x) =>
+        Math.abs(x.lineOpacity - 0.127) < 0.001 &&
+        Math.abs(x.starOpacity - 0.53) < 0.001 &&
+        Math.abs(x.nodeSize - 1.9) < 0.01 &&
+        x.primary === '#b5caff' &&
+        x.cardRadius === '16px' &&
+        x.btnH === '48px' &&
+        x.btnHSm === '40px' &&
+        x.dzBottomGap >= x.navH &&
+        x.dzBottomGap <= x.navH + 60;
+      assert.equal(checkA0(m), true, '089-A0 保护区/地基回退：' + JSON.stringify(m));
+      assert.equal(checkA0({ ...m, starOpacity: 0 }), false, '负例未红：--star-opacity: 0 未触发保护');
+    });
+
+    await t.test('089-A1 空态保留完整猎户座与环境星点（含空态压零负例）', async () => {
+      const empty = await page.evaluate(() => {
+        const bodyCs = getComputedStyle(document.body);
+        const art = document.querySelector('.art');
+        const artCs = getComputedStyle(art);
+        const r = art.getBoundingClientRect();
+        return {
+          hasResults: document.body.classList.contains('has-results'),
+          ambientOpacity: parseFloat(bodyCs.getPropertyValue('--ambient-opacity')),
+          orionOpacity: parseFloat(bodyCs.getPropertyValue('--orion-opacity')),
+          artParentTag: art.parentElement?.tagName,
+          artPos: artCs.position,
+          artW: Math.round(r.width),
+          artH: Math.round(r.height),
+        };
+      });
+      const checkEmpty = (x) =>
+        !x.hasResults &&
+        x.ambientOpacity >= 1 &&
+        x.orionOpacity >= 1 &&
+        x.artParentTag === 'BODY' &&
+        x.artPos === 'fixed' &&
+        x.artW >= 200 &&
+        x.artH >= 260;
+      assert.equal(checkEmpty(empty), true, '空态星图异常：' + JSON.stringify(empty));
+      assert.equal(checkEmpty({ ...empty, ambientOpacity: 0 }), false, '负例未红：空态 ambient=0 未触发红');
+    });
+
+    await t.test('089-A2 结果态星位刻度盘：ambient/空态猎户座归零、单/多文件净空 ≥24px、无 .results-nebula、滚 200px 随页眉滚动', async () => {
+      const oneFile = [{
+        name: 'v13-sample-01.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('# Doc 1\n\nParagraph 1\n'),
+      }];
+      await page.setInputFiles('#fileInput', oneFile);
+      await page.locator('#results .result-row').first().waitFor({ state: 'visible', timeout: 15000 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(100);
+
+      const measureDial = () => page.evaluate(() => {
+        const box = (el) => {
+          const r = el.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+        };
+        const bodyCs = getComputedStyle(document.body);
+        const head = document.querySelector('.results-head');
+        const stage = document.querySelector('.results-art-stage');
+        const sextant = head?.querySelector('.sextant');
+        const art = document.querySelector('.art');
+        const firstCard = document.querySelector('#results .result-row');
+        const sxCs = sextant ? getComputedStyle(sextant) : null;
+        const stageCs = stage ? getComputedStyle(stage) : null;
+        return {
+          hasResults: document.body.classList.contains('has-results'),
+          ambientOpacity: parseFloat(bodyCs.getPropertyValue('--ambient-opacity')),
+          orionOpacity: parseFloat(bodyCs.getPropertyValue('--orion-opacity')),
+          artParentTag: art?.parentElement?.tagName,
+          hasNebula: Boolean(document.querySelector('.results-nebula')),
+          hasSextant: Boolean(sextant),
+          sextantViewBox: sextant?.getAttribute('viewBox') || '',
+          sextantPos: sxCs?.position,
+          stageOverflow: stageCs?.overflow,
+          stageMask: stageCs?.maskImage || stageCs?.webkitMaskImage || 'none',
+          headRect: box(head),
+          sextantRect: sextant ? box(sextant) : null,
+          firstCardRect: box(firstCard),
+        };
+      });
+
+      const m1 = await measureDial();
+      assert.equal(m1.hasResults, true, '未进入 has-results 态');
+      assert.equal(m1.ambientOpacity, 0, '结果态 --ambient-opacity 未归零：' + m1.ambientOpacity);
+      assert.equal(m1.orionOpacity, 0, '结果态空态猎户座 --orion-opacity 未归零：' + m1.orionOpacity);
+      assert.equal(m1.artParentTag, 'BODY', '空态 .art 不应再迁入页眉：' + m1.artParentTag);
+      assert.equal(m1.hasNebula, false, '旧 .results-nebula 未移除');
+      assert.equal(m1.hasSextant, true, '页眉缺少 .sextant 星位刻度盘 SVG');
+      assert.equal(m1.sextantViewBox, '0 0 140 100', '星位刻度盘 viewBox 异常：' + m1.sextantViewBox);
+      assert.equal(m1.sextantPos, 'absolute', '星位刻度盘必须为 position:absolute：' + m1.sextantPos);
+      assert.equal(m1.stageOverflow, 'hidden', '.results-art-stage 缺少 overflow:hidden');
+      assert.equal(m1.stageMask, 'none', '.results-art-stage 应移除 mask-image：' + m1.stageMask);
+      assert.ok(
+        m1.sextantRect.top >= m1.headRect.top - 1 &&
+        m1.sextantRect.bottom <= m1.headRect.bottom + 1 &&
+        m1.sextantRect.left >= m1.headRect.left - 1 &&
+        m1.sextantRect.right <= m1.headRect.right + 1,
+        '星位刻度盘未整体落在页眉容器内：' + JSON.stringify({ sextant: m1.sextantRect, head: m1.headRect })
+      );
+      const clearance1 = m1.firstCardRect.top - m1.sextantRect.bottom;
+      assert.ok(clearance1 >= 24, `单文件态刻度盘下界距首卡净空不足 24px：${clearance1.toFixed(1)}px`);
+      assert.equal(rectsIntersect(m1.sextantRect, m1.firstCardRect), false, '星位刻度盘与首卡矩形相交');
+
+      // 补喂至 12 个文件，验证多文件态净空 ≥24px 且滚 200px 相对位移 ≤1px
+      const moreFiles = Array.from({ length: 11 }, (_, i) => ({
+        name: `v13-sample-${String(i + 2).padStart(2, '0')}.txt`,
+        mimeType: 'text/plain',
+        buffer: Buffer.from(`# Doc ${i + 2}\n\nParagraph ${i + 2}\n`),
+      }));
+      await page.setInputFiles('#fileInput', moreFiles);
+      await page.locator('#results .result-row').nth(11).waitFor({ state: 'visible', timeout: 15000 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(100);
+
+      const m12 = await measureDial();
+      const clearance12 = m12.firstCardRect.top - m12.sextantRect.bottom;
+      assert.ok(clearance12 >= 24, `多文件态刻度盘下界距首卡净空不足 24px：${clearance12.toFixed(1)}px`);
+
+      // 页面滚动 200 CSS px 前后，刻度盘相对页眉容器位移 ≤1px（随页眉滚动，不悬浮）
+      const scrollCheck = await page.evaluate(() => {
+        const rel = () => {
+          const h = document.querySelector('.results-head').getBoundingClientRect();
+          const s = document.querySelector('.sextant').getBoundingClientRect();
+          return { headTop: h.top, dy: s.top - h.top, dx: s.left - h.left };
+        };
+        const r0 = rel();
+        window.scrollTo(0, 200);
+        const r1 = rel();
+        window.scrollTo(0, 0);
+        return { r0, r1, scrolled: r0.headTop - r1.headTop };
+      });
+      assert.ok(scrollCheck.scrolled >= 150, '页面未真正滚动：' + JSON.stringify(scrollCheck));
+      assert.ok(
+        Math.abs(scrollCheck.r1.dy - scrollCheck.r0.dy) <= 1 && Math.abs(scrollCheck.r1.dx - scrollCheck.r0.dx) <= 1,
+        '滚动 200px 后刻度盘相对页眉发生偏移（仍悬浮）：' + JSON.stringify(scrollCheck)
+      );
+    });
+
+    await t.test('089-A3 刻度盘三段点亮动效（0/260/760ms，仅 dashoffset+opacity）+ prefers-reduced-motion 降级 + 浅色隐藏', async () => {
+      const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
+      const ignite = await page.evaluate(() => {
+        const stage = document.querySelector('.results-art-stage');
+        stage.classList.add('is-igniting');
+        const pick = (sel) => {
+          const cs = getComputedStyle(document.querySelector(sel));
+          return {
+            name: cs.animationName,
+            durMs: Math.round(parseFloat(cs.animationDuration) * 1000),
+            delayMs: Math.round(parseFloat(cs.animationDelay) * 1000),
+            iter: cs.animationIterationCount,
+          };
+        };
+        const out = {
+          arc: pick('.sx-arc'),
+          orion: pick('.sx-orion'),
+          lock: pick('.sx-lock'),
+        };
+        stage.classList.remove('is-igniting');
+        return out;
+      });
+      assert.equal(ignite.arc.name, 'sxDraw', '描弧动画名异常：' + JSON.stringify(ignite.arc));
+      assert.equal(ignite.arc.delayMs, 0, '描弧起始延迟应为 0ms：' + JSON.stringify(ignite.arc));
+      assert.equal(ignite.arc.iter, '1', '描弧不得循环');
+      assert.equal(ignite.orion.name, 'sxFade', '星盘淡入动画名异常：' + JSON.stringify(ignite.orion));
+      assert.equal(ignite.orion.delayMs, 260, '星盘淡入延迟应为 260ms：' + JSON.stringify(ignite.orion));
+      assert.equal(ignite.orion.iter, '1', '星盘淡入不得循环');
+      assert.equal(ignite.lock.name, 'sxFade', '锁定组亮起动画名异常：' + JSON.stringify(ignite.lock));
+      assert.equal(ignite.lock.delayMs, 760, '锁定组延迟应为 760ms：' + JSON.stringify(ignite.lock));
+      assert.equal(ignite.lock.iter, '1', '锁定组亮起不得循环');
+
+      // prefers-reduced-motion: reduce 下三段动画全部归零
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const reduced = await page.evaluate(() => {
+        const stage = document.querySelector('.results-art-stage');
+        stage.classList.add('is-igniting');
+        const pick = (sel) => {
+          const cs = getComputedStyle(document.querySelector(sel));
+          return { name: cs.animationName, dur: cs.animationDuration };
+        };
+        const out = { arc: pick('.sx-arc'), orion: pick('.sx-orion'), lock: pick('.sx-lock') };
+        stage.classList.remove('is-igniting');
+        return out;
+      });
+      for (const [k, v] of Object.entries(reduced)) {
+        assert.ok(v.name === 'none' || v.dur === '0s', `reduced-motion 下 ${k} 动画未归零：` + JSON.stringify(v));
+      }
+
+      // 负例：删掉 .results-art-stage 的 prefers-reduced-motion 规则 ⇒ 检测必红
+      const reducedBlockRe = /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[^}]*\.results-art-stage[\s\S]*?\}\s*\}/;
+      assert.match(tpl, reducedBlockRe, '源码缺少 .results-art-stage 的显式 prefers-reduced-motion 规则');
+      assert.equal(reducedBlockRe.test(tpl.replace(reducedBlockRe, '')), false, '负例未红：删掉 media query 后仍匹配');
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+      // 浅色主题下该层不渲染（display: none）
+      await setTheme(page, 'light');
+      const lightStage = await page.evaluate(() => ({
+        stageDisplay: getComputedStyle(document.querySelector('.results-art-stage')).display,
+        sextantDisplay: getComputedStyle(document.querySelector('.sextant')).display,
+        artDisplay: getComputedStyle(document.querySelector('.art')).display,
+      }));
+      assert.equal(lightStage.stageDisplay, 'none', '浅色下 .results-art-stage 仍在渲染：' + JSON.stringify(lightStage));
+      assert.equal(lightStage.sextantDisplay, 'none', '浅色下 .sextant 仍在渲染：' + JSON.stringify(lightStage));
+      assert.equal(lightStage.artDisplay, 'none', '浅色下 .art 仍在渲染：' + JSON.stringify(lightStage));
+      await setTheme(page, 'dark');
+    });
+
+    await t.test('089-A4 结果卡近不透明（alpha ≥0.94）+ 无 backdrop-filter + 页眉下 20px 内暖光像素差分为 0', async () => {
+      await page.waitForFunction(() => !document.querySelector('.tabpanel.leaving'));
+      await page.evaluate(async () => {
+        window.scrollTo(0, 0);
+        await Promise.allSettled(document.getAnimations().map((a) => a.finished));
+      });
+      await page.waitForTimeout(100);
+      const m = await page.evaluate(() => {
+        const card = document.querySelector('#results .result-row');
+        const head = document.querySelector('.results-head');
+        const stage = document.querySelector('.results-art-stage');
+        const sextant = document.querySelector('.sextant');
+        const cardCs = getComputedStyle(card);
+        const headR = head.getBoundingClientRect();
+        const stageR = stage.getBoundingClientRect();
+        const sxR = sextant.getBoundingClientRect();
+        return {
+          vw: window.innerWidth,
+          cardBg: cardCs.backgroundColor,
+          backdrop: cardCs.backdropFilter || 'none',
+          stageOverflow: getComputedStyle(stage).overflow,
+          stageBottomDiff: stageR.bottom - headR.bottom,
+          headBottom: headR.bottom,
+          sextantRect: { x: sxR.left, y: sxR.top, width: sxR.width, height: sxR.height },
+          hasWarmHalo: Boolean(sextant.querySelector('circle[r="9"][fill="url(#sxWarm)"]')),
+          lockLabel: sextant.querySelector('.sx-lock text')?.textContent?.trim() || '',
+        };
+      });
+      const rgba = rgbFromCss(m.cardBg);
+      assert.ok((rgba?.a ?? 0) >= 0.94, '深色结果卡 alpha 不足 0.94：' + m.cardBg);
+      assert.equal(m.backdrop, 'none', '结果卡不得使用 backdrop-filter：' + m.backdrop);
+      assert.equal(m.stageOverflow, 'hidden', '刻度盘舞台未用 overflow:hidden 裁在页眉区');
+      assert.ok(m.stageBottomDiff <= 1, '刻度盘舞台越过页眉底边：' + m.stageBottomDiff);
+      assert.equal(m.hasWarmHalo, true, '刻度盘缺少参宿四 R=9 暖径向光晕');
+      assert.equal(m.lockLabel, 'α ORI', '刻度盘缺少 α ORI 标注：' + m.lockLabel);
+
+      // 像素级核验：开关 .sextant 前后，页眉下 20px 带宽（刻度盘投影列及左右余量）像素差分为 0，而刻度盘区域内必有绘制差异
+      const belowX = Math.max(0, Math.floor(m.sextantRect.x) - 40);
+      const belowClip = { x: belowX, y: Math.ceil(m.headBottom), width: m.vw - belowX, height: 20 };
+      const dialClip = {
+        x: Math.max(0, Math.floor(m.sextantRect.x)),
+        y: Math.max(0, Math.floor(m.sextantRect.y)),
+        width: Math.ceil(m.sextantRect.width),
+        height: Math.ceil(m.sextantRect.height),
+      };
+      const belowWith = await page.screenshot({ clip: belowClip, animations: 'disabled' });
+      const dialWith = await page.screenshot({ clip: dialClip, animations: 'disabled' });
+      await page.evaluate(() => { document.querySelector('.sextant').style.visibility = 'hidden'; });
+      const belowWithout = await page.screenshot({ clip: belowClip, animations: 'disabled' });
+      const dialWithout = await page.screenshot({ clip: dialClip, animations: 'disabled' });
+      await page.evaluate(() => { document.querySelector('.sextant').style.visibility = ''; });
+      assert.equal(Buffer.compare(belowWith, belowWithout), 0, '页眉分隔线以下 20px 内存在刻度盘/暖光像素泄漏');
+      assert.notEqual(Buffer.compare(dialWith, dialWithout), 0, '负例未红：隐藏 .sextant 后刻度盘区域无像素变化');
+    });
+
+    await t.test('089-A5 结果卡瘦身：成功卡两行无冗余文案 + tabular-nums + ::before 1px 高光 + 360×800 ≥4 张完整卡', async () => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(80);
+      const m = await page.evaluate(() => {
+        const appbar = document.querySelector('.appbar').getBoundingClientRect();
+        const dz = document.getElementById('dropzone').getBoundingClientRect();
+        const rows = [...document.querySelectorAll('#results .result-row:not(.failed)')];
+        const first = rows[0];
+        const meta = first.querySelector('.meta');
+        const preview = first.querySelector('.row-preview');
+        const beforeCs = getComputedStyle(first, '::before');
+        const firstR = first.getBoundingClientRect();
+        const metaR = meta.getBoundingClientRect();
+        const prevR = preview.getBoundingClientRect();
+        const fullVisible = rows.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.top >= appbar.bottom && r.bottom <= dz.top;
+        }).length;
+        return {
+          hasRedundantText: rows.some((el) => (el.textContent || '').includes('Markdown 已就绪')),
+          previewText: (preview.textContent || '').trim(),
+          previewHitH: Math.round(prevR.height),
+          sameLineMetaPreview: Math.abs((metaR.top + metaR.bottom) / 2 - (prevR.top + prevR.bottom) / 2) <= 6,
+          metaFvn: getComputedStyle(meta).fontVariantNumeric,
+          beforeContent: beforeCs.content,
+          beforeHeight: beforeCs.height,
+          beforeBg: beforeCs.backgroundImage,
+          cardRadius: getComputedStyle(first).borderRadius,
+          cardH: +firstR.height.toFixed(1),
+          fullVisible,
+        };
+      });
+      assert.equal(m.hasRedundantText, false, '成功卡仍出现「Markdown 已就绪」冗余行');
+      assert.ok(m.previewText.includes('预览'), '缺少右侧预览入口：' + m.previewText);
+      assert.ok(m.previewHitH >= 44, '预览按钮触控热区不足 44px：' + m.previewHitH);
+      assert.equal(m.sameLineMetaPreview, true, '元信息与右侧预览未收敛在同一第二行');
+      assert.ok(/tabular-nums/.test(m.metaFvn), '元信息缺少 tabular-nums：' + m.metaFvn);
+      assert.notEqual(m.beforeContent, 'none', '卡片缺少顶部 ::before 高光伪元素');
+      assert.equal(m.beforeHeight, '1px', '顶部高光高度不是 1px：' + m.beforeHeight);
+      assert.ok(/linear-gradient/i.test(m.beforeBg), '顶部高光未使用渐变：' + m.beforeBg);
+      assert.equal(m.cardRadius, '16px', '高光破坏了卡片圆角：' + m.cardRadius);
+      assert.ok(m.fullVisible >= 4, `360×800 下完整可见成功卡不足 4 张：实测 ${m.fullVisible}（卡高 ${m.cardH}px）`);
+    });
+
+    await t.test('089-A6 失败卡第三行暗红区分且无成功文案', async () => {
+      await page.setInputFiles('#fileInput', {
+        name: 'broken-089.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from('%PDF-1.7\nbroken\n%%EOF\n', 'utf8'),
+      });
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row.failed').length >= 1, null, { timeout: 20000 });
+      const cmp = await page.evaluate(() => {
+        const okRow = document.querySelector('#results .result-row:not(.failed)');
+        const badRow = document.querySelector('#results .result-row.failed');
+        const okCs = getComputedStyle(okRow);
+        const badCs = getComputedStyle(badRow);
+        const errEl = badRow.querySelector('.row-error');
+        const errCs = errEl ? getComputedStyle(errEl) : null;
+        return {
+          okBorder: okCs.borderTopColor,
+          badBorder: badCs.borderTopColor,
+          okBg: okCs.backgroundColor,
+          badBg: badCs.backgroundColor,
+          errVisible: Boolean(errEl && errEl.getBoundingClientRect().height > 0),
+          errColor: errCs?.color || '',
+          badText: badRow.textContent || '',
+          badPreviewCount: badRow.querySelectorAll('.row-preview').length,
+        };
+      });
+      assert.equal(cmp.errVisible, true, '失败卡未展开可见第三行错误说明');
+      assert.notEqual(cmp.badBorder, cmp.okBorder, '失败卡缺少暗红描边区分：' + JSON.stringify(cmp));
+      assert.notEqual(cmp.badBg, cmp.okBg, '失败卡底色与成功卡无区分：' + JSON.stringify(cmp));
+      const errRgb = rgbFromCss(cmp.errColor);
+      assert.ok(errRgb && errRgb.r > errRgb.g + 40 && errRgb.r > errRgb.b + 30, '失败卡错误字不是暗红/红系：' + cmp.errColor);
+      assert.equal(cmp.badPreviewCount, 0, '失败卡不应出现预览按钮');
+      assert.equal(/Markdown 已就绪|预览/.test(cmp.badText), false, '失败卡出现成功文案：' + cmp.badText);
+    });
+
+    await t.test('089-A7 .scrim 固定透明穿透（z<9、pointer-events:none、不压菜单、末卡高于 CTA、含负例）', async () => {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(100);
+      const m = await page.evaluate(() => {
+        const scrim = document.querySelector('.scrim');
+        const cs = scrim ? getComputedStyle(scrim) : null;
+        const dz = document.getElementById('dropzone').getBoundingClientRect();
+        const lastCard = [...document.querySelectorAll('#results .result-row')].at(-1);
+        const lastR = lastCard.getBoundingClientRect();
+        const dzZ = parseInt(getComputedStyle(document.getElementById('dropzone')).zIndex, 10);
+        const navZ = parseInt(getComputedStyle(document.querySelector('.navbar')).zIndex, 10);
+        return {
+          exists: Boolean(scrim),
+          pos: cs?.position,
+          pe: cs?.pointerEvents,
+          z: parseInt(cs?.zIndex, 10),
+          dzZ,
+          navZ,
+          lastBottom: +lastR.bottom.toFixed(1),
+          ctaTop: +dz.top.toFixed(1),
+          intersects: lastR.bottom > dz.top,
+        };
+      });
+      assert.equal(m.exists, true, '缺少 .scrim 元素');
+      assert.equal(m.pos, 'fixed', '.scrim 必须是 position:fixed：' + m.pos);
+      assert.equal(m.pe, 'none', '.scrim 必须是 pointer-events:none：' + m.pe);
+      assert.ok(Number.isFinite(m.z) && m.z > 0 && m.z < m.dzZ && m.z < m.navZ, '.scrim z-index 越界：' + JSON.stringify(m));
+      assert.equal(m.intersects, false, `滚到底部时末卡被 CTA 遮挡：lastBottom=${m.lastBottom} > ctaTop=${m.ctaTop}`);
+
+      // 点击穿透 + 负例：正常态 hitTest 不命中 .scrim；去掉 pointer-events 后 hitTest 命中 .scrim（必红）
+      const hitCheck = await page.evaluate(() => {
+        const scrim = document.querySelector('.scrim');
+        const sr = scrim.getBoundingClientRect();
+        const x = Math.round(sr.left + sr.width / 2);
+        const y = Math.round(sr.top + 8);
+        const normalHit = document.elementFromPoint(x, y);
+        scrim.style.pointerEvents = 'auto';
+        const negHit = document.elementFromPoint(x, y);
+        scrim.style.pointerEvents = '';
+        return { normalIsScrim: normalHit === scrim, negIsScrim: negHit === scrim };
+      });
+      assert.equal(hitCheck.normalIsScrim, false, '.scrim 拦截了点击穿透');
+      assert.equal(hitCheck.negIsScrim, true, '负例未红：去掉 pointer-events 后未命中 .scrim');
+    });
+
+    await t.test('089-A8 设置页四组（外观/处理/历史/反馈与关于）：入口零丢失、保存位置同源、热区 ≥44px、深浅几何差 ≤1px', async () => {
+      const readSettings = async (theme) => {
+        await setTheme(page, theme);
+        await page.click('#tab-settings');
+        await page.waitForTimeout(100);
+        return page.evaluate(() => {
+          const panel = document.getElementById('panel-settings');
+          const titles = [...panel.querySelectorAll('.sect-title')].map((el) => el.textContent.trim());
+          const rows = [...panel.querySelectorAll('.row')];
+          const rowHeights = rows.map((el) => +el.getBoundingClientRect().height.toFixed(1));
+          const listRects = [...panel.querySelectorAll('.list')].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { h: +r.height.toFixed(1), w: +r.width.toFixed(1) };
+          });
+          return {
+            titles,
+            rowCount: rows.length,
+            minRowH: Math.min(...rowHeights),
+            rowHeights,
+            listRects,
+            hasSeg: Boolean(panel.querySelector('.seg')),
+            hasKeep: Boolean(document.getElementById('keepHistorySwitch')),
+            hasClear: Boolean(document.getElementById('clearHistoryBtn')),
+            hasExport: Boolean(document.getElementById('exportLog')),
+            hasIssues: Boolean(panel.querySelector('a[href$="/issues"]')),
+            hasRepo: Boolean(panel.querySelector('a[href="https://github.com/sakuraqqq/doc2md"]')),
+            hasLicense: Boolean(panel.querySelector('a[href$="licenses.md"]')),
+            versionText: (document.getElementById('versionText')?.textContent || '').trim(),
+            saveLocText: (document.getElementById('saveLocationVal')?.textContent || '').trim(),
+          };
+        });
+      };
+      const dark = await readSettings('dark');
+      const light = await readSettings('light');
+      assert.deepEqual(dark.titles, ['外观', '处理', '历史', '反馈与关于'], '设置页分组标题不符：' + JSON.stringify(dark.titles));
+      assert.equal(dark.hasSeg && dark.hasKeep && dark.hasClear && dark.hasExport && dark.hasIssues && dark.hasRepo && dark.hasLicense, true, '设置页入口缺失：' + JSON.stringify(dark));
+      assert.ok(/v0\.\d+\.\d+/.test(dark.versionText), '版本行缺失：' + dark.versionText);
+      assert.ok(dark.saveLocText.includes('WenZhuanMD'), '处理组缺少与 DOWNLOAD_SUBDIR 同源的保存位置：' + dark.saveLocText);
+      assert.ok(dark.minRowH >= 44 && light.minRowH >= 44, `设置行热区不足 44px：dark=${dark.minRowH} light=${light.minRowH}`);
+      assert.equal(dark.rowHeights.length, light.rowHeights.length, '深浅设置行数不等');
+      for (let i = 0; i < dark.rowHeights.length; i++) {
+        assert.ok(Math.abs(dark.rowHeights[i] - light.rowHeights[i]) <= 1, `第 ${i + 1} 行深浅高度差 >1px：dark=${dark.rowHeights[i]} light=${light.rowHeights[i]}`);
+      }
+      for (let i = 0; i < dark.listRects.length; i++) {
+        assert.ok(Math.abs(dark.listRects[i].h - light.listRects[i].h) <= 1, `第 ${i + 1} 组深浅高度差 >1px：${JSON.stringify({ dark: dark.listRects[i], light: light.listRects[i] })}`);
+      }
     });
   } finally {
     try { await browser?.close(); } finally { await server.close(); }

@@ -368,9 +368,13 @@ const NATIVE_LIMIT = {
    * 并指路；卡 011 洞 B 的意图（不静默 + 给替代路径）不变。 */
   zip: '保存失败：本机（APK）未提供 zip 写入能力，请改用「🖼 下载 .md（图片内嵌）」',
 };
+/* 与 android/.../Doc2mdNativePlugin.java 的 DOWNLOAD_SUBDIR 同源（卡 089 · 拍板 #4） */
+const DOWNLOAD_SUBDIR = 'WenZhuanMD';
+const DOWNLOAD_DIR_PATH = 'Download/' + DOWNLOAD_SUBDIR;
+const DOWNLOAD_DIR_DISPLAY = '下载/' + DOWNLOAD_SUBDIR;
 /** 原生壳里「成功」的回话（卡 011 第二轮 A8：**成功也要有回话**，否则用户仍会以为没反应）。
  * 卡 044（A6）：**文案必须写明真实落点** —— 落点已改为 `Download/WenZhuanMD/`（由原生插件建子目录）。 */
-const NATIVE_SAVED = '已保存到「下载/WenZhuanMD」：';
+const NATIVE_SAVED = '已保存到「' + DOWNLOAD_DIR_DISPLAY + '」：';
 /** 保存/下载用的基名：去最后扩展名 + 空兜底（复审 §1.7：.env/.gitignore 等「扩展名即整个名」的文件名
  * replace 后会变空 ⇒ 兜底 'doc2md'）。原先在 saveTextArtifact / downloadZip 各写一遍 ⇒ 卡 011 的 B1 抽成单一实现。 */
 function baseName(fileName) {
@@ -443,7 +447,7 @@ export async function saveAllArtifacts(items) {
       failed += 1; // 单件失败不拖累其余（与 R9-1「逐文件隔离」同口径）
     }
   }
-  const where = isNativeRuntime() ? '下载/WenZhuanMD' : '浏览器下载目录';
+  const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : '浏览器下载目录';
   const note = recordSkipNote;
   recordSkipNote = '';
   const msg = saveSummary(ok, failed, where, note);
@@ -536,6 +540,30 @@ function paintSearchChrome() {
   if (searching) paintSearchSummary(visibleCount, query);
 }
 
+let lastHasResults = false;
+let sextantIgniteTimer = 0;
+function playSextantIgnite(stage) {
+  if (!stage || prefersReducedMotion()) return;
+  clearTimeout(sextantIgniteTimer);
+  stage.classList.remove('is-igniting');
+  stage.getBoundingClientRect();
+  stage.classList.add('is-igniting');
+  sextantIgniteTimer = setTimeout(() => stage.classList.remove('is-igniting'), 1150);
+}
+/** 卡 089 · A2/A3：结果态触发页眉「星位刻度盘」一次性点亮动效（空态 .art 留在 body 不迁移） */
+function syncOrionStage(hasResults) {
+  const entering = hasResults && !lastHasResults;
+  lastHasResults = hasResults;
+  const stage = document.getElementById('resultsArtStage');
+  if (!stage) return;
+  if (hasResults) {
+    if (entering) playSextantIgnite(stage);
+    return;
+  }
+  clearTimeout(sextantIgniteTimer);
+  stage.classList.remove('is-igniting');
+}
+
 function updateResultsChrome() {
   /* 结果数量决定「转换页搜索图标」是否出现 */
   paintSearchButton(filesEls());
@@ -546,6 +574,7 @@ function updateResultsChrome() {
    * 卡 069 · R5 起首页不再有「上次转换」块 ⇒ 这里也不再按 hasResults 收起任何 sect。 */
   hintEl.style.display = 'none';
   document.body.classList.toggle('has-results', hasResults);
+  syncOrionStage(hasResults);
   paintSearchChrome();
   if (pickerTitle) pickerTitle.textContent = hasResults ? '继续添加文档' : '选择文档';
   /* 卡 068 · A3：有结果后主按钮文案与「继续添加」一致（同一颗 primary） */
@@ -1149,12 +1178,12 @@ async function actOnSavedMarkdown(row, action) {
   }
   const { uri, name } = saved;
   if (typeof uri !== 'string' || !uri.startsWith('content://')) {
-    nativeNotice('当前系统无法' + verb + '此文件，请在「下载/WenZhuanMD」中找到文件后操作', true);
+    nativeNotice('当前系统无法' + verb + '此文件，请在「' + DOWNLOAD_DIR_DISPLAY + '」中找到文件后操作', true);
     return;
   }
   const plugin = nativePluginObject();
   if (typeof plugin?.[action] !== 'function') {
-    nativeNotice('此版本暂不支持系统' + verb + '，请在「下载/WenZhuanMD」中操作', true);
+    nativeNotice('此版本暂不支持系统' + verb + '，请在「' + DOWNLOAD_DIR_DISPLAY + '」中操作', true);
     return;
   }
   const mime = sharing ? shareMimeOf({ kind: 'md' }) : 'text/markdown';
@@ -1259,67 +1288,56 @@ function metaText(file, result) {
   if (dur) parts.push(dur);
   return parts.join(' · ');
 }
+function makeEl(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function appendRowNotice(parent, cls, msg) {
+  const node = makeEl('div', cls);
+  renderNotice(node, msg, 'warn');
+  parent.appendChild(node);
+}
+function makeRowPreviewBtn(row) {
+  const preview = makeEl('button', 'row-preview', '预览 ›');
+  preview.type = 'button';
+  preview.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, preview);
+  });
+  return preview;
+}
 function makeRowHead(row) {
-  const head = document.createElement('div');
-  head.className = 'card-head';
-  const checkbox = document.createElement('input');
+  const head = makeEl('div', 'card-head');
+  const checkbox = makeEl('input', 'row-select');
   checkbox.type = 'checkbox';
-  checkbox.className = 'row-select';
   checkbox.setAttribute('aria-label', '选择 ' + row.file.name);
   row.checkbox = checkbox;
-  const name = document.createElement('span');
-  name.className = 'name';
-  name.textContent = row.file.name;
+  const name = makeEl('span', 'name', row.file.name);
   name.title = row.file.name;
   row.nameEl = name;
-  const meta = document.createElement('span');
-  meta.className = 'meta';
-  meta.textContent = metaText(row.file, row.result);
-  head.appendChild(checkbox);
-  head.appendChild(name);
-  head.appendChild(meta);
+  const subline = makeEl('div', 'row-subline');
+  subline.appendChild(makeEl('span', 'meta', metaText(row.file, row.result)));
+  if (row.success) subline.appendChild(makeRowPreviewBtn(row));
+  head.append(checkbox, name, subline);
   return head;
 }
 function makeRowBody(row) {
-  const body = document.createElement('div');
-  body.className = 'card-body result-row-body';
-  const sub = document.createElement('div');
-  sub.className = 'result-row-sub';
-  const status = document.createElement('span');
-  status.className = row.success ? 'ok' : 'err';
-  status.textContent = row.success ? 'Markdown 已就绪' : '转换失败';
-  sub.appendChild(status);
+  const body = makeEl('div', 'card-body result-row-body');
   if (row.success) {
-    const preview = document.createElement('button');
-    preview.type = 'button';
-    preview.className = 'row-preview';
-    preview.textContent = '查看预览 ›';
-    preview.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, preview);
-    });
-    sub.appendChild(preview);
-    const ta = document.createElement('textarea');
-    ta.className = 'md';
+    const ta = makeEl('textarea', 'md');
     ta.readOnly = true;
     ta.value = truncatePreview(row.text);
     ta.hidden = true;
     ta.setAttribute('aria-hidden', 'true');
     body.appendChild(ta);
-  }
-  body.insertBefore(sub, body.firstChild);
-  /* 卡 068 · A3：失败原因单独一行（不挤在状态行里，状态不竖排）；颜色走 .warnings，⛔ 不再写未声明变量 --err */
-  if (!row.success) {
-    const err = document.createElement('div');
-    err.className = 'warnings row-error';
-    err.textContent = '❌ ' + row.result.error;
-    body.appendChild(err);
+  } else {
+    /* 卡 089 · A6：失败卡展开第三行（暗红描边/红字，复用线性 SVG 警告图标，不含成功文案） */
+    appendRowNotice(body, 'warnings row-error', row.result.error);
   }
   if (row.result.meta.warnings && row.result.meta.warnings.length) {
-    const w = document.createElement('div');
-    w.className = 'warnings';
-    renderNotice(w, row.result.meta.warnings.join('；'), 'warn');
-    body.appendChild(w);
+    appendRowNotice(body, 'warnings', row.result.meta.warnings.join('；'));
   }
   return body;
 }
@@ -2314,7 +2332,7 @@ function emptyKind(state, shownCount, total) {
 function filesMetaText(shownCount, total) {
   // F9：整次核验失败 ⇒ 页头明示「状态未知」，⛔ 把「没核验」冒充「文件都在」
   const unknown = checkFailed ? ' · 核验失败，文件状态未知' : '';
-  if (total > 0) return '共 ' + total + ' 项 · 保存在 Download/WenZhuanMD' + unknown;
+  if (total > 0) return '共 ' + total + ' 项 · 保存在 ' + DOWNLOAD_DIR_PATH + unknown;
   return '共 0 项';
 }
 
@@ -2982,7 +3000,13 @@ export function back() {
   return 'handled';
 }
 
+function paintSaveLocation() {
+  const el = document.getElementById('saveLocationVal');
+  if (el) el.textContent = DOWNLOAD_DIR_PATH;
+}
+
 function initShell() {
+  paintSaveLocation();
   initTabs();
   initSwipe();
   initRipple();
