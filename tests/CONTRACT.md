@@ -1602,3 +1602,16 @@ line2
 | 087-A9 | 深/浅两主题阅读器正文左距、H1 左距与高度差 ≤1 px，H1 底线宽度一致。 |
 | 087-A10 | 深色批量条实底（`alpha === 1`）、深色结果卡保留 `.64` 半透明以透出猎户座星图（且无 `backdrop-filter`）；深色选中态与未选中态有可测差异且边框对比度 ≥3:1。 |
 | 087-A11 | P2 八项可测：toast 非 `break-all` · 深色 toast 与底栏对比 ≥3:1 · 搜索页/阅读器顶栏零色缝 · 全选框与卡片复选框横向差 ≤1 px · 搜索命中 `<mark>` 可见高亮 · 浅色格式行与失效行对比度 ≥4.5:1 · 失效行无可见分享按钮 · 空态说明不截断。 |
+
+### 卡 088 质感地基与 Token 统一
+
+参照系 360×800 CSS px，覆盖 `B111`（emoji→内联 SVG · 圆角/按钮高度收敛 · 分段控件统一）、`B110`（深色主 CTA 渐变收敛且不动 `--primary` 纯色语义）与 `B082`（复选框 / UA 控件 `color-scheme` 跟随）；同步过户 `Z7`（L7296 `18px→16px`）、`Z10`（L8786 `14px→16px`）与 `Z10-12`（L8971 去 `✅` 后防静默正则），保留全部 44px 触控与 `080`/`081`/`087` 几何断言。
+
+| 编号 | 断言 |
+|---|---|
+| 088-A0 | 保护区：猎户座星图三 token（`--line-opacity: .127` / `--star-opacity: .53` / `--node-size: 1.9px`）与 `#dropzone` 拇指区锚点保持基线不变（含负例）。 |
+| 088-A1 | `src/template.html` 与 `src/ui.js` 运行期代码四枚 emoji（`✅`/`📋`/`💾`/`⚠`）零命中（含负例）；批量按钮与状态/浮层/警告条使用 `var(--icon-size)`（20px）/`var(--icon-stroke)`（1.75px）内联 SVG；反色 `#toast` 图标走 `currentColor`（对比 ≥4.5:1）；文件名含 `<img src=x onerror=alert(1)>` 时 XSS 零 DOM 注入；`saveSummary()` 返回纯文本。 |
+| 088-A2 | 11 项视觉 token 完整声明；360×800 深/浅抽查主 CTA、批量条及按钮、结果卡、文件卡、浮层/菜单的 `border-radius` ⊆ `{16px, 999px}`；主 CTA `48px`、批量按钮 `40px` 且 `::after` 扩展热区 ≥44×44（含负例）。 |
+| 088-A3 | 设置页 `.seg` 与阅读器 `.md-viewer-actions` 共用胶囊容器与 `48px` 按钮样式（容器/按钮圆角一致、高度差 ≤1px、激活色一致），并保持 `080-5`（≥48px）、`081-2/5`（底栏 ≤83px、两段等宽差 ≤2px）。 |
+| 088-A4 | 深色主 CTA 应用单一渐变 token（方案 A：`rgb(80 100 166 / .98) → rgb(56 72 126 / .98)` + 1px 冷高光描边 + `#edf1ff`），`--primary`（`#b5caff`）保持纯色不被污染；浅色主 CTA 保持可读实色（对比 ≥4.5:1）；`tests/pwa-audit.mjs` §6 同步守卫对比度（文字 ≥4.5:1、背景 vs bg/surface ≥3:1，负例回退 v13 原值必红）。 |
+| 088-A5 | `B082` 闭环：深/浅切主题时 `documentElement` `color-scheme` 与 `<meta name="color-scheme">` 同步切换，自定义 SVG 复选框深/浅切换（浅色底 `#ffffff`），`.md-preview input[type="checkbox"]` 跟随主题并应用 `accent-color: var(--primary)`。 |

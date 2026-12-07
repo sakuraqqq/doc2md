@@ -7293,7 +7293,8 @@ test('契约组 Z7：Markdown 渲染预览（卡 058）—— 先红', async (t)
         });
         assert.equal(lightRow.theme, 'light', '主题未切到浅色');
         assert.ok(!/rgba\(0, 0, 0, 0\)/.test(lightRow.bg), '浅色结果行底色仍是 transparent（旧规则覆盖）：' + lightRow.bg);
-        assert.equal(lightRow.radius, '18px', '浅色结果行圆角不是 18px：' + lightRow.radius);
+        /* 卡 088 断言过户（原 18px → token 16px，防旧纸墨回退语义不变） */
+        assert.equal(lightRow.radius, '16px', '浅色结果行圆角不是 token 16px：' + lightRow.radius);
         assert.ok(Math.abs(parseFloat(lightRow.nameLine) - 20.3) <= 0.3, '浅色结果行文件名行高不是 1.45×14：' + lightRow.nameLine);
         assert.equal(lightRow.bodyPad, '0px 0px 2px 48px', '浅色结果行正文内边距不是留白版：' + lightRow.bodyPad);
         await page.click('#mdViewerRaw');
@@ -8783,7 +8784,8 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         assert.equal(narrow.scrollWidth, narrow.innerWidth, '320px 文件列表出现横向溢出：' + JSON.stringify(narrow));
         /* ≤370px 的窄屏内边距按 068 的 7px（非 390px 的 8px） */
         assert.equal(narrow.light.padding, '7px', '320px 浅色文件行内边距不是窄屏 7px：' + narrow.light.padding);
-        assert.equal(narrow.light.radius, '14px', '浅色文件行圆角不是 14px：' + narrow.light.radius);
+        /* 卡 088 断言过户（原 14px → token 16px，防旧纸墨回退语义不变） */
+        assert.equal(narrow.light.radius, '16px', '浅色文件行圆角不是 token 16px：' + narrow.light.radius);
         assert.equal(narrow.light.meta, '11px', '浅色文件行元信息字号不是 11px：' + narrow.light.meta);
         await page.setViewportSize({ width: 412, height: 892 });
       });
@@ -8968,7 +8970,8 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
         await page.waitForTimeout(200);
         const status = await page.evaluate(() => (document.getElementById('status') || {}).textContent || '');
         assert.ok(status.includes('需 Android 10+'), 'SDK28 保存后状态未说明原因：' + status);
-        assert.ok(!/^✅ 已保存 1 个/.test(status), 'SDK28 保存后仍只显示成功句：' + status);
+        /* 卡 088 断言过户：去除 ✅ emoji 后保持「不得只显示裸成功句」语义（防静默） */
+        assert.ok(!/^已保存 1 个[^·]*$/.test(status), 'SDK28 保存后仍只显示成功句：' + status);
         await page.evaluate(() => {
           delete window.Capacitor;
         });
@@ -10592,6 +10595,421 @@ test('卡 087 UI 审评修复', async (t) => {
       assert.equal(invalidRow.hasVisibleShare, false, '失效行仍渲染了可见分享按钮');
       const invalidContrast = contrastRatio(rgbFromCss(invalidRow.metaColor), { r: 255, g: 255, b: 255 });
       assert.ok(invalidContrast >= 4.5, `浅色失效行文字对比度不足 4.5:1：${invalidContrast.toFixed(2)}`);
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+/* ── 卡 088：UI 收口第 1 卡 —— 质感地基与 Token 统一（B111 + B110 + B082）──
+ * 参照系 360×800；覆盖 A0 保护区 / A1 图标语言与 XSS / A2 圆角与按钮高度 token /
+ * A3 分段控件统一 / A4 深色主 CTA 渐变与 --primary 纯色保护 / A5 B082 复选框与 color-scheme。 */
+test('卡 088 质感地基与 Token 统一', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  const rgbFromCss = (s) => {
+    const str = String(s || '');
+    const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str);
+    if (m) return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+    const srgb = /color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)/i.exec(str);
+    if (srgb) return { r: Number(srgb[1]) * 255, g: Number(srgb[2]) * 255, b: Number(srgb[3]) * 255, a: srgb[4] === undefined ? 1 : Number(srgb[4]) };
+    return null;
+  };
+  const relLum = ({ r, g, b }) => {
+    const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrastRatio = (c1, c2) => {
+    const l1 = relLum(c1), l2 = relLum(c2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const stripCodeComments = (text, kind) => {
+    if (kind === 'html') return text.replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  };
+  const scanForbiddenEmoji = (text, kind) => {
+    const bare = stripCodeComments(text, kind);
+    const hits = [];
+    for (const line of bare.split(/\r?\n/)) {
+      if (/[✅📋💾⚠]/u.test(line)) hits.push(line.trim().slice(0, 100));
+    }
+    return { bareLength: bare.length, hits };
+  };
+  const setTheme = async (page, theme) => {
+    await page.click('#tab-settings');
+    await page.emulateMedia({ colorScheme: theme });
+    await page.click(`[data-theme-set="${theme}"]`);
+    await page.waitForTimeout(80);
+    await page.click('#tab-convert');
+    await page.waitForTimeout(80);
+  };
+
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, reducedMotion: 'reduce', colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html');
+
+    await t.test('088-A0 保护区：星图三 token 与 #dropzone 拇指区锚点保持基线不变（含负例）', async () => {
+      const m = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        const dz = document.getElementById('dropzone').getBoundingClientRect();
+        const nav = document.querySelector('.navbar').getBoundingClientRect();
+        return {
+          lineOpacity: parseFloat(root.getPropertyValue('--line-opacity')),
+          starOpacity: parseFloat(root.getPropertyValue('--star-opacity')),
+          nodeSize: parseFloat(root.getPropertyValue('--node-size')),
+          dzTop: dz.top,
+          dzBottomGap: window.innerHeight - dz.bottom,
+          navH: nav.height,
+        };
+      });
+      const checkA0 = (x) =>
+        Math.abs(x.lineOpacity - 0.127) < 0.001 &&
+        Math.abs(x.starOpacity - 0.53) < 0.001 &&
+        Math.abs(x.nodeSize - 1.9) < 0.01 &&
+        x.dzBottomGap >= x.navH &&
+        x.dzBottomGap <= x.navH + 60;
+      assert.equal(checkA0(m), true, 'A0 保护区偏移：' + JSON.stringify(m));
+      // 负例：星图透明归零或 #dropzone 抬回屏中 ⇒ 必红
+      assert.equal(checkA0({ ...m, starOpacity: 0 }), false, '负例未红：starOpacity=0 未触发保护');
+      assert.equal(checkA0({ ...m, dzBottomGap: 360 }), false, '负例未红：dropzone 居中未触发保护');
+    });
+
+    await t.test('088-A1 图标语言统一：四枚 emoji 零命中 + 内联 SVG token + 反色 toast 对比 + XSS 回归', async () => {
+      const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
+      const ui = fs.readFileSync(nodePath.join(ROOT, 'src', 'ui.js'), 'utf8');
+      const tplScan = scanForbiddenEmoji(tpl, 'html');
+      const uiScan = scanForbiddenEmoji(ui, 'js');
+      assert.ok(tplScan.bareLength > 50000 && uiScan.bareLength > 50000, '扫描未命中真实源码');
+      assert.deepEqual(tplScan.hits, [], 'src/template.html 运行期仍含目标 emoji：' + JSON.stringify(tplScan.hits));
+      assert.deepEqual(uiScan.hits, [], 'src/ui.js 运行期仍含目标 emoji：' + JSON.stringify(uiScan.hits));
+      // 负例：往 #batchCopy 塞回 📋 ⇒ 扫描器必红
+      const negScan = scanForbiddenEmoji('<button id="batchCopy">📋 复制内容</button>', 'html');
+      assert.equal(negScan.hits.length, 1, '负例未红：扫描器漏检 📋');
+
+      // 批量条按钮含内联 SVG 且遵循 --icon-size / --icon-stroke
+      await page.evaluate(() => {
+        window.__copied088 = null;
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: (txt) => { window.__copied088 = txt; return Promise.resolve(); } },
+        });
+      });
+      await page.setInputFiles('#fileInput', {
+        name: '<img src=x onerror=alert(1)>.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('# XSS Check\n\nhello'),
+      });
+      await page.locator('#results .result-row').first().waitFor({ state: 'visible', timeout: 10000 });
+      await page.locator('#results .row-select').first().check();
+      await page.waitForTimeout(80);
+      const batchIcons = await page.evaluate(() => {
+        const read = (id) => {
+          const btn = document.getElementById(id);
+          const svg = btn?.querySelector('svg');
+          if (!svg) return { hasSvg: false, text: btn?.textContent || '' };
+          const cs = getComputedStyle(svg);
+          const r = svg.getBoundingClientRect();
+          return {
+            hasSvg: true,
+            w: +r.width.toFixed(1),
+            h: +r.height.toFixed(1),
+            strokeWidth: parseFloat(cs.strokeWidth),
+            text: (btn.textContent || '').trim(),
+          };
+        };
+        return { copy: read('batchCopy'), save: read('batchSave') };
+      });
+      for (const [k, v] of Object.entries(batchIcons)) {
+        assert.equal(v.hasSvg, true, `${k} 缺少内联 SVG：${JSON.stringify(v)}`);
+        assert.equal(v.w, 20, `${k} 图标宽不是 20px：${v.w}`);
+        assert.equal(v.h, 20, `${k} 图标高不是 20px：${v.h}`);
+        assert.ok(Math.abs(v.strokeWidth - 1.75) < 0.05, `${k} 线宽不是 1.75px：${v.strokeWidth}`);
+        assert.equal(/[✅📋💾⚠]/u.test(v.text), false, `${k} 文案仍含 emoji：${v.text}`);
+      }
+      await page.click('#batchClose');
+
+      // 行内复制触发 #status + #toast：验证 SVG 图标、无 emoji、反色 toast 图标可读、XSS 零 img 注入
+      const firstRow = page.locator('#results .result-row').first();
+      await clickRowMenuAction(page, firstRow, '复制 Markdown');
+      await page.waitForTimeout(120);
+      const notice = await page.evaluate(() => {
+        const status = document.getElementById('status');
+        const toast = document.getElementById('toast');
+        const statusSvg = status?.querySelector('svg');
+        const toastSvg = toast?.querySelector('svg');
+        return {
+          statusText: status?.textContent || '',
+          toastText: toast?.textContent || '',
+          statusHasSvg: Boolean(statusSvg),
+          toastHasSvg: Boolean(toastSvg),
+          statusIconColor: statusSvg ? getComputedStyle(statusSvg).color : '',
+          toastIconColor: toastSvg ? getComputedStyle(toastSvg).color : '',
+          toastTextColor: toast ? getComputedStyle(toast).color : '',
+          toastBg: toast ? getComputedStyle(toast).backgroundColor : '',
+          successToken: getComputedStyle(document.documentElement).getPropertyValue('--success').trim(),
+          injectedImgs: document.querySelectorAll('#status img, #toast img, #results img').length,
+          summaryPure: window.__doc2md.saveSummary(2, 0, '下载/WenZhuanMD', ''),
+        };
+      });
+      assert.equal(notice.statusHasSvg, true, '#status 成功态缺少内联 SVG');
+      assert.equal(notice.toastHasSvg, true, '#toast 成功态缺少内联 SVG');
+      assert.equal(/[✅📋💾⚠]/u.test(notice.statusText), false, '#status 仍含 emoji：' + notice.statusText);
+      assert.equal(/[✅📋💾⚠]/u.test(notice.toastText), false, '#toast 仍含 emoji：' + notice.toastText);
+      assert.equal(notice.toastIconColor, notice.toastTextColor, '#toast 图标应继承 currentColor 防低对比');
+      const toastIconCr = contrastRatio(rgbFromCss(notice.toastIconColor), rgbFromCss(notice.toastBg));
+      assert.ok(toastIconCr >= 4.5, `#toast 图标对比度不足 4.5:1：${toastIconCr.toFixed(2)}`);
+      assert.equal(notice.injectedImgs, 0, 'XSS 回归失败：文件名中的 <img> 被解析成了 DOM 元素');
+      assert.ok(notice.toastText.includes('<img src=x onerror=alert(1)>.txt'), '文件名文本未逐字保留：' + notice.toastText);
+      assert.equal(/[✅<>]/u.test(notice.summaryPure), false, 'saveSummary 返回值含 emoji 或 HTML：' + notice.summaryPure);
+    });
+
+    await t.test('088-A2 圆角与按钮高度收敛成 token（360×800 深/浅 + 40px 按钮 ::after ≥44px 热区 + 负例）', async () => {
+      const requiredTokens = [
+        ['--icon-stroke', '1.75px'],
+        ['--icon-size', '20px'],
+        ['--btn-h', '48px'],
+        ['--btn-h-sm', '40px'],
+        ['--radius-pill', '999px'],
+        ['--card-radius', '16px'],
+        ['--float-radius', '16px'],
+        ['--card-pad-x', '16px'],
+        ['--card-pad-y', '12px'],
+        ['--card-gap', '10px'],
+        ['--row-min-h', '64px'],
+      ];
+      const gotTokens = await page.evaluate((names) => {
+        const root = getComputedStyle(document.documentElement);
+        return Object.fromEntries(names.map((n) => [n, root.getPropertyValue(n).trim()]));
+      }, requiredTokens.map(([n]) => n));
+      for (const [name, expected] of requiredTokens) {
+        assert.equal(gotTokens[name], expected, `token ${name} 期望 ${expected}，实测 ${gotTokens[name]}`);
+      }
+
+      const ALLOWED_RADII = new Set(['16px', '999px']);
+      const ALLOWED_BTN_H = new Set([48, 40]);
+      const validateTokenSample = (sample) => {
+        for (const [k, r] of Object.entries(sample.radii)) {
+          if (!ALLOWED_RADII.has(r)) return `圆角越界 ${k}=${r}`;
+        }
+        for (const [k, h] of Object.entries(sample.btnHeights)) {
+          if (!ALLOWED_BTN_H.has(Math.round(h))) return `按钮高度越界 ${k}=${h}`;
+        }
+        return null;
+      };
+
+      // 先在文件页种一条记录，以便抽查 .file-row
+      await page.evaluate(async () => {
+        const h = window.__doc2md.history;
+        window.__prevCap088 = window.Capacitor;
+        window.Capacitor = {
+          getPlatform: () => 'android',
+          Plugins: {
+            Doc2mdNative: {
+              historySupport: async () => ({ supported: true, sdkInt: 34 }),
+              historyLoad: async () => ({
+                ok: true,
+                json: JSON.stringify({
+                  schemaVersion: 1,
+                  keepHistory: true,
+                  records: [{ id: '88000000-0000-4000-8000-000000000001', name: 'token-088.md', uri: 'content://x/t88', bytes: 64, mime: 'text/markdown', kind: 'md', createdAt: Date.now() }],
+                }),
+              }),
+              historySave: async () => ({ ok: true }),
+              historyCheck: async ({ uris }) => ({ ok: true, results: uris.map((uri) => ({ uri, exists: true })) }),
+            },
+          },
+        };
+        h.__setBackend('native');
+        await h.load();
+        await h.refresh();
+      });
+
+      for (const theme of ['dark', 'light']) {
+        await setTheme(page, theme);
+        // 打开菜单量一次 .row-menu，随后关闭；再选一行量批量条与按钮
+        await page.locator('#results .result-row .row-menu-btn').first().click();
+        await page.waitForTimeout(60);
+        const menuRadius = await page.evaluate(() => getComputedStyle(document.querySelector('#results .row-menu')).borderRadius);
+        await page.keyboard.press('Escape');
+
+        await page.locator('#results .row-select').first().check();
+        await page.waitForTimeout(60);
+        const sample = await page.evaluate((mRad) => {
+          const rad = (sel) => getComputedStyle(document.querySelector(sel)).borderRadius;
+          const hOf = (sel) => +document.querySelector(sel).getBoundingClientRect().height.toFixed(1);
+          const afterHit = (sel) => {
+            const el = document.querySelector(sel);
+            const a = getComputedStyle(el, '::after');
+            return { content: a.content, pos: a.position, h: parseFloat(a.height) || 0, w: parseFloat(a.width) || 0 };
+          };
+          const toastEl = document.getElementById('toast');
+          return {
+            radii: {
+              pickBtn: rad('#dropzone .pick-btn'),
+              batchCopy: rad('#batchCopy'),
+              batchSave: rad('#batchSave'),
+              batchBar: rad('#batchBar'),
+              resultRow: rad('#results .result-row'),
+              rowMenu: mRad,
+              toast: toastEl ? getComputedStyle(toastEl).borderRadius : '16px',
+            },
+            btnHeights: {
+              batchCopy: hOf('#batchCopy'),
+              batchSave: hOf('#batchSave'),
+            },
+            hits: {
+              batchCopy: afterHit('#batchCopy'),
+              batchSave: afterHit('#batchSave'),
+            },
+          };
+        }, menuRadius);
+        await page.click('#batchClose');
+        await page.waitForTimeout(60);
+        sample.btnHeights.pickBtn = await page.evaluate(() => +document.querySelector('#dropzone .pick-btn').getBoundingClientRect().height.toFixed(1));
+
+        await page.click('#tab-files');
+        await page.waitForTimeout(80);
+        sample.radii.fileRow = await page.evaluate(() => getComputedStyle(document.querySelector('#filesList .file-row')).borderRadius);
+        await page.click('#tab-convert');
+
+        const err = validateTokenSample(sample);
+        assert.equal(err, null, `${theme} A2 token 抽查失败（${err}）：${JSON.stringify(sample)}`);
+        for (const [k, hit] of Object.entries(sample.hits)) {
+          assert.notEqual(hit.content, 'none', `${theme} ${k} 缺 ::after 热区扩展`);
+          assert.ok(hit.h >= 44 && hit.w >= 44, `${theme} ${k} ::after 触控热区不足 44×44：${JSON.stringify(hit)}`);
+        }
+      }
+
+      // 负例：43px 按钮或 10px 圆角必红
+      assert.ok(validateTokenSample({ radii: { pickBtn: '10px' }, btnHeights: { pickBtn: 48 } }), '负例未红：10px 圆角未拦截');
+      assert.ok(validateTokenSample({ radii: { pickBtn: '999px' }, btnHeights: { pickBtn: 43 } }), '负例未红：43px 按钮未拦截');
+
+      await page.evaluate(async () => {
+        window.Capacitor = window.__prevCap088;
+        const h = window.__doc2md.history;
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        await h.refresh();
+      });
+    });
+
+    await t.test('088-A3 分段控件统一：设置页与阅读器容器圆角与按钮高度差 ≤1px（360×800 深/浅）', async () => {
+      for (const theme of ['dark', 'light']) {
+        await setTheme(page, theme);
+        await page.click('#tab-settings');
+        await page.waitForTimeout(80);
+        const seg = await page.evaluate(() => {
+          const box = document.querySelector('#panel-settings .seg');
+          const active = box.querySelector('.seg-btn[aria-pressed="true"]');
+          const inactive = box.querySelector('.seg-btn[aria-pressed="false"]');
+          return {
+            boxRadius: getComputedStyle(box).borderRadius,
+            btnRadius: getComputedStyle(active).borderRadius,
+            btnH: +active.getBoundingClientRect().height.toFixed(1),
+            activeBg: getComputedStyle(active).backgroundColor,
+            inactiveBg: getComputedStyle(inactive).backgroundColor,
+          };
+        });
+        await page.click('#tab-convert');
+        await openExternalInPage(page, { name: 'seg-088.md', text: '# 分段\n\n正文' });
+        await page.waitForTimeout(80);
+        const viewer = await page.evaluate(() => {
+          const box = document.querySelector('.md-viewer-actions');
+          const btns = [...box.querySelectorAll('.md-viewer-mode')];
+          const active = btns.find((b) => b.getAttribute('aria-pressed') === 'true');
+          const inactive = btns.find((b) => b.getAttribute('aria-pressed') === 'false');
+          return {
+            boxRadius: getComputedStyle(box).borderRadius,
+            btnRadius: getComputedStyle(active).borderRadius,
+            btnH: +active.getBoundingClientRect().height.toFixed(1),
+            widths: btns.map((b) => +b.getBoundingClientRect().width.toFixed(1)),
+            activeBg: getComputedStyle(active).backgroundColor,
+            inactiveBg: getComputedStyle(inactive).backgroundColor,
+            footH: +document.querySelector('.md-viewer-foot').getBoundingClientRect().height.toFixed(1),
+          };
+        });
+        await closeViewer(page);
+        assert.equal(viewer.boxRadius, seg.boxRadius, `${theme} 分段容器圆角不统一：viewer=${viewer.boxRadius} vs settings=${seg.boxRadius}`);
+        assert.equal(viewer.btnRadius, seg.btnRadius, `${theme} 分段按钮圆角不统一：viewer=${viewer.btnRadius} vs settings=${seg.btnRadius}`);
+        assert.ok(Math.abs(viewer.btnH - seg.btnH) <= 1, `${theme} 分段按钮高度差 >1px：viewer=${viewer.btnH} vs settings=${seg.btnH}`);
+        assert.ok(viewer.btnH >= 48, `${theme} 阅读器模式键不得低于 48px（承 080-5）：${viewer.btnH}`);
+        assert.ok(viewer.footH <= 83, `${theme} 阅读器底栏超出 83px（承 081-2）：${viewer.footH}`);
+        assert.ok(Math.abs(viewer.widths[0] - viewer.widths[1]) <= 2, `${theme} 阅读器两段不等宽：${JSON.stringify(viewer.widths)}`);
+        assert.equal(viewer.activeBg, seg.activeBg, `${theme} 激活态背景不统一：viewer=${viewer.activeBg} vs settings=${seg.activeBg}`);
+        assert.notEqual(viewer.activeBg, viewer.inactiveBg, `${theme} 激活态与非激活态无区分`);
+      }
+    });
+
+    await t.test('088-A4 深色主 CTA 渐变收敛（方案 A）+ --primary 纯色语义保护 + 对比度验证', async () => {
+      await setTheme(page, 'dark');
+      const dark = await page.evaluate(() => {
+        const root = getComputedStyle(document.documentElement);
+        const btn = document.querySelector('#dropzone .pick-btn');
+        const link = document.getElementById('selectAllBtn');
+        const cs = getComputedStyle(btn);
+        return {
+          primary: root.getPropertyValue('--primary').trim(),
+          ctaBgToken: root.getPropertyValue('--cta-bg-dark').trim(),
+          ctaInkToken: root.getPropertyValue('--cta-ink-dark').trim(),
+          btnBgImg: cs.backgroundImage,
+          btnColor: cs.color,
+          btnBorderW: cs.borderTopWidth,
+          linkColor: getComputedStyle(link).color,
+        };
+      });
+      assert.equal(dark.primary.toLowerCase(), '#b5caff', '深色 --primary 必须保持纯色 #b5caff：' + dark.primary);
+      assert.ok(/linear-gradient\(/i.test(dark.ctaBgToken), '缺少 --cta-bg-dark 渐变 token');
+      assert.ok(/linear-gradient\(/i.test(dark.btnBgImg), '深色主 CTA 未应用渐变背景：' + dark.btnBgImg);
+      assert.equal(dark.btnBorderW, '1px', '深色主 CTA 缺少 1px 冷高光描边');
+      assert.equal(dark.btnColor, 'rgb(237, 241, 255)', '深色主 CTA 文字色不是 #edf1ff：' + dark.btnColor);
+      assert.equal(dark.linkColor, 'rgb(181, 202, 255)', '--primary 纯色语义被破坏：linkColor=' + dark.linkColor);
+
+      // 浅色主 CTA 保持可读实色（--primary / --on-primary）
+      await setTheme(page, 'light');
+      const light = await page.evaluate(() => {
+        const btn = document.querySelector('#dropzone .pick-btn');
+        const cs = getComputedStyle(btn);
+        return { bgImg: cs.backgroundImage, bg: cs.backgroundColor, color: cs.color };
+      });
+      assert.equal(light.bgImg, 'none', '浅色主 CTA 不应套用深色渐变：' + light.bgImg);
+      const lightCr = contrastRatio(rgbFromCss(light.color), rgbFromCss(light.bg));
+      assert.ok(lightCr >= 4.5, `浅色主 CTA 对比度不足 4.5:1：${lightCr.toFixed(2)}`);
+    });
+
+    await t.test('088-A5 B082 复选框与 UA 控件主题跟随（深/浅 color-scheme、meta、自定义复选框与 md-preview）', async () => {
+      const state = {};
+      for (const theme of ['dark', 'light']) {
+        await setTheme(page, theme);
+        await openExternalInPage(page, { name: 'b082.md', text: '- [x] done\n- [ ] todo' });
+        await page.waitForTimeout(60);
+        state[theme] = await page.evaluate(() => {
+          const meta = document.querySelector('meta[name="color-scheme"]');
+          const selAll = document.getElementById('selectAll');
+          const rowSel = document.querySelector('#results .row-select');
+          const mdCb = document.querySelector('#mdViewerBody .md-preview input[type="checkbox"]');
+          return {
+            docScheme: getComputedStyle(document.documentElement).colorScheme,
+            metaScheme: meta ? meta.getAttribute('content') : '',
+            selAllApp: getComputedStyle(selAll).appearance,
+            selAllBg: getComputedStyle(selAll).backgroundImage,
+            rowSelBg: rowSel ? getComputedStyle(rowSel).backgroundImage : '',
+            mdCbScheme: mdCb ? getComputedStyle(mdCb).colorScheme : '',
+            mdCbAccent: mdCb ? getComputedStyle(mdCb).accentColor : '',
+            primaryRgb: getComputedStyle(document.getElementById('selectAllBtn')).color,
+          };
+        });
+        await closeViewer(page);
+      }
+      assert.equal(state.dark.docScheme, 'dark', '深色 color-scheme 异常：' + state.dark.docScheme);
+      assert.equal(state.light.docScheme, 'light', '浅色 color-scheme 异常：' + state.light.docScheme);
+      assert.equal(state.dark.metaScheme, 'dark', '深色 meta color-scheme 未同步：' + state.dark.metaScheme);
+      assert.equal(state.light.metaScheme, 'light', '浅色 meta color-scheme 未同步：' + state.light.metaScheme);
+      assert.equal(state.light.selAllApp, 'none', '复选框应走自定义 SVG 外观');
+      assert.notEqual(state.light.selAllBg, state.dark.selAllBg, '深/浅复选框未切换外观');
+      assert.ok(state.light.selAllBg.includes('%23ffffff'), '浅色未选复选框底色不是白色（仍发黑）：' + state.light.selAllBg);
+      assert.equal(state.light.mdCbScheme, 'light', 'md-preview 复选框浅色 color-scheme 未跟随');
+      assert.equal(state.light.mdCbAccent, state.light.primaryRgb, 'md-preview 复选框未设置 accent-color: var(--primary)');
     });
   } finally {
     try { await browser?.close(); } finally { await server.close(); }
