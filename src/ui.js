@@ -1295,11 +1295,20 @@ function metaText(file, result) {
   if (dur) parts.push(dur);
   return parts.join(' · ');
 }
+function makeEl(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function appendRowNotice(parent, cls, msg) {
+  const node = makeEl('div', cls);
+  renderNotice(node, msg, 'warn');
+  parent.appendChild(node);
+}
 function makeRowPreviewBtn(row) {
-  const preview = document.createElement('button');
+  const preview = makeEl('button', 'row-preview', '预览 ›');
   preview.type = 'button';
-  preview.className = 'row-preview';
-  preview.textContent = '预览 ›';
   preview.addEventListener('click', (e) => {
     e.stopPropagation();
     openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, preview);
@@ -1307,36 +1316,24 @@ function makeRowPreviewBtn(row) {
   return preview;
 }
 function makeRowHead(row) {
-  const head = document.createElement('div');
-  head.className = 'card-head';
-  const checkbox = document.createElement('input');
+  const head = makeEl('div', 'card-head');
+  const checkbox = makeEl('input', 'row-select');
   checkbox.type = 'checkbox';
-  checkbox.className = 'row-select';
   checkbox.setAttribute('aria-label', '选择 ' + row.file.name);
   row.checkbox = checkbox;
-  const name = document.createElement('span');
-  name.className = 'name';
-  name.textContent = row.file.name;
+  const name = makeEl('span', 'name', row.file.name);
   name.title = row.file.name;
   row.nameEl = name;
-  const subline = document.createElement('div');
-  subline.className = 'row-subline';
-  const meta = document.createElement('span');
-  meta.className = 'meta';
-  meta.textContent = metaText(row.file, row.result);
-  subline.appendChild(meta);
+  const subline = makeEl('div', 'row-subline');
+  subline.appendChild(makeEl('span', 'meta', metaText(row.file, row.result)));
   if (row.success) subline.appendChild(makeRowPreviewBtn(row));
-  head.appendChild(checkbox);
-  head.appendChild(name);
-  head.appendChild(subline);
+  head.append(checkbox, name, subline);
   return head;
 }
 function makeRowBody(row) {
-  const body = document.createElement('div');
-  body.className = 'card-body result-row-body';
+  const body = makeEl('div', 'card-body result-row-body');
   if (row.success) {
-    const ta = document.createElement('textarea');
-    ta.className = 'md';
+    const ta = makeEl('textarea', 'md');
     ta.readOnly = true;
     ta.value = truncatePreview(row.text);
     ta.hidden = true;
@@ -1344,16 +1341,10 @@ function makeRowBody(row) {
     body.appendChild(ta);
   } else {
     /* 卡 089 · A6：失败卡展开第三行（暗红描边/红字，复用线性 SVG 警告图标，不含成功文案） */
-    const err = document.createElement('div');
-    err.className = 'warnings row-error';
-    renderNotice(err, row.result.error, 'warn');
-    body.appendChild(err);
+    appendRowNotice(body, 'warnings row-error', row.result.error);
   }
   if (row.result.meta.warnings && row.result.meta.warnings.length) {
-    const w = document.createElement('div');
-    w.className = 'warnings';
-    renderNotice(w, row.result.meta.warnings.join('；'), 'warn');
-    body.appendChild(w);
+    appendRowNotice(body, 'warnings', row.result.meta.warnings.join('；'));
   }
   return body;
 }
