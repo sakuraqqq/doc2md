@@ -186,6 +186,38 @@ if (ctaBgM && ctaInkHex && DARK_TOKENS['bg'] && DARK_TOKENS['surface']) {
   }
 }
 
+/* ---------- 7. 卡 089 结果卡近不透明 / 失败态 / .scrim 遮罩守卫（B112 + B113 + B114） ---------- */
+console.log('\n[7] 结果卡近不透明 + 失败态对比度 + .scrim 遮罩守卫（卡 089）');
+const resSurfM = /--result-surface:\s*rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*\/\s*([.\d]+)\s*\)/i.exec(rootBlock);
+ok(Boolean(resSurfM), ':root 含 --result-surface rgba 令牌');
+if (resSurfM && DARK_TOKENS['bg'] && DARK_TOKENS['ink'] && DARK_TOKENS['muted']) {
+  const resRgb = [Number(resSurfM[1]), Number(resSurfM[2]), Number(resSurfM[3])];
+  const resAlpha = Number(resSurfM[4]);
+  const resBlended = blend(resRgb, parseHex(DARK_TOKENS['bg']), resAlpha);
+  const rInk = contrast(parseHex(DARK_TOKENS['ink']), resBlended);
+  const rMuted = contrast(parseHex(DARK_TOKENS['muted']), resBlended);
+  ok(resAlpha >= 0.94, `[dark result-surface] alpha ${resAlpha} ≥ 0.94（升级版方案 A）`);
+  ok(rInk >= 4.5, `[dark result-surface] 正文 ink vs 合成卡片底 = ${rInk.toFixed(2)}:1 (≥4.5)`);
+  ok(rMuted >= 4.5, `[dark result-surface] 次要 muted vs 合成卡片底 = ${rMuted.toFixed(2)}:1 (≥4.5)`);
+}
+for (const [theme, V] of [['dark', DARK_TOKENS], ['light', LIGHT_TOKENS]]) {
+  ok(Boolean(V['danger-ink']), `[${theme}] 含 --danger-ink 令牌`);
+  if (V['danger-ink'] && V['surface']) {
+    const rDanger = contrast(parseHex(V['danger-ink']), parseHex(V['surface']));
+    ok(rDanger >= 4.5, `[${theme}] 失败文案 danger-ink vs surface = ${rDanger.toFixed(2)}:1 (≥4.5)`);
+  }
+}
+const scrimRuleM = /\.scrim\s*\{([^}]+)\}/.exec(html);
+ok(Boolean(scrimRuleM), '存在 .scrim 底部遮罩规则');
+if (scrimRuleM) {
+  const sb = scrimRuleM[1];
+  const zM = /z-index:\s*(\d+)/.exec(sb);
+  const zVal = zM ? Number(zM[1]) : NaN;
+  ok(/position:\s*fixed/.test(sb), '.scrim 为 position: fixed');
+  ok(/pointer-events:\s*none/.test(sb), '.scrim 为 pointer-events: none（点击穿透）');
+  ok(Number.isFinite(zVal) && zVal > 0 && zVal < 9, `.scrim z-index=${zVal} 满足 0 < z < 9（低于 CTA 9 与导航 10）`);
+}
+
 /* ---------- 汇总 ---------- */
 console.log(`\n===== pwa-audit 结果：${pass} 通过 / ${fail} 失败 =====`);
 process.exit(fail ? 1 : 0);

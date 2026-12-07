@@ -1600,7 +1600,7 @@ line2
 | 087-A7 | 选择态下 `#batchBar` 顶替底栏（`.navbar` 隐藏），底栏合计占高 ≤ 20% × `innerHeight`（浅/深两色），退选后 `.navbar` 恢复可见。 |
 | 087-A8 | 结果卡菜单有分组分隔、「移除」独立危险色、菜单项触控 ≥44×44、展开不遮挡所属卡片警告条。 |
 | 087-A9 | 深/浅两主题阅读器正文左距、H1 左距与高度差 ≤1 px，H1 底线宽度一致。 |
-| 087-A10 | 深色批量条实底（`alpha === 1`）、深色结果卡保留 `.64` 半透明以透出猎户座星图（且无 `backdrop-filter`）；深色选中态与未选中态有可测差异且边框对比度 ≥3:1。 |
+| 087-A10 | 深色批量条实底（`alpha === 1`）、深色结果卡保留 `.64` 半透明以透出猎户座星图（且无 `backdrop-filter`）；深色选中态与未选中态有可测差异且边框对比度 ≥3:1。（⚠️ 2026-12-07 拍板：升级版方案 A 取代 087-A10b，深色结果卡透明度断言由 `≤0.64` 变更为近不透明 `≥0.94`，其余批量条实底 / 无 `backdrop-filter` / 选中边框对比度 ≥3:1 不变） |
 | 087-A11 | P2 八项可测：toast 非 `break-all` · 深色 toast 与底栏对比 ≥3:1 · 搜索页/阅读器顶栏零色缝 · 全选框与卡片复选框横向差 ≤1 px · 搜索命中 `<mark>` 可见高亮 · 浅色格式行与失效行对比度 ≥4.5:1 · 失效行无可见分享按钮 · 空态说明不截断。 |
 
 ### 卡 088 质感地基与 Token 统一
@@ -1615,3 +1615,19 @@ line2
 | 088-A3 | 设置页 `.seg` 与阅读器 `.md-viewer-actions` 共用胶囊容器与 `48px` 按钮样式（容器/按钮圆角一致、高度差 ≤1px、激活色一致），并保持 `080-5`（≥48px）、`081-2/5`（底栏 ≤83px、两段等宽差 ≤2px）。 |
 | 088-A4 | 深色主 CTA 应用单一渐变 token（方案 A：`rgb(80 100 166 / .98) → rgb(56 72 126 / .98)` + 1px 冷高光描边 + `#edf1ff`），`--primary`（`#b5caff`）保持纯色不被污染；浅色主 CTA 保持可读实色（对比 ≥4.5:1）；`tests/pwa-audit.mjs` §6 同步守卫对比度（文字 ≥4.5:1、背景 vs bg/surface ≥3:1，负例回退 v13 原值必红）。 |
 | 088-A5 | `B082` 闭环：深/浅切主题时 `documentElement` `color-scheme` 与 `<meta name="color-scheme">` 同步切换，自定义 SVG 复选框深/浅切换（浅色底 `#ffffff`），`.md-preview input[type="checkbox"]` 跟随主题并应用 `accent-color: var(--primary)`。 |
+
+### 卡 089 列表与页面视觉升级
+
+参照系 360×800 CSS px，覆盖 `B112`（升级版方案 A：空态保留完整星图、结果态杂星归零且猎户座单节点迁入页眉舞台配暖琥珀微光、结果卡近不透明 ≥0.94）、`B113`（结果卡瘦身为两行并加 `::before` 1px 渐变高光、失败卡展开暗红第三行）、`B114`（底部 `.scrim` 固定渐变遮罩与底滚留白）与 `B115`（设置页四组紧凑列表，保存位置与 `DOWNLOAD_SUBDIR` 同源）；同步按 2026-12-07 拍板更新 `087-A10` 透明度一项（原句保留），其余既有契约零改动。
+
+| 编号 | 断言 |
+|---|---|
+| 089-A0 | 保护区与 088 地基不回退：`--line-opacity: .127` / `--star-opacity: .53` / `--node-size: 1.9px`、`#dropzone` 拇指区锚点、`--primary: #b5caff`、`--card-radius: 16px`、`--btn-h: 48px` / `--btn-h-sm: 40px`（含 `--star-opacity: 0` 负例）。 |
+| 089-A1 | 空态保留完整猎户座（`body` 直接子级、`position: fixed`）与环境星点（`--ambient-opacity ≥ 1`、`--orion-opacity ≥ 1`；含空态压零负例）。 |
+| 089-A2 | 结果态 `--ambient-opacity === 0`；`.art` 单节点迁入 `.results-head > .results-art-stage`（`position: absolute`、`scale ≤ 0.6`、`overflow: hidden` + `mask-image`），整体落在页眉矩形内且与首卡不相交；迁入前后页眉/首卡无布局位移（≤1px）；滚动 200px 前后猎户座相对页眉位移 ≤1px。 |
+| 089-A3 | 进结果态点亮动效拆层为纯 `opacity` 关键帧（一次性 `iterationCount=1`、总时长 ≤600ms，符合 `css-guard` C1）；`prefers-reduced-motion: reduce` 下动效与过渡归 `0s`（含删 media query 负例）；浅色主题下 `.results-art-stage` 与 `.art` 均 `display: none`。 |
+| 089-A4 | 深色结果卡近不透明（`alpha ≥ 0.94`）且无 `backdrop-filter`；暖琥珀径向微光（`.results-nebula`）由 `.results-art-stage` 的 `overflow: hidden` 严格裁在页眉区内（不越过页眉底边）。 |
+| 089-A5 | 成功结果卡收敛为视觉两行（文件名 + `tabular-nums` 等宽元信息 + 右侧 `预览 ›` ≥44px 热区，无「Markdown 已就绪」冗余文案）；顶部 1px 渐变高光由 `::before` 实现且不改变 `16px` 圆角；360×800 下完整可见 ≥4 张成功卡。 |
+| 089-A6 | 失败卡展开第三行错误说明（暗红描边/红系字色，与成功卡可区分），无预览入口且不含成功文案（本卡只做呈现，重试另议）。 |
+| 089-A7 | `.scrim` 为 `position: fixed` + `pointer-events: none` + `0 < z-index < 9`（低于 CTA/导航与菜单）；长列表滚到底时末卡底边高于 CTA 顶边；点击穿透成立且去掉 `pointer-events` 负例必红。 |
+| 089-A8 | 设置页按「外观 / 处理 / 历史 / 反馈与关于」四组紧凑分组列表呈现；保留 `.seg` 主题三档与全部既有设置项/入口；处理组「保存位置」与 `DOWNLOAD_SUBDIR` 常量同源；每行热区 ≥44px；深/浅几何差 ≤1px。 |
