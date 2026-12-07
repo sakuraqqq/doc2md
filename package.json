@@ -23,26 +23,26 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.65.2",
     "@tesseract.js-data/chi_sim": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "esbuild": "^0.28.2",
-    "eslint": "^10.10.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-sonarjs": "^4.2.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-sonarjs": "^4.2.3",
     "globals": "^17.12.0",
-    "jscpd": "^5.2.1",
-    "marked": "18.1.1",
+    "jscpd": "^5.4.3",
+    "marked": "18.4.0",
     "pdfjs-dist": "^3.11.174",
-    "prettier": "^3.9.6",
+    "prettier": "^3.10.2",
     "read-excel-file": "^5.8.7",
     "tesseract.js": "^6.0.1"
   },
   "dependencies": {
-    "@capacitor/android": "^8.5.2",
-    "@capacitor/app": "^8.1.2",
-    "@capacitor/cli": "^8.5.2",
-    "@capacitor/core": "^8.5.2"
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0"
   }
 }
