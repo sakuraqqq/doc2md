@@ -541,34 +541,27 @@ function paintSearchChrome() {
 }
 
 let lastHasResults = false;
-function playOrionIgnite(stage) {
+let sextantIgniteTimer = 0;
+function playSextantIgnite(stage) {
   if (!stage || prefersReducedMotion()) return;
+  clearTimeout(sextantIgniteTimer);
   stage.classList.remove('is-igniting');
   stage.getBoundingClientRect();
   stage.classList.add('is-igniting');
-  const done = () => stage.classList.remove('is-igniting');
-  stage.addEventListener('animationend', done, { once: true });
-  setTimeout(done, 700);
+  sextantIgniteTimer = setTimeout(() => stage.classList.remove('is-igniting'), 1150);
 }
-function restoreOrionToBody(art) {
-  if (!art || art.parentElement === document.body) return;
-  const content = document.getElementById('content');
-  if (content) document.body.insertBefore(art, content);
-  else document.body.appendChild(art);
-}
-/** 卡 089 · A2/A3（B112 升级版方案 A）：单节点 .art 在空态(body)与结果态(.results-art-stage)间迁移 */
+/** 卡 089 · A2/A3：结果态触发页眉「星位刻度盘」一次性点亮动效（空态 .art 留在 body 不迁移） */
 function syncOrionStage(hasResults) {
   const entering = hasResults && !lastHasResults;
   lastHasResults = hasResults;
-  const art = document.querySelector('.art');
   const stage = document.getElementById('resultsArtStage');
-  if (hasResults && stage) {
-    if (art && art.parentElement !== stage) stage.appendChild(art);
-    if (entering) playOrionIgnite(stage);
+  if (!stage) return;
+  if (hasResults) {
+    if (entering) playSextantIgnite(stage);
     return;
   }
-  stage?.classList.remove('is-igniting');
-  restoreOrionToBody(art);
+  clearTimeout(sextantIgniteTimer);
+  stage.classList.remove('is-igniting');
 }
 
 function updateResultsChrome() {

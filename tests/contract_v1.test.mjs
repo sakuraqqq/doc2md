@@ -11107,18 +11107,18 @@ test('卡 089 列表与页面视觉升级', async (t) => {
       assert.equal(checkEmpty({ ...empty, ambientOpacity: 0 }), false, '负例未红：空态 ambient=0 未触发红');
     });
 
-    await t.test('089-A2 结果态星图收进页眉：ambient 归零、落页眉内不压首卡、滚 200px 相对位移 ≤1px、无布局位移', async () => {
-      const files = Array.from({ length: 12 }, (_, i) => ({
-        name: `v13-sample-${String(i + 1).padStart(2, '0')}.txt`,
+    await t.test('089-A2 结果态星位刻度盘：ambient/空态猎户座归零、单/多文件净空 ≥24px、无 .results-nebula、滚 200px 随页眉滚动', async () => {
+      const oneFile = [{
+        name: 'v13-sample-01.txt',
         mimeType: 'text/plain',
-        buffer: Buffer.from(`# Doc ${i + 1}\n\nParagraph ${i + 1}\n`),
-      }));
-      await page.setInputFiles('#fileInput', files);
-      await page.locator('#results .result-row').nth(11).waitFor({ state: 'visible', timeout: 15000 });
+        buffer: Buffer.from('# Doc 1\n\nParagraph 1\n'),
+      }];
+      await page.setInputFiles('#fileInput', oneFile);
+      await page.locator('#results .result-row').first().waitFor({ state: 'visible', timeout: 15000 });
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(100);
 
-      const m = await page.evaluate(() => {
+      const measureDial = () => page.evaluate(() => {
         const box = (el) => {
           const r = el.getBoundingClientRect();
           return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
@@ -11126,65 +11126,71 @@ test('卡 089 列表与页面视觉升级', async (t) => {
         const bodyCs = getComputedStyle(document.body);
         const head = document.querySelector('.results-head');
         const stage = document.querySelector('.results-art-stage');
+        const sextant = head?.querySelector('.sextant');
         const art = document.querySelector('.art');
         const firstCard = document.querySelector('#results .result-row');
-        const artCs = getComputedStyle(art);
+        const sxCs = sextant ? getComputedStyle(sextant) : null;
         const stageCs = stage ? getComputedStyle(stage) : null;
         return {
           hasResults: document.body.classList.contains('has-results'),
           ambientOpacity: parseFloat(bodyCs.getPropertyValue('--ambient-opacity')),
-          artInHead: Boolean(head && head.contains(art)),
-          artPos: artCs.position,
-          artZ: artCs.zIndex,
+          orionOpacity: parseFloat(bodyCs.getPropertyValue('--orion-opacity')),
+          artParentTag: art?.parentElement?.tagName,
+          hasNebula: Boolean(document.querySelector('.results-nebula')),
+          hasSextant: Boolean(sextant),
+          sextantViewBox: sextant?.getAttribute('viewBox') || '',
+          sextantPos: sxCs?.position,
           stageOverflow: stageCs?.overflow,
           stageMask: stageCs?.maskImage || stageCs?.webkitMaskImage || 'none',
           headRect: box(head),
-          artRect: box(art),
+          sextantRect: sextant ? box(sextant) : null,
           firstCardRect: box(firstCard),
         };
       });
-      assert.equal(m.hasResults, true, '未进入 has-results 态');
-      assert.equal(m.ambientOpacity, 0, '结果态 --ambient-opacity 未归零：' + m.ambientOpacity);
-      assert.equal(m.artInHead, true, '结果态 .art 未迁入 .results-head 内');
-      assert.equal(m.artPos, 'absolute', '结果态 .art 必须为 position:absolute：' + m.artPos);
-      assert.equal(m.stageOverflow, 'hidden', '.results-art-stage 缺少 overflow:hidden');
-      assert.notEqual(m.stageMask, 'none', '.results-art-stage 缺少 mask-image 淡出');
-      assert.ok(m.artRect.width <= 225 * 0.6 + 1 && m.artRect.height <= 300 * 0.6 + 1, '猎户座未缩小到 ≤0.6：' + JSON.stringify(m.artRect));
+
+      const m1 = await measureDial();
+      assert.equal(m1.hasResults, true, '未进入 has-results 态');
+      assert.equal(m1.ambientOpacity, 0, '结果态 --ambient-opacity 未归零：' + m1.ambientOpacity);
+      assert.equal(m1.orionOpacity, 0, '结果态空态猎户座 --orion-opacity 未归零：' + m1.orionOpacity);
+      assert.equal(m1.artParentTag, 'BODY', '空态 .art 不应再迁入页眉：' + m1.artParentTag);
+      assert.equal(m1.hasNebula, false, '旧 .results-nebula 未移除');
+      assert.equal(m1.hasSextant, true, '页眉缺少 .sextant 星位刻度盘 SVG');
+      assert.equal(m1.sextantViewBox, '0 0 140 100', '星位刻度盘 viewBox 异常：' + m1.sextantViewBox);
+      assert.equal(m1.sextantPos, 'absolute', '星位刻度盘必须为 position:absolute：' + m1.sextantPos);
+      assert.equal(m1.stageOverflow, 'hidden', '.results-art-stage 缺少 overflow:hidden');
+      assert.equal(m1.stageMask, 'none', '.results-art-stage 应移除 mask-image：' + m1.stageMask);
       assert.ok(
-        m.artRect.top >= m.headRect.top - 1 &&
-        m.artRect.bottom <= m.headRect.bottom + 1 &&
-        m.artRect.left >= m.headRect.left - 1 &&
-        m.artRect.right <= m.headRect.right + 1,
-        '猎户座未整体落在页眉容器内：' + JSON.stringify({ art: m.artRect, head: m.headRect })
+        m1.sextantRect.top >= m1.headRect.top - 1 &&
+        m1.sextantRect.bottom <= m1.headRect.bottom + 1 &&
+        m1.sextantRect.left >= m1.headRect.left - 1 &&
+        m1.sextantRect.right <= m1.headRect.right + 1,
+        '星位刻度盘未整体落在页眉容器内：' + JSON.stringify({ sextant: m1.sextantRect, head: m1.headRect })
       );
-      assert.equal(rectsIntersect(m.artRect, m.firstCardRect), false, '猎户座与首卡矩形相交：' + JSON.stringify({ art: m.artRect, firstCard: m.firstCardRect }));
+      const clearance1 = m1.firstCardRect.top - m1.sextantRect.bottom;
+      assert.ok(clearance1 >= 24, `单文件态刻度盘下界距首卡净空不足 24px：${clearance1.toFixed(1)}px`);
+      assert.equal(rectsIntersect(m1.sextantRect, m1.firstCardRect), false, '星位刻度盘与首卡矩形相交');
 
-      // 迁移前后无布局位移验证：临时将 .art 移回 body 再迁回，.results-head 与首卡 rect 差 ≤1px
-      const shift = await page.evaluate(() => {
-        const head = document.querySelector('.results-head');
-        const firstCard = document.querySelector('#results .result-row');
-        const stage = document.querySelector('.results-art-stage');
-        const art = document.querySelector('.art');
-        const beforeHead = head.getBoundingClientRect();
-        const beforeCard = firstCard.getBoundingClientRect();
-        document.body.appendChild(art);
-        const midHead = head.getBoundingClientRect();
-        const midCard = firstCard.getBoundingClientRect();
-        stage.appendChild(art);
-        return {
-          headTopDiff: Math.abs(beforeHead.top - midHead.top),
-          headHDiff: Math.abs(beforeHead.height - midHead.height),
-          cardTopDiff: Math.abs(beforeCard.top - midCard.top),
-        };
-      });
-      assert.ok(shift.headTopDiff <= 1 && shift.headHDiff <= 1 && shift.cardTopDiff <= 1, '迁移 .art 引起布局位移：' + JSON.stringify(shift));
+      // 补喂至 12 个文件，验证多文件态净空 ≥24px 且滚 200px 相对位移 ≤1px
+      const moreFiles = Array.from({ length: 11 }, (_, i) => ({
+        name: `v13-sample-${String(i + 2).padStart(2, '0')}.txt`,
+        mimeType: 'text/plain',
+        buffer: Buffer.from(`# Doc ${i + 2}\n\nParagraph ${i + 2}\n`),
+      }));
+      await page.setInputFiles('#fileInput', moreFiles);
+      await page.locator('#results .result-row').nth(11).waitFor({ state: 'visible', timeout: 15000 });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(100);
 
-      // 页面滚动 200 CSS px 前后，猎户座相对页眉容器位移 ≤1px（随页眉滚动，不悬浮）
+      const m12 = await measureDial();
+      const clearance12 = m12.firstCardRect.top - m12.sextantRect.bottom;
+      assert.ok(clearance12 >= 24, `多文件态刻度盘下界距首卡净空不足 24px：${clearance12.toFixed(1)}px`);
+
+      // 页面滚动 200 CSS px 前后，刻度盘相对页眉容器位移 ≤1px（随页眉滚动，不悬浮）
       const scrollCheck = await page.evaluate(() => {
         const rel = () => {
           const h = document.querySelector('.results-head').getBoundingClientRect();
-          const a = document.querySelector('.art').getBoundingClientRect();
-          return { headTop: h.top, dy: a.top - h.top, dx: a.left - h.left };
+          const s = document.querySelector('.sextant').getBoundingClientRect();
+          return { headTop: h.top, dy: s.top - h.top, dx: s.left - h.left };
         };
         const r0 = rel();
         window.scrollTo(0, 200);
@@ -11195,48 +11201,58 @@ test('卡 089 列表与页面视觉升级', async (t) => {
       assert.ok(scrollCheck.scrolled >= 150, '页面未真正滚动：' + JSON.stringify(scrollCheck));
       assert.ok(
         Math.abs(scrollCheck.r1.dy - scrollCheck.r0.dy) <= 1 && Math.abs(scrollCheck.r1.dx - scrollCheck.r0.dx) <= 1,
-        '滚动 200px 后猎户座相对页眉发生偏移（仍悬浮）：' + JSON.stringify(scrollCheck)
+        '滚动 200px 后刻度盘相对页眉发生偏移（仍悬浮）：' + JSON.stringify(scrollCheck)
       );
     });
 
-    await t.test('089-A3 点亮动效一次性 ≤600ms + prefers-reduced-motion 为 0（含负例）+ 浅色不渲染', async () => {
+    await t.test('089-A3 刻度盘三段点亮动效（0/260/760ms，仅 dashoffset+opacity）+ prefers-reduced-motion 降级 + 浅色隐藏', async () => {
       const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
-      // 验证点亮规则在常规态：单次（iterationCount=1）、总时长 ≤600ms
       const ignite = await page.evaluate(() => {
         const stage = document.querySelector('.results-art-stage');
         stage.classList.add('is-igniting');
-        const cs = getComputedStyle(stage);
+        const pick = (sel) => {
+          const cs = getComputedStyle(document.querySelector(sel));
+          return {
+            name: cs.animationName,
+            durMs: Math.round(parseFloat(cs.animationDuration) * 1000),
+            delayMs: Math.round(parseFloat(cs.animationDelay) * 1000),
+            iter: cs.animationIterationCount,
+          };
+        };
         const out = {
-          name: cs.animationName,
-          durationMs: parseFloat(cs.animationDuration) * 1000,
-          iter: cs.animationIterationCount,
+          arc: pick('.sx-arc'),
+          orion: pick('.sx-orion'),
+          lock: pick('.sx-lock'),
         };
         stage.classList.remove('is-igniting');
         return out;
       });
-      assert.notEqual(ignite.name, 'none', '点亮动效未声明 animationName');
-      assert.ok(ignite.durationMs > 0 && ignite.durationMs <= 600, '点亮时长超 600ms 或为 0：' + JSON.stringify(ignite));
-      assert.equal(ignite.iter, '1', '点亮动效不得循环：' + ignite.iter);
+      assert.equal(ignite.arc.name, 'sxDraw', '描弧动画名异常：' + JSON.stringify(ignite.arc));
+      assert.equal(ignite.arc.delayMs, 0, '描弧起始延迟应为 0ms：' + JSON.stringify(ignite.arc));
+      assert.equal(ignite.arc.iter, '1', '描弧不得循环');
+      assert.equal(ignite.orion.name, 'sxFade', '星盘淡入动画名异常：' + JSON.stringify(ignite.orion));
+      assert.equal(ignite.orion.delayMs, 260, '星盘淡入延迟应为 260ms：' + JSON.stringify(ignite.orion));
+      assert.equal(ignite.orion.iter, '1', '星盘淡入不得循环');
+      assert.equal(ignite.lock.name, 'sxFade', '锁定组亮起动画名异常：' + JSON.stringify(ignite.lock));
+      assert.equal(ignite.lock.delayMs, 760, '锁定组延迟应为 760ms：' + JSON.stringify(ignite.lock));
+      assert.equal(ignite.lock.iter, '1', '锁定组亮起不得循环');
 
-      // prefers-reduced-motion: reduce 下动效时长为 0（animationName=none 或 duration=0s）
+      // prefers-reduced-motion: reduce 下三段动画全部归零
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const reduced = await page.evaluate(() => {
         const stage = document.querySelector('.results-art-stage');
         stage.classList.add('is-igniting');
-        const cs = getComputedStyle(stage);
-        const artCs = getComputedStyle(document.querySelector('.art'));
-        const out = {
-          stageAnimName: cs.animationName,
-          stageAnimDur: cs.animationDuration,
-          stageTransDur: cs.transitionDuration,
-          artTransDur: artCs.transitionDuration,
+        const pick = (sel) => {
+          const cs = getComputedStyle(document.querySelector(sel));
+          return { name: cs.animationName, dur: cs.animationDuration };
         };
+        const out = { arc: pick('.sx-arc'), orion: pick('.sx-orion'), lock: pick('.sx-lock') };
         stage.classList.remove('is-igniting');
         return out;
       });
-      assert.ok(reduced.stageAnimName === 'none' || reduced.stageAnimDur === '0s', 'reduced-motion 下点亮动画未归零：' + JSON.stringify(reduced));
-      assert.equal(reduced.stageTransDur, '0s', 'reduced-motion 下舞台过渡未归零：' + JSON.stringify(reduced));
-      assert.equal(reduced.artTransDur, '0s', 'reduced-motion 下 .art 过渡未归零：' + JSON.stringify(reduced));
+      for (const [k, v] of Object.entries(reduced)) {
+        assert.ok(v.name === 'none' || v.dur === '0s', `reduced-motion 下 ${k} 动画未归零：` + JSON.stringify(v));
+      }
 
       // 负例：删掉 .results-art-stage 的 prefers-reduced-motion 规则 ⇒ 检测必红
       const reducedBlockRe = /@media\s*\(\s*prefers-reduced-motion:\s*reduce\s*\)\s*\{[^}]*\.results-art-stage[\s\S]*?\}\s*\}/;
@@ -11248,37 +11264,68 @@ test('卡 089 列表与页面视觉升级', async (t) => {
       await setTheme(page, 'light');
       const lightStage = await page.evaluate(() => ({
         stageDisplay: getComputedStyle(document.querySelector('.results-art-stage')).display,
+        sextantDisplay: getComputedStyle(document.querySelector('.sextant')).display,
         artDisplay: getComputedStyle(document.querySelector('.art')).display,
       }));
       assert.equal(lightStage.stageDisplay, 'none', '浅色下 .results-art-stage 仍在渲染：' + JSON.stringify(lightStage));
+      assert.equal(lightStage.sextantDisplay, 'none', '浅色下 .sextant 仍在渲染：' + JSON.stringify(lightStage));
       assert.equal(lightStage.artDisplay, 'none', '浅色下 .art 仍在渲染：' + JSON.stringify(lightStage));
       await setTheme(page, 'dark');
     });
 
-    await t.test('089-A4 结果卡近不透明（alpha ≥0.94）+ 无 backdrop-filter + 暖琥珀星云限于页眉区', async () => {
+    await t.test('089-A4 结果卡近不透明（alpha ≥0.94）+ 无 backdrop-filter + 页眉下 20px 内暖光像素差分为 0', async () => {
+      await page.waitForFunction(() => !document.querySelector('.tabpanel.leaving'));
+      await page.evaluate(async () => {
+        window.scrollTo(0, 0);
+        await Promise.allSettled(document.getAnimations().map((a) => a.finished));
+      });
+      await page.waitForTimeout(100);
       const m = await page.evaluate(() => {
         const card = document.querySelector('#results .result-row');
         const head = document.querySelector('.results-head');
         const stage = document.querySelector('.results-art-stage');
-        const nebula = document.querySelector('.results-nebula');
+        const sextant = document.querySelector('.sextant');
         const cardCs = getComputedStyle(card);
-        const nebCs = nebula ? getComputedStyle(nebula) : null;
         const headR = head.getBoundingClientRect();
         const stageR = stage.getBoundingClientRect();
+        const sxR = sextant.getBoundingClientRect();
         return {
+          vw: window.innerWidth,
           cardBg: cardCs.backgroundColor,
           backdrop: cardCs.backdropFilter || 'none',
-          nebBg: nebCs?.backgroundImage || 'none',
           stageOverflow: getComputedStyle(stage).overflow,
           stageBottomDiff: stageR.bottom - headR.bottom,
+          headBottom: headR.bottom,
+          sextantRect: { x: sxR.left, y: sxR.top, width: sxR.width, height: sxR.height },
+          hasWarmHalo: Boolean(sextant.querySelector('circle[r="9"][fill="url(#sxWarm)"]')),
+          lockLabel: sextant.querySelector('.sx-lock text')?.textContent?.trim() || '',
         };
       });
       const rgba = rgbFromCss(m.cardBg);
       assert.ok((rgba?.a ?? 0) >= 0.94, '深色结果卡 alpha 不足 0.94：' + m.cardBg);
       assert.equal(m.backdrop, 'none', '结果卡不得使用 backdrop-filter：' + m.backdrop);
-      assert.ok(/radial-gradient/i.test(m.nebBg), '页眉缺少暖琥珀星云径向微光：' + m.nebBg);
-      assert.equal(m.stageOverflow, 'hidden', '星云舞台未用 overflow:hidden 裁在页眉区');
-      assert.ok(m.stageBottomDiff <= 1, '星云舞台越过页眉底边：' + m.stageBottomDiff);
+      assert.equal(m.stageOverflow, 'hidden', '刻度盘舞台未用 overflow:hidden 裁在页眉区');
+      assert.ok(m.stageBottomDiff <= 1, '刻度盘舞台越过页眉底边：' + m.stageBottomDiff);
+      assert.equal(m.hasWarmHalo, true, '刻度盘缺少参宿四 R=9 暖径向光晕');
+      assert.equal(m.lockLabel, 'α ORI', '刻度盘缺少 α ORI 标注：' + m.lockLabel);
+
+      // 像素级核验：开关 .sextant 前后，页眉下 20px 带宽（刻度盘投影列及左右余量）像素差分为 0，而刻度盘区域内必有绘制差异
+      const belowX = Math.max(0, Math.floor(m.sextantRect.x) - 40);
+      const belowClip = { x: belowX, y: Math.ceil(m.headBottom), width: m.vw - belowX, height: 20 };
+      const dialClip = {
+        x: Math.max(0, Math.floor(m.sextantRect.x)),
+        y: Math.max(0, Math.floor(m.sextantRect.y)),
+        width: Math.ceil(m.sextantRect.width),
+        height: Math.ceil(m.sextantRect.height),
+      };
+      const belowWith = await page.screenshot({ clip: belowClip, animations: 'disabled' });
+      const dialWith = await page.screenshot({ clip: dialClip, animations: 'disabled' });
+      await page.evaluate(() => { document.querySelector('.sextant').style.visibility = 'hidden'; });
+      const belowWithout = await page.screenshot({ clip: belowClip, animations: 'disabled' });
+      const dialWithout = await page.screenshot({ clip: dialClip, animations: 'disabled' });
+      await page.evaluate(() => { document.querySelector('.sextant').style.visibility = ''; });
+      assert.equal(Buffer.compare(belowWith, belowWithout), 0, '页眉分隔线以下 20px 内存在刻度盘/暖光像素泄漏');
+      assert.notEqual(Buffer.compare(dialWith, dialWithout), 0, '负例未红：隐藏 .sextant 后刻度盘区域无像素变化');
     });
 
     await t.test('089-A5 结果卡瘦身：成功卡两行无冗余文案 + tabular-nums + ::before 1px 高光 + 360×800 ≥4 张完整卡', async () => {

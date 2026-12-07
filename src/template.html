@@ -847,54 +847,53 @@
   body[data-tab="files"] .art, body[data-tab="settings"] .art { display: block; }
   body[data-tab="files"] { --glow-opacity: .48; --ambient-opacity: .16; --orion-opacity: 0; }
   body[data-tab="settings"] { --glow-opacity: .34; --ambient-opacity: .08; --orion-opacity: 0; }
-  /* 卡 089 · A2（B112 升级版方案 A）：结果态环境杂星归 0，猎户座迁入页眉舞台并随页眉滚动 */
-  body[data-tab="convert"].has-results { --glow-opacity: .68; --ambient-opacity: 0; --orion-opacity: 1; }
+  /* 卡 089 · A2：结果态环境杂星与空态猎户座归 0，右上角由页眉「星位刻度盘」承接 */
+  body[data-tab="convert"].has-results { --glow-opacity: .68; --ambient-opacity: 0; --orion-opacity: 0; }
   body[data-tab="convert"].is-busy { --glow-opacity: .56; --ambient-opacity: 0; --orion-opacity: .24; }
-  /* 卡 069 · R6 / 卡 089 · A3：浅色只留渐变 —— 星点层、猎户座与结果页眉舞台整层关闭（display:none，不参与绘制）。
+  /* 卡 069 · R6 / 卡 089 · A3：浅色只留渐变 —— 星点层、猎户座与结果页眉刻度盘整层关闭（display:none，不参与绘制）。
    * ⚠️ 必须放在上面 body[data-tab] 的 display:block 之后：两边同为 (0,2,1)，靠源序覆盖。 */
   [data-theme="light"] body .ambient,
   [data-theme="light"] body .art,
-  [data-theme="light"] .results-art-stage { display: none; }
+  [data-theme="light"] .results-art-stage,
+  [data-theme="light"] .sextant { display: none; }
 
-  /* 卡 089 · A2/A3：结果页眉星图舞台（仅深色渲染；overflow:hidden + mask-image 严格裁在页眉区；
-   * 作用域内单独恢复星线/星点对比度与参宿四橙星亮度，不改 :root 与空态 A0 常量；
-   * 点亮动画只动 opacity，与内层 .art 的静态 transform:scale 分层，满足 css-guard C1） */
+  /* 卡 089 · A2/A3：结果页眉「星位刻度盘」舞台（仅深色渲染；纯 SVG 静态几何 + .sx-* 样式；
+   * 动效仅用 stroke-dashoffset 与 opacity，无 transform，满足 css-guard C1；不改 :root 与空态 A0 常量） */
   .results-art-stage {
-    --line-opacity: .22; --star-opacity: .7;
-    position: absolute; inset: 0; z-index: 0; pointer-events: none;
-    overflow: hidden; opacity: .96;
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 76%, transparent 94%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 76%, transparent 94%);
+    position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
   }
-  /* 暖琥珀星云中心精准对齐参宿四（viewBox 58,50 → 225×300 中 x=70.5/距右 154.5, y=50；
-   * 在 .art { top:0; right:4px; scale(.45) } 下中心落于距右 4+154.5×.45=73.5px、距顶 50×.45=22.5px；
-   * 宽 146px（半径 73px ≤ 73.5px）确保右缘在容器内自然淡尽，不出现垂直接缝） */
-  .results-nebula {
-    position: absolute; top: -43.5px; right: .5px; width: 146px; height: 132px; pointer-events: none;
-    background: radial-gradient(closest-side, rgb(244 196 138 / .34) 0%, rgb(240 192 138 / .17) 30%, rgb(240 192 138 / .06) 60%, transparent 92%);
+  .sextant {
+    position: absolute; top: 5px; right: 16px; width: 140px; height: 100px;
+    overflow: visible; pointer-events: none;
   }
-  .results-art-stage .art {
-    position: absolute; top: 0; right: 4px; bottom: auto; left: auto; z-index: 0;
-    width: 225px; height: 300px;
-    transform: scale(.45); transform-origin: top right;
-    opacity: var(--orion-opacity);
+  .sx-dial { stroke-width: .5; stroke-linecap: round; }
+  .sx-arc { stroke-opacity: .5; stroke-dasharray: 1; stroke-dashoffset: 0; }
+  .sx-inner { stroke-opacity: .22; stroke-dasharray: .6 3.4; }
+  .sx-ticks { stroke-opacity: .30; }
+  .sx-ticks .l { stroke-opacity: .55; }
+  .sx-pivot { stroke-opacity: .45; }
+  .sx-read { stroke: #f5c38b; stroke-opacity: .16; stroke-width: .5; stroke-dasharray: 1 2; }
+  .sx-lines { fill: none; stroke: var(--star-line); stroke-opacity: .30; stroke-width: .55; stroke-linejoin: round; }
+  .sx-stars { fill: var(--star); fill-opacity: .82; }
+  .sx-lock line { stroke: #f5c38b; stroke-opacity: .72; stroke-width: .8; stroke-linecap: round; }
+  .sx-lock text {
+    font: 500 6.8px/1 var(--mono); letter-spacing: .12em;
+    fill: var(--star-line); fill-opacity: .75;
   }
-  .results-art-stage .orion path { stroke-width: 1.1; }
-  .results-art-stage .orion .ostar-warm { r: 3.8px; fill: #f5c38b; fill-opacity: .96; }
-  .results-art-stage .orion .ohalo-warm { r: 16px; }
-  .results-art-stage .art .ohw-core { stop-color: #f5c38b; stop-opacity: .68; }
-  .results-art-stage .art .ohw-mid { stop-color: #f0c08a; stop-opacity: .22; }
-  @keyframes orionIgnite {
-    0% { opacity: .28; }
-    42% { opacity: 1; }
-    100% { opacity: .96; }
-  }
-  .results-art-stage.is-igniting { animation: orionIgnite 560ms var(--ease-standard) 1; }
+  /* 点亮动效：0ms 描弧 → 260ms 刻度/内环/星盘淡入 → 760ms 参宿四锁定组亮起（仅 opacity + stroke-dashoffset） */
+  .results-art-stage.is-igniting .sx-arc { animation: sxDraw 900ms var(--ease-standard) both; }
+  .results-art-stage.is-igniting .sx-ticks,
+  .results-art-stage.is-igniting .sx-inner,
+  .results-art-stage.is-igniting .sx-orion { animation: sxFade 520ms ease-out 260ms both; }
+  .results-art-stage.is-igniting .sx-lock,
+  .results-art-stage.is-igniting .sx-read { animation: sxFade 320ms ease-out 760ms both; }
+  @keyframes sxDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes sxFade { from { opacity: 0; } }
   .search-page .results-art-stage { display: none; }
   @media (prefers-reduced-motion: reduce) {
     .results-art-stage,
     .results-art-stage.is-igniting,
-    .results-art-stage .art {
+    .results-art-stage.is-igniting * {
       animation: none !important;
       animation-duration: 0s !important;
       transition: none !important;
@@ -960,10 +959,10 @@
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     min-height: 80px; padding: 12px 12px 12px 2px; border-radius: var(--card-radius);
   }
-  /* 转换页主结果区：页眉向上吸收顶栏下空隙（轻微探入顶栏下沿 10px）以完整容纳 scale(.45) 猎户座，
-   * 下沿多出的 14px 由 selectbar/results 紧凑边距抵消，保证首张结果卡纵向位置零下移 */
+  /* 转换页主结果区：页眉紧贴顶栏下沿（抵消 .content 14px + .results-panel 8px），
+   * 完整容纳 140×100 星位刻度盘（top:5px → 下界 105px），首卡上沿距刻度盘下界净空 ≥29px（≥24px） */
   #panel-convert .results-head {
-    align-items: flex-start; margin-top: -32px; min-height: 136px; padding: 48px 12px 12px 2px;
+    align-items: flex-start; margin-top: -22px; min-height: 128px; padding: 38px 12px 12px 2px;
   }
   .results-head-text { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 3px; }
   .results-head h2 { font-size: 16px; font-weight: 600; line-height: 1.3; margin: 0; }
@@ -974,7 +973,7 @@
   #panel-convert .results-selectbar { position: relative; z-index: 2; margin-top: -14px; padding: 0 2px 0 9px; }
   .results-selectall input { width: 19px; height: 19px; }
   .linkbtn { color: var(--primary); font-size: 12px; padding: 6px 2px; }
-  #results:not(:empty) { margin-top: 2px; }
+  #results:not(:empty) { margin-top: 6px; }
   .results-list { padding: 0; border: 0; background: transparent; gap: var(--card-gap); }
   .results-list .result-row { background: var(--result-surface); border: 1px solid var(--card-border); box-shadow: none; }
   .results-list .result-row::before {
@@ -1289,7 +1288,48 @@
           <span class="results-count" id="resultsCount">已完成 0 个文件</span>
         </div>
         <div class="results-art-stage" id="resultsArtStage" aria-hidden="true">
-          <div class="results-nebula"></div>
+          <svg class="sextant" viewBox="0 0 140 100" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="sxFade" gradientUnits="userSpaceOnUse" x1="44" y1="4" x2="130" y2="96">
+                <stop offset="0" stop-color="var(--star-line)" stop-opacity="0"/>
+                <stop offset=".28" stop-color="var(--star-line)"/>
+                <stop offset=".72" stop-color="var(--star-line)"/>
+                <stop offset="1" stop-color="var(--star-line)" stop-opacity="0"/>
+              </linearGradient>
+              <radialGradient id="sxWarm">
+                <stop offset="0" stop-color="#f5c38b" stop-opacity=".34"/>
+                <stop offset=".38" stop-color="#f0c08a" stop-opacity=".10"/>
+                <stop offset="1" stop-color="#f0c08a" stop-opacity="0"/>
+              </radialGradient>
+              <radialGradient id="sxCool">
+                <stop offset="0" stop-color="var(--star)" stop-opacity=".22"/>
+                <stop offset="1" stop-color="var(--star)" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+            <g class="sx-dial" fill="none" stroke="url(#sxFade)">
+              <path class="sx-arc" pathLength="1" d="M46.05 5 A86 86 0 0 0 129 93.95"/>
+              <path class="sx-inner" d="M72.15 12.19 A60 60 0 0 0 121.58 67.09"/>
+              <g class="sx-ticks"><line x1="124.5" y1="93.67" x2="124.07" y2="98.65" class="l"/><line x1="117.07" y1="92.69" x2="116.63" y2="95.16"/><line x1="109.74" y1="91.07" x2="109.09" y2="93.48"/><line x1="102.59" y1="88.81" x2="100.88" y2="93.51" class="l"/><line x1="95.65" y1="85.94" x2="94.6" y2="88.21"/><line x1="89" y1="82.48" x2="87.75" y2="84.64"/><line x1="82.67" y1="78.45" x2="79.8" y2="82.54" class="l"/><line x1="76.72" y1="73.88" x2="75.11" y2="75.79"/><line x1="71.19" y1="68.81" x2="69.42" y2="70.58"/><line x1="66.12" y1="63.28" x2="62.29" y2="66.49" class="l"/><line x1="61.55" y1="57.33" x2="59.51" y2="58.76"/><line x1="57.52" y1="51" x2="55.36" y2="52.25"/><line x1="54.06" y1="44.35" x2="49.53" y2="46.46" class="l"/><line x1="51.19" y1="37.41" x2="48.84" y2="38.27"/><line x1="48.93" y1="30.26" x2="46.52" y2="30.91"/><line x1="47.31" y1="22.93" x2="42.38" y2="23.8" class="l"/><line x1="46.33" y1="15.5" x2="43.84" y2="15.71"/></g>
+              <circle class="sx-pivot" cx="132" cy="8" r="1.8"/>
+            </g>
+            <line class="sx-read" x1="76.27" y1="17.39" x2="49.17" y2="21.96"/>
+            <g class="sx-orion">
+              <circle cx="104.91" cy="10.93" r="4" fill="url(#sxCool)"/>
+              <circle cx="104.11" cy="71.88" r="4.5" fill="url(#sxCool)"/>
+              <path class="sx-lines" d="M80.21 16.73 L98.62 44.51 L104.11 71.88 M104.91 10.93 L106.41 37.85 L126.56 59.88 M98.62 44.51 L102.51 41.18 L106.41 37.85"/>
+              <g class="sx-stars">
+                <circle cx="104.91" cy="10.93" r="1.15"/><circle cx="104.11" cy="71.88" r="1.25"/>
+                <circle cx="126.56" cy="59.88" r="1"/>
+                <circle cx="98.62" cy="44.51" r=".9"/><circle cx="102.51" cy="41.18" r=".9"/><circle cx="106.41" cy="37.85" r=".9"/>
+              </g>
+            </g>
+            <g class="sx-lock">
+              <circle cx="80.21" cy="16.73" r="9" fill="url(#sxWarm)"/>
+              <circle cx="80.21" cy="16.73" r="1.5" fill="#f5c38b"/>
+              <line x1="50.15" y1="21.8" x2="40.29" y2="23.46"/>
+              <text x="37.34" y="26.16" text-anchor="end">α ORI</text>
+            </g>
+          </svg>
         </div>
       </div>
       <button type="button" class="session-result" id="sessionResult" hidden></button>

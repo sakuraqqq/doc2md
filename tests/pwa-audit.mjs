@@ -217,6 +217,9 @@ if (scrimRuleM) {
   ok(/pointer-events:\s*none/.test(sb), '.scrim 为 pointer-events: none（点击穿透）');
   ok(Number.isFinite(zVal) && zVal > 0 && zVal < 9, `.scrim z-index=${zVal} 满足 0 < z < 9（低于 CTA 9 与导航 10）`);
 }
+ok(!html.includes('results-nebula'), '旧 .results-nebula 已移除');
+ok(html.includes('<svg class="sextant" viewBox="0 0 140 100"'), '页眉含 140×100 星位刻度盘 SVG（.sextant）');
+ok(/\[data-theme="light"\][^{]*\.sextant\s*\{\s*display:\s*none/i.test(html), '浅色模式隐藏星位刻度盘（display: none）');
 
 /* ---------- 汇总 ---------- */
 console.log(`\n===== pwa-audit 结果：${pass} 通过 / ${fail} 失败 =====`);
