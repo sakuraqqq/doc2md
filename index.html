@@ -194,7 +194,6 @@
     background: var(--primary); color: var(--on-primary); font: inherit; font-size: 15px; font-weight: 500;
     cursor: pointer;
   }
-  #dropzone .pick-btn:active { filter: brightness(.96); }
   #dropzone .picker-foot { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; color: var(--muted); font-size: 11px; }
   #dropzone .picker-lock { display: grid; place-items: center; width: 14px; height: 14px; color: var(--primary); }
   #dropzone .picker-lock svg { width: 13px; height: 13px; }
@@ -275,7 +274,6 @@
   .btn-ghost { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px;
     border: 1px solid var(--border); border-radius: 14px; background: transparent; color: var(--ink);
     font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
-  .btn-ghost:active { background: var(--icon-bg); }
   .empty-hint { display: none; }
   /* ── 底部 tabbar（星空 78：图标 28 胶囊 + 11px 文字，3 等分，命中 ≥44） ── */
   .navbar {
@@ -436,7 +434,6 @@
   .md-viewer-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; padding: 0;
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; }
   .md-viewer-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .md-viewer-icon:active { background: var(--icon-bg); }
   /* 复制成功：图标当场换成对勾并高亮 ~1.5s 再自动恢复（2026-12-03 真机要求：只有聚焦框不够，
    * 要有"办成了"的动静）。对勾与复制图标同时在同一按钮里，纯 CSS 切换，不改 DOM 结构。 */
   .md-viewer-icon .icon-check { display: none; }
@@ -556,7 +553,6 @@
   .search-page .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
   .files-list { display: flex; flex-direction: column; gap: 8px; }
   .file-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--row-min-h); padding: 12px 8px 12px 14px; border: 1px solid var(--border); border-radius: var(--card-radius); background: var(--surface); box-shadow: var(--hero-shadow); }
-  .file-row:active { background: var(--icon-bg); }
   .file-row.invalid { opacity: .72; }
   .file-row.highlight { outline: 2px solid var(--primary); outline-offset: 1px; background: var(--icon-bg); transition: background .15s ease; }
   .file-icon { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: var(--icon-bg); font-size: 16px; }
@@ -580,7 +576,7 @@
   .result-error-dialog { width: min(360px, calc(100% - 32px)); max-height: calc(100% - 32px);
     color: var(--ink); overflow: auto; overflow-wrap: anywhere; }
   .result-error-dialog::backdrop { background: rgba(0, 0, 0, .45); }
-  .result-error-dialog pre { white-space: pre-wrap; user-select: text; }
+  .result-error-dialog pre { white-space: pre-wrap; }
   .result-error-dialog button { min-height: 44px; }
   .btn.danger { border-color: var(--warm-ink); color: var(--warm-ink); }
   /* 卡 060 / A16：文件行线性图标（取 v8 原型：文档 / 压缩包 / 丢失 / 分享 / 删除） */
@@ -764,7 +760,6 @@
   [data-theme="light"] .row-chev { color: var(--muted); }
   [data-theme="light"] .btn:hover { border-color: var(--primary); }
   [data-theme="light"] .empty-state-sub { color: var(--muted); }
-  [data-theme="light"] .file-row:active { background: var(--icon-bg); }
   [data-theme="light"] .file-meta { font-size: 12px; }
   [data-theme="light"] .results-head h2 { font-size: 17px; }
   [data-theme="light"] .session-result.muted { color: var(--muted); }
@@ -1236,7 +1231,7 @@
   #dropzone .pick-btn:active, .btn:active:not(:disabled), .btn-ghost:active, .seg-btn:active, .md-viewer-mode:active:not(:disabled) {
     transform: scale(.98);
   }
-  .row-link:active, .sheet-list button:active { background: var(--icon-bg); }
+  .btn-ghost:active, .md-viewer-icon:active, .row-link:active, .sheet-list button:active { background: var(--icon-bg); }
 
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
