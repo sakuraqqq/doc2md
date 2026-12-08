@@ -2373,16 +2373,16 @@
     });
     return out;
   }
-  async function docxImageElement(image, state2, docBase, imgNames, assets) {
+  async function docxImageElement(image, state3, docBase, imgNames, assets) {
     const ct = image.contentType || "image/png";
-    const metaEntry = imgNames[state2.idx] || {};
-    state2.idx++;
+    const metaEntry = imgNames[state3.idx] || {};
+    state3.idx++;
     const alt = docxAltFromName(metaEntry);
     const ab = await image.readAsArrayBuffer().catch(() => null);
     const bytes = ab ? new Uint8Array(ab) : null;
     if (!bytes || bytes.length === 0) return { src: "", alt: "" };
-    state2.seq++;
-    const name = "assets/" + docBase + "-" + state2.seq + "." + extForContentType(ct);
+    state3.seq++;
+    const name = "assets/" + docBase + "-" + state3.seq + "." + extForContentType(ct);
     assets.push({ name, blob: new Blob([bytes], { type: ct }), size: bytes.length, type: ct });
     return { src: name, alt };
   }
@@ -2412,9 +2412,9 @@
     entries["word/document.xml"] = new TextEncoder().encode(parsed.xml);
     const repacked = F.zipSync(entries);
     const arrayBuffer = repacked.buffer.slice(repacked.byteOffset, repacked.byteOffset + repacked.byteLength);
-    const state2 = { idx: 0, seq: 0 };
+    const state3 = { idx: 0, seq: 0 };
     const docBase = docxSafeBase(file.name);
-    const convertImage = (image) => docxImageElement(image, state2, docBase, parsed.imgNames, assets);
+    const convertImage = (image) => docxImageElement(image, state3, docBase, parsed.imgNames, assets);
     const result = await window.mammoth.convertToHtml({ arrayBuffer }, { convertImage: window.mammoth.images.imgElement(convertImage) });
     docxCollectWarnings(result, assets, warnings);
     const md0 = htmlToMarkdown(result.value || "", { warnings });
@@ -3225,394 +3225,109 @@ ${xlsxRowsToMd(kept)}`);
     return String(text == null ? "" : text).replace(CJK_OCR_SPACE_RE, "$1$2$3");
   }
 
-  // src/markdown-preview.js
-  var MAX_SOURCE_CHARS = 4 * 1024 * 1024;
-  var SEGMENT_TEXT_CHARS = 256 * 1024;
-  var SEGMENT_BLOCKS = 900;
-  var SEGMENT_TABLE_ROWS = 240;
-  var SEGMENT_INLINE_MARKS = 12e3;
-  var IMAGE_MAX_BYTES = 2 * 1024 * 1024;
-  var CUT_HINT = "\uFF08\u6E32\u67D3\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09";
-  var EMPTY_HTML = '<p class="md-empty">\uFF08\u7A7A\u5185\u5BB9\uFF09</p>';
-  var FORBIDDEN_TAGS = [
-    "script",
-    "style",
-    "iframe",
-    "object",
-    "embed",
-    "form",
-    "link",
-    "meta",
-    "svg",
-    "math",
-    // R1（2026-10-20 对抗测试 P0）：媒体容器一律禁 —— video/audio/source/track/picture
-    // 会把 src/srcset/poster 带进 DOM，浏览器在解析后立刻发外域 GET（7 类泄漏面里的 6 类）。
-    "video",
-    "audio",
-    "source",
-    "track",
-    "picture"
-  ];
-  var PURIFY_CONFIG = {
-    FORBID_TAGS: FORBIDDEN_TAGS,
-    FORBID_ATTR: ["style"],
-    ALLOW_DATA_ATTR: false,
-    USE_PROFILES: { html: true },
-    ADD_TAGS: ["input"]
+  // src/ui/native.js
+  function nativePluginObject() {
+    const cap = typeof window === "undefined" ? null : window.Capacitor;
+    const plugins = cap && cap.Plugins;
+    return plugins && plugins.Doc2mdNative || null;
+  }
+  function nativeSavePlugin() {
+    const p = nativePluginObject();
+    return p && typeof p.saveText === "function" ? p : null;
+  }
+  function nativeBinaryPlugin() {
+    const p = nativePluginObject();
+    const usable = p && typeof p.beginBinary === "function" && typeof p.appendBinary === "function" && typeof p.endBinary === "function";
+    return usable ? p : null;
+  }
+  function isNativeRuntime() {
+    const cap = typeof window === "undefined" ? null : window.Capacitor;
+    return Boolean(cap && typeof cap.getPlatform === "function" && cap.getPlatform() !== "web");
+  }
+  function isAndroidRuntime() {
+    const cap = window.Capacitor;
+    return typeof cap?.getPlatform === "function" && cap.getPlatform() === "android";
+  }
+  var NATIVE_LIMIT = {
+    noPlugin: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u52A0\u8F7D\u4FDD\u5B58\u63D2\u4EF6\uFF0C\u6587\u4EF6\u672A\u4FDD\u5B58",
+    /* 卡 055（P1=A）**口径更正**：zip **已经能存**（原生二进制分块写入）⇒ 这句只在「原生壳里没有二进制
+     * 写入能力」时出现（老 APK / 插件未注册）。接线后「暂不支持 zip」已是**假话** ⇒ 改成如实说**能力边界**
+     * 并指路；卡 011 洞 B 的意图（不静默 + 给替代路径）不变。 */
+    zip: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\uFF08APK\uFF09\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u6539\u7528\u300C\u{1F5BC} \u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09\u300D"
   };
-  var PURIFY_DOM_CONFIG = { ...PURIFY_CONFIG, RETURN_DOM_FRAGMENT: true };
-  var IMAGE_DATA_RE = /^data:image\/(?:png|jpe?g|gif|webp);base64,/i;
-  var DANGEROUS_SCHEME_RE = /^(?:javascript|vbscript|data)\s*:/i;
-  var EXTERNAL_LINK_RE = /^https?:/i;
-  var hookInstalled = false;
-  function globalApi(name) {
-    return typeof window === "undefined" ? void 0 : window[name];
+  var DOWNLOAD_SUBDIR = "WenZhuanMD";
+  var DOWNLOAD_DIR_PATH = "Download/" + DOWNLOAD_SUBDIR;
+  var DOWNLOAD_DIR_DISPLAY = "\u4E0B\u8F7D/" + DOWNLOAD_SUBDIR;
+  var NATIVE_SAVED = "\u5DF2\u4FDD\u5B58\u5230\u300C" + DOWNLOAD_DIR_DISPLAY + "\u300D\uFF1A";
+  function baseName(fileName) {
+    return (fileName || "doc2md").replace(/\.[^.]+$/, "") || "doc2md";
   }
-  function markedApi() {
-    return globalApi("marked");
+  var MARKDOWN_MIME = "text/markdown;charset=utf-8";
+
+  // src/ui/diag.js
+  var DIAG_MAX = 200;
+  var diagLog = [];
+  function diag(kind, msg) {
+    const t = (/* @__PURE__ */ new Date()).toLocaleTimeString("zh-CN", { hour12: false });
+    diagLog.push(t + " " + kind + (msg ? " " + msg : ""));
+    if (diagLog.length > DIAG_MAX) diagLog.shift();
   }
-  function purifyApi() {
-    return globalApi("DOMPurify");
+  function diagBoot() {
+    const ver = ((document.getElementById("versionText") || {}).textContent || "").replace(/\s+/g, " ").trim();
+    diag("boot", "version=" + (ver || "?") + " runtime=" + (isNativeRuntime() ? "native" : "web"));
+    const ua = String(navigator.userAgent || "");
+    diag("env", "ua=" + (ua.length > 120 ? ua.slice(0, 120) + "\u2026" : ua));
+    diag("env", "viewport=" + window.innerWidth + "x" + window.innerHeight + " dpr=" + (window.devicePixelRatio || 1));
   }
-  function paddingOf(payload) {
-    if (payload.endsWith("==")) return 2;
-    return payload.endsWith("=") ? 1 : 0;
+  function buildDiagLog() {
+    const head = ["doc2md \u8BCA\u65AD\u65E5\u5FD7", "\u751F\u6210\u65F6\u95F4: " + (/* @__PURE__ */ new Date()).toLocaleString("zh-CN", { hour12: false }), "--- \u4E8B\u4EF6 ---"];
+    return head.concat(diagLog.length ? diagLog.slice() : ["(\u65E0\u4E8B\u4EF6\u8BB0\u5F55)"]).join("\n") + "\n";
   }
-  function dataUriBytes(uri) {
-    const comma = uri.indexOf(",");
-    if (comma < 0) return 0;
-    const payload = uri.slice(comma + 1);
-    return Math.floor(payload.length * 3 / 4) - paddingOf(payload);
-  }
-  function imageAllowed(src) {
-    return IMAGE_DATA_RE.test(src) && dataUriBytes(src) <= IMAGE_MAX_BYTES;
-  }
-  function altSuffix(alt) {
-    return alt ? "\uFF08" + alt + "\uFF09" : "";
-  }
-  function placeholderText(src, alt) {
-    if (src.startsWith("data:")) return "\u{1F5BC} \u56FE\u7247\u8D85\u8FC7 2 MB \u6216\u683C\u5F0F\u4E0D\u652F\u6301\uFF0C\u672A\u663E\u793A" + altSuffix(alt);
-    return "\u{1F5BC} " + (alt || "\u56FE\u7247") + "\uFF08\u5916\u94FE/\u672C\u5730\u6587\u4EF6\uFF0C\u9884\u89C8\u672A\u52A0\u8F7D\uFF09";
-  }
-  function replaceImages(fragment) {
-    const images = Array.from(fragment.querySelectorAll("img"));
-    for (const img of images) {
-      const src = String(img.getAttribute("src") || "").trim();
-      if (imageAllowed(src)) continue;
-      const alt = String(img.getAttribute("alt") || "").trim();
-      const span = document.createElement("span");
-      span.className = "md-img-placeholder";
-      span.setAttribute("role", "img");
-      span.textContent = placeholderText(src, alt);
-      img.replaceWith(span);
-    }
-  }
-  function sanitizeAnchor(anchor) {
-    const href = String(anchor.getAttribute("href") || "").trim();
-    if (!href || DANGEROUS_SCHEME_RE.test(href)) {
-      anchor.removeAttribute("href");
-      return;
-    }
-    if (EXTERNAL_LINK_RE.test(href)) {
-      anchor.setAttribute("target", "_blank");
-      anchor.setAttribute("rel", "noopener noreferrer");
-    }
-  }
-  function sanitizeImage(img) {
-    img.removeAttribute("srcset");
-    img.removeAttribute("sizes");
-    const src = String(img.getAttribute("src") || "").trim();
-    if (imageAllowed(src)) return;
-    img.removeAttribute("src");
-    img.setAttribute("alt", img.getAttribute("alt") || "\u56FE\u7247\u672A\u52A0\u8F7D");
-    img.classList.add("md-img-blocked");
-  }
-  function isCheckbox(input) {
-    return String(input.getAttribute("type") || "").trim().toLowerCase() === "checkbox";
-  }
-  function dropMediaContainers(root) {
-    for (const el of Array.from(root.querySelectorAll("video, audio, source, track"))) el.remove();
-    for (const pic of Array.from(root.querySelectorAll("picture"))) {
-      const img = pic.querySelector("img");
-      if (img) pic.replaceWith(img);
-      else pic.remove();
-    }
-  }
-  function stripResourceAttrs(root) {
-    for (const el of Array.from(root.querySelectorAll("*"))) {
-      el.removeAttribute("poster");
-      el.removeAttribute("srcset");
-      el.removeAttribute("sizes");
-      if (el.tagName !== "IMG") el.removeAttribute("src");
-    }
-  }
-  function blockUnsafeImages(root) {
-    for (const img of Array.from(root.querySelectorAll("img"))) {
-      const src = String(img.getAttribute("src") || "").trim();
-      if (imageAllowed(src)) continue;
-      img.removeAttribute("src");
-      img.setAttribute("alt", img.getAttribute("alt") || "\u56FE\u7247\u672A\u52A0\u8F7D");
-      img.classList.add("md-img-blocked");
-    }
-  }
-  function keepCheckboxInputsOnly(root) {
-    for (const input of Array.from(root.querySelectorAll("input"))) {
-      if (!isCheckbox(input)) input.remove();
-    }
-  }
-  function enforceResourcePolicy(root) {
-    dropMediaContainers(root);
-    stripResourceAttrs(root);
-    blockUnsafeImages(root);
-    keepCheckboxInputsOnly(root);
-  }
-  function installSanitizeHook(purifier) {
-    if (hookInstalled || typeof purifier.addHook !== "function") return;
-    purifier.addHook("afterSanitizeAttributes", (node) => {
-      if (node.tagName === "A") sanitizeAnchor(node);
-      else if (node.tagName === "IMG") sanitizeImage(node);
-    });
-    hookInstalled = true;
-  }
-  var DATA_URI_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
-  function textCost(text) {
-    let cost = text.length;
-    DATA_URI_RE.lastIndex = 0;
-    let m;
-    while (m = DATA_URI_RE.exec(text)) cost -= m[0].length;
-    return cost;
-  }
-  function fenceMark(line) {
-    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    return m ? { char: m[1][0], len: m[1].length } : null;
-  }
-  function fenceStateOf(line, fence) {
-    const fm = fenceMark(line);
-    if (!fm) return fence;
-    if (!fence) return { char: fm.char, len: fm.len };
-    if (fm.char === fence.char && fm.len >= fence.len) return null;
-    return fence;
-  }
-  function nextLineIsTable(source, lineEnd) {
-    if (lineEnd >= source.length) return false;
-    const nextEnd = source.indexOf("\n", lineEnd + 1);
-    const next = source.slice(lineEnd + 1, nextEnd < 0 ? source.length : nextEnd);
-    return /^\s*\|/.test(next);
-  }
-  function lineIsTable(line) {
-    return /^\s*\|/.test(line);
-  }
-  function lineIsListItem(line) {
-    return /^\s*(?:[-*+]|\d+[.)])\s+/.test(line);
-  }
-  function inlineMarksOf(line) {
-    return line.split("**").length - 1 + (line.split("](").length - 1);
-  }
-  function forceInlineBoundary(source, start, budget) {
-    const target = Math.min(source.length, start + budget);
-    let marks = 0;
-    for (let i = start; i < target - 1; i += 1) {
-      if (source[i] === "*" && source[i + 1] === "*") {
-        marks += 1;
-        if (marks >= SEGMENT_INLINE_MARKS) return i + 2;
-        i += 1;
-      }
-    }
-    let end = target;
-    const code = source.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319) end -= 1;
-    return Math.max(start + 1, end);
-  }
-  function segmentBudgetReached(st) {
-    return st.cost >= st.limit || st.blocks >= SEGMENT_BLOCKS || st.tableRows >= SEGMENT_TABLE_ROWS || st.marks >= SEGMENT_INLINE_MARKS;
-  }
-  function segmentOverLimit(st) {
-    return st.cost > st.limit * 2 || st.blocks > SEGMENT_BLOCKS * 1.5 || st.tableRows > SEGMENT_TABLE_ROWS * 1.5 || st.marks > SEGMENT_INLINE_MARKS * 1.5;
-  }
-  function blankCut(st, line, lineEnd, sourceLength) {
-    if (st.fence || line.trim() !== "") return -1;
-    st.blocks += 1;
-    return segmentBudgetReached(st) ? Math.min(lineEnd + 1, sourceLength) : -1;
-  }
-  function trackLine(st, line, lineEnd, sourceLength, source) {
-    const inTable = !st.fence && lineIsTable(line);
-    if (inTable) st.tableRows += 1;
-    st.marks += inlineMarksOf(line);
-    st.cost += textCost(line) + 1;
-    if (!st.fence && lineEnd < sourceLength && !nextLineIsTable(source, lineEnd)) st.lastLineBreak = lineEnd + 1;
-    return inTable;
-  }
-  function consumeSegmentLine(st, line, lineEnd, sourceLength, source) {
-    st.fence = fenceStateOf(line, st.fence);
-    const blank = blankCut(st, line, lineEnd, sourceLength);
-    if (blank > 0) return blank;
-    const inTable = trackLine(st, line, lineEnd, sourceLength, source);
-    if (!st.fence && segmentOverLimit(st)) {
-      if (st.lastLineBreak > st.start) return st.lastLineBreak;
-      if (inTable && lineEnd < sourceLength) return lineEnd + 1;
-    }
-    return -1;
-  }
-  function scanSegment(source, start, limit) {
-    const st = { start, limit, cost: 0, blocks: 0, tableRows: 0, marks: 0, fence: null, lastLineBreak: -1, sawNewline: false, i: start };
-    while (st.i < source.length) {
-      let lineEnd = source.indexOf("\n", st.i);
-      if (lineEnd < 0) lineEnd = source.length;
-      else st.sawNewline = true;
-      const cut = consumeSegmentLine(st, source.slice(st.i, lineEnd), lineEnd, source.length, source);
-      if (cut > start) return cut;
-      st.i = lineEnd + 1;
-    }
-    return -1;
-  }
-  function findSegmentEnd(source, start, budget) {
-    const limit = Math.max(1024, budget | 0);
-    const singleLine = source.indexOf("\n", start) < 0;
-    if (singleLine) {
-      const rest = source.slice(start).trim();
-      if (/^!?\[[^\]]*\]\([^)\n]*\)$/.test(rest)) return source.length;
-    }
-    const cut = scanSegment(source, start, limit);
-    if (cut > start) return cut;
-    if (singleLine) return forceInlineBoundary(source, start, limit);
-    return source.length;
-  }
-  function collectRefDefinitions(source) {
-    const defs = [];
-    let fence = null;
-    let i = 0;
-    while (i < source.length) {
-      let end = source.indexOf("\n", i);
-      if (end < 0) end = source.length;
-      const line = source.slice(i, end);
-      const nextFence = fenceStateOf(line, fence);
-      if (!fence && /^ {0,3}\[[^\]]+\]:\s*\S+/.test(line)) defs.push(line);
-      fence = nextFence;
-      i = end + 1;
-    }
-    return defs.length ? defs.join("\n") + "\n" : "";
-  }
-  function splitNote(source, end) {
-    const before = source.slice(0, end).trimEnd().split("\n").pop() || "";
-    const after = source.slice(end).trimStart().split("\n")[0] || "";
-    if (lineIsTable(before) || lineIsTable(after)) return "\uFF08\u5206\u6BB5\u5904\u8868\u683C\u53EF\u80FD\u62C6\u6210\u4E24\u6BB5\uFF0C\u540E\u7EED\u884C\u4ECD\u4F1A\u5B8C\u6574\u663E\u793A\uFF09";
-    if (lineIsListItem(before) && lineIsListItem(after)) return "\uFF08\u5206\u6BB5\u5904\u5217\u8868\u7F16\u53F7\u53EF\u80FD\u91CD\u65B0\u5F00\u59CB\uFF09";
-    return "";
-  }
-  function humanSize(chars) {
-    if (chars >= 1024 * 1024) return (chars / (1024 * 1024)).toFixed(1) + " MB";
-    if (chars >= 1024) return Math.round(chars / 1024) + " KB";
-    return chars + " \u5B57\u7B26";
-  }
-  function truncateSource(source) {
-    if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
-    let end = MAX_SOURCE_CHARS;
-    const code = source.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319) end -= 1;
-    return { text: source.slice(0, end), cut: true };
-  }
-  function renderSegmentHtml(segmentText, defsText) {
-    const marked = markedApi();
-    const purifier = purifyApi();
-    if (!marked || typeof marked.parse !== "function") throw new Error("Markdown \u6E32\u67D3\u5668\u672A\u52A0\u8F7D\uFF08vendor/marked.min.js\uFF09");
-    if (!purifier || typeof purifier.sanitize !== "function") throw new Error("\u6D88\u6BD2\u5668\u672A\u52A0\u8F7D\uFF08vendor/dompurify.min.js\uFF09");
-    installSanitizeHook(purifier);
-    const body = defsText ? defsText + "\n" + segmentText : segmentText;
-    const template = document.createElement("template");
-    template.innerHTML = String(marked.parse(body, { gfm: true, breaks: false, async: false }));
-    replaceImages(template.content);
-    const clean = purifier.sanitize(template.content, PURIFY_DOM_CONFIG);
-    enforceResourcePolicy(clean);
-    const holder = document.createElement("div");
-    holder.appendChild(clean);
-    return holder.innerHTML;
-  }
-  function renderMarkdown(text, opts) {
-    const raw = String(text == null ? "" : text);
-    if (!raw.trim()) return EMPTY_HTML;
-    const limited = truncateSource(raw);
-    const budget = opts && opts.segmentChars || SEGMENT_TEXT_CHARS;
-    const defs = collectRefDefinitions(limited.text);
-    const end = findSegmentEnd(limited.text, 0, budget);
-    let html = renderSegmentHtml(limited.text.slice(0, end), defs);
-    if (end < limited.text.length) {
-      html += '<p class="md-more-note">\uFF08\u5DF2\u6E32\u67D3\u524D ' + humanSize(end) + " / \u5171 " + humanSize(limited.text.length) + "\uFF1B\u70B9\u300C\u7EE7\u7EED\u6E32\u67D3\u300D\u67E5\u770B\u4F59\u4E0B\u5185\u5BB9\uFF0C\u590D\u5236/\u4E0B\u8F7D\u4ECD\u4E3A\u5B8C\u6574\u539F\u6587\uFF09" + splitNote(limited.text, end) + "</p>";
-    }
-    if (limited.cut) html += '<p class="md-cut">' + CUT_HINT + "</p>";
-    return html;
-  }
-  function statusText(pos, total, note) {
-    return "\u5DF2\u6E32\u67D3\u524D " + humanSize(pos) + " / \u5171 " + humanSize(total) + (note || "");
-  }
-  function moreLabel(state2) {
-    const rest = state2.source.length - state2.pos;
-    if (rest <= 0) return "\u5DF2\u5168\u90E8\u6E32\u67D3";
-    if (rest < 1024) return "\u7EE7\u7EED\u6E32\u67D3\uFF08\u5269\u4F59\u7EA6 " + rest + " \u5B57\u7B26\uFF09";
-    return "\u7EE7\u7EED\u6E32\u67D3\uFF08\u5269\u4F59\u7EA6 " + Math.ceil(rest / 1024) + " KB\uFF09";
-  }
-  function renderNextSegment(state2) {
-    const end = findSegmentEnd(state2.source, state2.pos, state2.budget);
-    const html = renderSegmentHtml(state2.source.slice(state2.pos, end), state2.defs);
-    state2.pos = end;
-    state2.note = splitNote(state2.source, end);
-    return html;
-  }
-  function markAllRendered(wrap) {
-    const done = document.createElement("p");
-    done.className = "md-more-status";
-    done.textContent = "\u5DF2\u5168\u90E8\u6E32\u67D3";
-    wrap.replaceWith(done);
-  }
-  function advanceSegment(state2, wrap, status, button) {
-    try {
-      const tpl = document.createElement("template");
-      tpl.innerHTML = renderNextSegment(state2);
-      wrap.parentNode.insertBefore(tpl.content, wrap);
-      if (state2.pos >= state2.source.length) {
-        markAllRendered(wrap);
-      } else {
-        status.textContent = statusText(state2.pos, state2.source.length, state2.note);
-        button.textContent = moreLabel(state2);
-      }
-    } catch (e) {
-      status.textContent = "\u9884\u89C8\u52A0\u8F7D\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF");
-      button.disabled = true;
-    }
-  }
-  function makeMoreControl(state2) {
-    const wrap = document.createElement("div");
-    wrap.className = "md-more-wrap";
-    wrap.innerHTML = '<p class="md-more-status">' + statusText(state2.pos, state2.source.length, state2.note) + "</p>";
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "md-more";
-    button.textContent = moreLabel(state2);
-    wrap.appendChild(button);
-    const status = wrap.querySelector(".md-more-status");
-    button.addEventListener("click", () => advanceSegment(state2, wrap, status, button));
-    return wrap;
-  }
-  function mountPreview(el, text, opts) {
-    if (!el) throw new Error("mountPreview \u9700\u8981\u5BB9\u5668\u5143\u7D20");
-    const raw = String(text == null ? "" : text);
-    el.innerHTML = "";
-    if (!raw.trim()) {
-      el.innerHTML = EMPTY_HTML;
-      return el.innerHTML;
-    }
-    const limited = truncateSource(raw);
-    const budget = opts && opts.segmentChars || SEGMENT_TEXT_CHARS;
-    const state2 = { source: limited.text, budget, pos: 0, defs: collectRefDefinitions(limited.text), note: "" };
-    el.innerHTML = renderNextSegment(state2);
-    if (state2.pos < state2.source.length) el.appendChild(makeMoreControl(state2));
-    if (limited.cut) {
-      const cut = document.createElement("p");
-      cut.className = "md-cut";
-      cut.textContent = CUT_HINT;
-      el.appendChild(cut);
-    }
-    return el.innerHTML;
-  }
+
+  // src/ui/dom.js
+  var $ = (sel) => document.querySelector(sel);
+  var dropzone = $("#dropzone");
+  var fileInput = $("#fileInput");
+  var statusEl = $("#status");
+  var resultsEl = $("#results");
+  var hintEl = $("#hint");
+  var mdViewer = $("#mdViewer");
+  var mdViewerName = $("#mdViewerName");
+  var mdViewerBody = $("#mdViewerBody");
+  var mdViewerClose = $("#mdViewerClose");
+  var mdViewerPreview = $("#mdViewerPreview");
+  var mdViewerRaw = $("#mdViewerRaw");
+  var mdViewerExt = $("#mdViewerExt");
+  var mdViewerCopy = $("#mdViewerCopy");
+  var mdViewerDownload = $("#mdViewerDownload");
+  var searchPage = $("#searchPage");
+  var searchStatus = $("#searchPageStatus");
+  var pickerTitle = $("#pickerTitle");
+  var pickBtn = $("#pickBtn");
+  var resultsPanel = $("#resultsPanel");
+  var resultsCount = $("#resultsCount");
+  var selectAllEl = $("#selectAll");
+  var selectAllBtn = $("#selectAllBtn");
+  var selectedCountEl = $("#selectedCount");
+  var batchBar = $("#batchBar");
+  var batchCount = $("#batchCount");
+  var batchCopy = $("#batchCopy");
+  var batchSave = $("#batchSave");
+  var batchClose = $("#batchClose");
+  var batchSpacer = $("#batchSpacer");
+  var actionSheet = $("#actionSheet");
+  var actionSheetBackdrop = $("#actionSheetBackdrop");
+  var actionSheetPanel = $("#actionSheetPanel");
+  var actionSheetTitle = $("#actionSheetTitle");
+  var actionSheetList = $("#actionSheetList");
+  var navEl = document.querySelector(".navbar");
+  var searchInput = $("#searchPageInput");
+  var searchClear = $("#searchPageClear");
+  var searchList = $("#searchPageList");
+  var searchResults = $("#searchPageResults");
+  var searchCount = $("#searchPageCount");
+  var searchEmpty = $("#searchPageEmpty");
+  var searchBackground = document.querySelectorAll(".appbar, #content, .navbar");
 
   // src/history-store.js
   var LIMIT = 200;
@@ -4047,37 +3762,94 @@ ${xlsxRowsToMd(kept)}`);
     writeChain = Promise.resolve();
   }
 
-  // src/ui.js
-  var $ = (sel) => document.querySelector(sel);
-  var dropzone = $("#dropzone");
-  var fileInput = $("#fileInput");
-  var statusEl = $("#status");
-  var resultsEl = $("#results");
-  var hintEl = $("#hint");
-  var mdViewer = $("#mdViewer");
-  var mdViewerName = $("#mdViewerName");
-  var mdViewerBody = $("#mdViewerBody");
-  var mdViewerClose = $("#mdViewerClose");
-  var mdViewerPreview = $("#mdViewerPreview");
-  var mdViewerRaw = $("#mdViewerRaw");
-  var mdViewerExt = $("#mdViewerExt");
-  var mdViewerCopy = $("#mdViewerCopy");
-  var mdViewerDownload = $("#mdViewerDownload");
-  var searchPage = $("#searchPage");
-  var searchStatus = $("#searchPageStatus");
-  var pickerTitle = $("#pickerTitle");
-  var pickBtn = $("#pickBtn");
-  var resultsPanel = $("#resultsPanel");
-  var resultsCount = $("#resultsCount");
-  var selectAllEl = $("#selectAll");
-  var selectAllBtn = $("#selectAllBtn");
-  var selectedCountEl = $("#selectedCount");
-  var batchBar = $("#batchBar");
-  var batchCount = $("#batchCount");
-  var batchCopy = $("#batchCopy");
-  var batchSave = $("#batchSave");
-  var batchClose = $("#batchClose");
-  var batchSpacer = $("#batchSpacer");
+  // src/ui/fmt.js
+  function fmtSize2(n) {
+    if (n < 1024) return n + " B";
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+    return (n / 1024 / 1024).toFixed(2) + " MB";
+  }
+  function anchorDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3e3);
+  }
+  function renderHighlightedText(el, text, query) {
+    const src = String(text || "");
+    const q = String(query || "").trim();
+    if (!q) {
+      el.textContent = src;
+      return;
+    }
+    const lower = src.toLowerCase();
+    const needle = q.toLowerCase();
+    const frag = document.createDocumentFragment();
+    let start = 0;
+    let idx = lower.indexOf(needle, start);
+    while (idx >= 0) {
+      if (idx > start) frag.appendChild(document.createTextNode(src.slice(start, idx)));
+      const mark = document.createElement("mark");
+      mark.className = "search-hit";
+      mark.textContent = src.slice(idx, idx + needle.length);
+      frag.appendChild(mark);
+      start = idx + needle.length;
+      idx = lower.indexOf(needle, start);
+    }
+    if (start < src.length) frag.appendChild(document.createTextNode(src.slice(start)));
+    el.replaceChildren(frag);
+  }
+  var PREVIEW_MAX_CHARS = 1024 * 1024;
+  var PREVIEW_CUT_HINT = "\uFF08\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09";
+  function truncatePreview(text, max = PREVIEW_MAX_CHARS) {
+    const s = String(text == null ? "" : text);
+    if (s.length <= max) return s;
+    let cut = max;
+    const c = s.charCodeAt(cut - 1);
+    if (c >= 55296 && c <= 56319) cut -= 1;
+    return s.slice(0, cut) + "\n\n" + PREVIEW_CUT_HINT;
+  }
+  var COPY_FLASH_MS = 1500;
+  var copyFlashTimers = /* @__PURE__ */ new WeakMap();
+  function flashCopied(btn) {
+    if (!btn) return;
+    btn.classList.add("is-copied");
+    clearTimeout(copyFlashTimers.get(btn));
+    copyFlashTimers.set(btn, setTimeout(() => btn.classList.remove("is-copied"), COPY_FLASH_MS));
+  }
+  function clearCopiedFlash(btn) {
+    if (!btn) return;
+    clearTimeout(copyFlashTimers.get(btn));
+    btn.classList.remove("is-copied");
+  }
+  function durationText(ms) {
+    const n = Number(ms) || 0;
+    if (n <= 0) return "";
+    if (n < 100) return n + " ms";
+    return (n / 1e3).toFixed(1) + " s";
+  }
+  function metaText(file, result) {
+    const meta = result && result.meta || {};
+    const type = meta.type ? String(meta.type).toUpperCase() : "\u672A\u77E5";
+    const parts = [type, fmtSize2(file.size)];
+    const dur = durationText(meta.elapsedMs);
+    if (dur) parts.push(dur);
+    return parts.join(" \xB7 ");
+  }
+  function makeEl(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== void 0) node.textContent = text;
+    return node;
+  }
+  function prefersReducedMotion() {
+    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  // src/ui/notice.js
   var SVG_NS = "http://www.w3.org/2000/svg";
   var ICON_SHAPES = {
     check: [["path", { d: "m5 12.5 4.5 4.5L19 7" }]],
@@ -4200,41 +3972,6 @@ ${xlsxRowsToMd(kept)}`);
     setStatus(msg, isError);
     showToast(msg, isError);
   }
-  var DIAG_MAX = 200;
-  var diagLog = [];
-  function diag(kind, msg) {
-    const t = (/* @__PURE__ */ new Date()).toLocaleTimeString("zh-CN", { hour12: false });
-    diagLog.push(t + " " + kind + (msg ? " " + msg : ""));
-    if (diagLog.length > DIAG_MAX) diagLog.shift();
-  }
-  function diagBoot() {
-    const ver = ((document.getElementById("versionText") || {}).textContent || "").replace(/\s+/g, " ").trim();
-    diag("boot", "version=" + (ver || "?") + " runtime=" + (isNativeRuntime() ? "native" : "web"));
-    const ua = String(navigator.userAgent || "");
-    diag("env", "ua=" + (ua.length > 120 ? ua.slice(0, 120) + "\u2026" : ua));
-    diag("env", "viewport=" + window.innerWidth + "x" + window.innerHeight + " dpr=" + (window.devicePixelRatio || 1));
-  }
-  function buildDiagLog() {
-    const head = ["doc2md \u8BCA\u65AD\u65E5\u5FD7", "\u751F\u6210\u65F6\u95F4: " + (/* @__PURE__ */ new Date()).toLocaleString("zh-CN", { hour12: false }), "--- \u4E8B\u4EF6 ---"];
-    return head.concat(diagLog.length ? diagLog.slice() : ["(\u65E0\u4E8B\u4EF6\u8BB0\u5F55)"]).join("\n") + "\n";
-  }
-  async function exportDiagLog() {
-    const text = buildDiagLog();
-    const d = /* @__PURE__ */ new Date();
-    const pad = (n) => String(n).padStart(2, "0");
-    const stamp = "" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
-    const name = "doc2md-" + stamp + ".log";
-    const plugin = nativeSavePlugin();
-    if (plugin) {
-      const res = await plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" });
-      diag("export", "native");
-      nativeNotice("\u5DF2\u5BFC\u51FA\u8BCA\u65AD\u65E5\u5FD7\uFF1A" + (res && res.filename || name));
-      return "native";
-    }
-    diag("export", "anchor");
-    anchorDownload(new Blob([text], { type: "text/plain;charset=utf-8" }), name);
-    return "anchor";
-  }
   function nextPaint() {
     return new Promise((resolve) => {
       requestAnimationFrame(() => setTimeout(resolve, 0));
@@ -4247,11 +3984,6 @@ ${xlsxRowsToMd(kept)}`);
     preflightNotice(msg);
     await nextPaint();
   });
-  function fmtSize2(n) {
-    if (n < 1024) return n + " B";
-    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
-    return (n / 1024 / 1024).toFixed(2) + " MB";
-  }
   async function copyText(text, btn) {
     try {
       await navigator.clipboard.writeText(text);
@@ -4282,53 +4014,45 @@ ${xlsxRowsToMd(kept)}`);
       btn.replaceChildren(...oldNodes);
     }, 1500);
   }
-  function anchorDownload(blob, filename) {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 3e3);
-  }
-  function nativePluginObject() {
-    const cap = typeof window === "undefined" ? null : window.Capacitor;
-    const plugins = cap && cap.Plugins;
-    return plugins && plugins.Doc2mdNative || null;
-  }
-  function nativeSavePlugin() {
-    const p = nativePluginObject();
-    return p && typeof p.saveText === "function" ? p : null;
-  }
-  function nativeBinaryPlugin() {
-    const p = nativePluginObject();
-    const usable = p && typeof p.beginBinary === "function" && typeof p.appendBinary === "function" && typeof p.endBinary === "function";
-    return usable ? p : null;
-  }
-  function isNativeRuntime() {
-    const cap = typeof window === "undefined" ? null : window.Capacitor;
-    return Boolean(cap && typeof cap.getPlatform === "function" && cap.getPlatform() !== "web");
-  }
-  function isAndroidRuntime() {
-    const cap = window.Capacitor;
-    return typeof cap?.getPlatform === "function" && cap.getPlatform() === "android";
-  }
-  var NATIVE_LIMIT = {
-    noPlugin: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u52A0\u8F7D\u4FDD\u5B58\u63D2\u4EF6\uFF0C\u6587\u4EF6\u672A\u4FDD\u5B58",
-    /* 卡 055（P1=A）**口径更正**：zip **已经能存**（原生二进制分块写入）⇒ 这句只在「原生壳里没有二进制
-     * 写入能力」时出现（老 APK / 插件未注册）。接线后「暂不支持 zip」已是**假话** ⇒ 改成如实说**能力边界**
-     * 并指路；卡 011 洞 B 的意图（不静默 + 给替代路径）不变。 */
-    zip: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\uFF08APK\uFF09\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u6539\u7528\u300C\u{1F5BC} \u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09\u300D"
+
+  // src/ui/state.js
+  var state2 = {
+    openRowMenu: null,
+    activeTabName: "convert",
+    recordSkipNote: "",
+    searchRecordButton: null,
+    recordHistory: null,
+    saveSummary: null,
+    refreshFilesPanel: null,
+    closeRowMenu: null,
+    paintSearchButton: null,
+    closeSearchPage: null,
+    filesEls: null,
+    showingResultSearch: null,
+    paintSearchSummary: null,
+    paintSessionResult: null,
+    shareMimeOf: null,
+    activateTab: null
   };
-  var DOWNLOAD_SUBDIR = "WenZhuanMD";
-  var DOWNLOAD_DIR_PATH = "Download/" + DOWNLOAD_SUBDIR;
-  var DOWNLOAD_DIR_DISPLAY = "\u4E0B\u8F7D/" + DOWNLOAD_SUBDIR;
-  var NATIVE_SAVED = "\u5DF2\u4FDD\u5B58\u5230\u300C" + DOWNLOAD_DIR_DISPLAY + "\u300D\uFF1A";
-  function baseName(fileName) {
-    return (fileName || "doc2md").replace(/\.[^.]+$/, "") || "doc2md";
+
+  // src/ui/save.js
+  async function exportDiagLog() {
+    const text = buildDiagLog();
+    const d = /* @__PURE__ */ new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = "" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    const name = "doc2md-" + stamp + ".log";
+    const plugin = nativeSavePlugin();
+    if (plugin) {
+      const res = await plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" });
+      diag("export", "native");
+      nativeNotice("\u5DF2\u5BFC\u51FA\u8BCA\u65AD\u65E5\u5FD7\uFF1A" + (res && res.filename || name));
+      return "native";
+    }
+    diag("export", "anchor");
+    anchorDownload(new Blob([text], { type: "text/plain;charset=utf-8" }), name);
+    return "anchor";
   }
-  var MARKDOWN_MIME = "text/markdown;charset=utf-8";
   async function saveTextArtifact(text, fileName, mime = MARKDOWN_MIME) {
     return persistMarkdown(text, fileName, mime);
   }
@@ -4341,7 +4065,7 @@ ${xlsxRowsToMd(kept)}`);
       if (row) row.savedMarkdown = { uri: res?.uri, name };
       diag("save", "native");
       nativeNotice(NATIVE_SAVED + name);
-      await recordHistory(res, "md");
+      await state2.recordHistory(res, "md");
       return "native";
     }
     if (isNativeRuntime()) {
@@ -4375,253 +4099,12 @@ ${xlsxRowsToMd(kept)}`);
       }
     }
     const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : "\u6D4F\u89C8\u5668\u4E0B\u8F7D\u76EE\u5F55";
-    const note = recordSkipNote;
-    recordSkipNote = "";
-    const msg = saveSummary(ok, failed, where, note);
+    const note = state2.recordSkipNote;
+    state2.recordSkipNote = "";
+    const msg = state2.saveSummary(ok, failed, where, note);
     setStatus(msg, failed > 0 || Boolean(note));
     if (isNativeRuntime()) showToast(msg, failed > 0);
     return { ok, failed };
-  }
-  var resultRows = [];
-  var nextRowId = 1;
-  var openRowMenu = null;
-  var batchCopyPending = false;
-  var batchSavePending = false;
-  var actionSheet = $("#actionSheet");
-  var actionSheetBackdrop = $("#actionSheetBackdrop");
-  var actionSheetPanel = $("#actionSheetPanel");
-  var actionSheetTitle = $("#actionSheetTitle");
-  var actionSheetList = $("#actionSheetList");
-  var SHEET_DISMISS_PX = 72;
-  var SHEET_DISMISS_V = 0.55;
-  var sheetSettleTimer = null;
-  var sheetDrag = null;
-  function clearSheetSettleTimer() {
-    if (!sheetSettleTimer) return;
-    clearTimeout(sheetSettleTimer);
-    sheetSettleTimer = null;
-  }
-  function scheduleSheetSettled() {
-    clearSheetSettleTimer();
-    if (!actionSheet || !actionSheetPanel) return;
-    const finish = () => {
-      clearSheetSettleTimer();
-      if (openRowMenu && actionSheet.classList.contains("open") && !actionSheet.classList.contains("dragging")) {
-        actionSheet.classList.add("settled");
-      }
-    };
-    actionSheetPanel.addEventListener("transitionend", (e) => {
-      if (e.target === actionSheetPanel && e.propertyName === "transform") finish();
-    }, { once: true });
-    sheetSettleTimer = setTimeout(finish, 280);
-  }
-  function selectedRows() {
-    return resultRows.filter((r) => r.selected);
-  }
-  function selectedSuccessRows() {
-    return resultRows.filter((r) => r.selected && r.success);
-  }
-  function resetSheetVisualState() {
-    if (actionSheetPanel) actionSheetPanel.style.transform = "";
-    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
-  }
-  function closeRowMenu(restoreFocus = false) {
-    if (!openRowMenu) return;
-    const { btn } = openRowMenu;
-    clearSheetSettleTimer();
-    sheetDrag = null;
-    if (actionSheet) {
-      actionSheet.hidden = true;
-      actionSheet.classList.remove("open", "settled", "dragging");
-    }
-    resetSheetVisualState();
-    if (actionSheetList) actionSheetList.replaceChildren();
-    btn.setAttribute("aria-expanded", "false");
-    openRowMenu = null;
-    if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
-  }
-  function syncBatchActions() {
-    const hasSelectedSuccess = selectedSuccessRows().length > 0;
-    batchCopy.disabled = batchCopyPending || !hasSelectedSuccess;
-    batchSave.disabled = batchSavePending || !hasSelectedSuccess;
-  }
-  function syncBatchBar() {
-    const selected = selectedRows();
-    selectedCountEl.textContent = String(selected.length);
-    batchCount.textContent = String(selected.length);
-    const show = selected.length > 0;
-    batchBar.hidden = !show;
-    syncBatchActions();
-    batchSpacer.style.height = show ? batchBar.offsetHeight + "px" : "0px";
-    document.body.classList.toggle("has-batch", show);
-  }
-  function syncSelectAll() {
-    const visible = resultRows.filter((r) => r.success && !r.el.hidden);
-    const selected = visible.filter((r) => r.selected).length;
-    const all = visible.length > 0 && selected === visible.length;
-    selectAllEl.checked = all;
-    selectAllEl.indeterminate = selected > 0 && selected < visible.length;
-    selectAllBtn.textContent = all ? "\u53D6\u6D88\u5168\u9009" : "\u5168\u9009";
-  }
-  function renderHighlightedText(el, text, query) {
-    const src = String(text || "");
-    const q = String(query || "").trim();
-    if (!q) {
-      el.textContent = src;
-      return;
-    }
-    const lower = src.toLowerCase();
-    const needle = q.toLowerCase();
-    const frag = document.createDocumentFragment();
-    let start = 0;
-    let idx = lower.indexOf(needle, start);
-    while (idx >= 0) {
-      if (idx > start) frag.appendChild(document.createTextNode(src.slice(start, idx)));
-      const mark = document.createElement("mark");
-      mark.className = "search-hit";
-      mark.textContent = src.slice(idx, idx + needle.length);
-      frag.appendChild(mark);
-      start = idx + needle.length;
-      idx = lower.indexOf(needle, start);
-    }
-    if (start < src.length) frag.appendChild(document.createTextNode(src.slice(start)));
-    el.replaceChildren(frag);
-  }
-  function paintSearchChrome() {
-    const searching = showingResultSearch();
-    const query = searching ? searchInput.value.trim() : "";
-    const folded = query.toLowerCase();
-    let visibleCount = 0;
-    for (const row of resultRows) {
-      row.el.hidden = !row.file.name.toLowerCase().includes(folded);
-      if (row.nameEl) renderHighlightedText(row.nameEl, row.file.name, query);
-      if (!row.el.hidden) visibleCount += 1;
-    }
-    document.body.classList.toggle("few-results", visibleCount < 2 && !searching);
-    resultsEl.hidden = visibleCount === 0;
-    if (searching) paintSearchSummary(visibleCount, query);
-  }
-  var lastHasResults = false;
-  var sextantIgniteTimer = 0;
-  function playSextantIgnite(stage) {
-    if (!stage || prefersReducedMotion()) return;
-    clearTimeout(sextantIgniteTimer);
-    stage.classList.remove("is-igniting");
-    stage.getBoundingClientRect();
-    stage.classList.add("is-igniting");
-    sextantIgniteTimer = setTimeout(() => stage.classList.remove("is-igniting"), 1150);
-  }
-  function syncOrionStage(hasResults) {
-    const entering = hasResults && !lastHasResults;
-    lastHasResults = hasResults;
-    const stage = document.getElementById("resultsArtStage");
-    if (!stage) return;
-    if (hasResults) {
-      if (entering) playSextantIgnite(stage);
-      return;
-    }
-    clearTimeout(sextantIgniteTimer);
-    stage.classList.remove("is-igniting");
-  }
-  function updateResultsChrome() {
-    paintSearchButton(filesEls());
-    const hasResults = resultRows.length > 0;
-    resultsPanel.hidden = !hasResults;
-    paintSessionResult();
-    hintEl.style.display = "none";
-    document.body.classList.toggle("has-results", hasResults);
-    syncOrionStage(hasResults);
-    paintSearchChrome();
-    if (pickerTitle) pickerTitle.textContent = hasResults ? "\u7EE7\u7EED\u6DFB\u52A0\u6587\u6863" : "\u9009\u62E9\u6587\u6863";
-    if (pickBtn) pickBtn.textContent = hasResults ? "\u7EE7\u7EED\u6DFB\u52A0\u6587\u6863" : "\u9009\u62E9\u6587\u4EF6";
-    resultsCount.textContent = "\u5DF2\u5B8C\u6210 " + resultRows.length + " \u4E2A\u6587\u4EF6";
-    syncSelectAll();
-    syncBatchBar();
-  }
-  function setRowSelected(row, on, defer) {
-    row.selected = on;
-    row.checkbox.checked = on;
-    row.el.classList.toggle("selected", on);
-    if (!defer) updateResultsChrome();
-  }
-  function toggleAllVisible(on) {
-    for (const row of resultRows) {
-      if (row.success && !row.el.hidden) setRowSelected(row, on, true);
-    }
-    updateResultsChrome();
-  }
-  function clearSelection() {
-    for (const row of resultRows) setRowSelected(row, false, true);
-    updateResultsChrome();
-  }
-  async function copySelected() {
-    const rows = selectedSuccessRows();
-    if (!rows.length) return;
-    const text = rows.length === 1 ? rows[0].text : rows.map((r) => "===== " + r.file.name + " =====\n\n" + r.text).join("\n\n");
-    batchCopyPending = true;
-    syncBatchActions();
-    try {
-      await copyText(text, batchCopy);
-      setStatus("\u5DF2\u590D\u5236 " + rows.length + " \u4E2A\u6587\u4EF6\u7684\u5185\u5BB9" + (rows.length > 1 ? "\uFF08\u6309\u6587\u4EF6\u540D\u5206\u6BB5\uFF09" : ""), false, "check");
-    } catch {
-      setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true);
-    } finally {
-      batchCopyPending = false;
-      syncBatchActions();
-    }
-  }
-  async function saveSelected() {
-    const rows = selectedSuccessRows();
-    if (!rows.length) return;
-    batchSavePending = true;
-    syncBatchActions();
-    try {
-      await saveAllArtifacts(rows.map((row) => ({ text: row.text, fileName: row.file.name, row })));
-    } catch {
-      setStatus("\u6279\u91CF\u4FDD\u5B58\u5931\u8D25", true);
-    } finally {
-      batchSavePending = false;
-      syncBatchActions();
-    }
-  }
-  function revealResultsTail() {
-    const cards = resultsEl.querySelectorAll(".card");
-    const card = cards[cards.length - 1];
-    if (!card) return;
-    const r = card.getBoundingClientRect();
-    const vh = window.innerHeight || 0;
-    if (r.top >= 0 && r.bottom <= vh) return;
-    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }
-  function renderBatchSave() {
-    revealResultsTail();
-    updateResultsChrome();
-  }
-  function initResultsControls() {
-    fileInput.addEventListener("change", beginResultBatch, true);
-    if (typeof window !== "undefined") window.addEventListener("drop", beginResultBatch, true);
-    selectAllEl.addEventListener("change", () => toggleAllVisible(selectAllEl.checked));
-    selectAllBtn.addEventListener("click", () => {
-      const visible = resultRows.filter((r) => r.success && !r.el.hidden);
-      const all = visible.length > 0 && visible.every((r) => r.selected);
-      toggleAllVisible(!all);
-    });
-    batchCopy.addEventListener("click", () => {
-      copySelected().catch(() => {
-      });
-    });
-    batchSave.addEventListener("click", () => {
-      saveSelected().catch(() => {
-      });
-    });
-    batchClose.addEventListener("click", clearSelection);
-    initActionSheet();
-    document.addEventListener("click", (e) => {
-      if (openRowMenu && !e.target.closest(".sheet") && !e.target.closest(".row-menu-btn")) closeRowMenu();
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && openRowMenu) closeRowMenu(true);
-    });
   }
   var ASSET_FAIL_TEXT = {
     zip: { verb: "\u6253\u5305", tail: "\u5176\u4F59\u56FE\u7247\u5DF2\u7167\u5E38\u6253\u5305" },
@@ -4663,7 +4146,7 @@ ${xlsxRowsToMd(kept)}`);
       const res = await plugin.endBinary({ commit: true });
       started = false;
       nativeNotice(NATIVE_SAVED + (res && res.filename || filename));
-      await recordHistory(res, "zip");
+      await state2.recordHistory(res, "zip");
       return "native";
     } catch (e) {
       if (started) {
@@ -4793,16 +4276,397 @@ ${xlsxRowsToMd(kept)}`);
     reportAssetFailures(btn, failed, "embed");
     await downloadMarkdown(md, fileName, row);
   }
-  var PREVIEW_MAX_CHARS = 1024 * 1024;
-  var PREVIEW_CUT_HINT = "\uFF08\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09";
-  function truncatePreview(text, max = PREVIEW_MAX_CHARS) {
-    const s = String(text == null ? "" : text);
-    if (s.length <= max) return s;
-    let cut = max;
-    const c = s.charCodeAt(cut - 1);
-    if (c >= 55296 && c <= 56319) cut -= 1;
-    return s.slice(0, cut) + "\n\n" + PREVIEW_CUT_HINT;
+
+  // src/markdown-preview.js
+  var MAX_SOURCE_CHARS = 4 * 1024 * 1024;
+  var SEGMENT_TEXT_CHARS = 256 * 1024;
+  var SEGMENT_BLOCKS = 900;
+  var SEGMENT_TABLE_ROWS = 240;
+  var SEGMENT_INLINE_MARKS = 12e3;
+  var IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+  var CUT_HINT = "\uFF08\u6E32\u67D3\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09";
+  var EMPTY_HTML = '<p class="md-empty">\uFF08\u7A7A\u5185\u5BB9\uFF09</p>';
+  var FORBIDDEN_TAGS = [
+    "script",
+    "style",
+    "iframe",
+    "object",
+    "embed",
+    "form",
+    "link",
+    "meta",
+    "svg",
+    "math",
+    // R1（2026-10-20 对抗测试 P0）：媒体容器一律禁 —— video/audio/source/track/picture
+    // 会把 src/srcset/poster 带进 DOM，浏览器在解析后立刻发外域 GET（7 类泄漏面里的 6 类）。
+    "video",
+    "audio",
+    "source",
+    "track",
+    "picture"
+  ];
+  var PURIFY_CONFIG = {
+    FORBID_TAGS: FORBIDDEN_TAGS,
+    FORBID_ATTR: ["style"],
+    ALLOW_DATA_ATTR: false,
+    USE_PROFILES: { html: true },
+    ADD_TAGS: ["input"]
+  };
+  var PURIFY_DOM_CONFIG = { ...PURIFY_CONFIG, RETURN_DOM_FRAGMENT: true };
+  var IMAGE_DATA_RE = /^data:image\/(?:png|jpe?g|gif|webp);base64,/i;
+  var DANGEROUS_SCHEME_RE = /^(?:javascript|vbscript|data)\s*:/i;
+  var EXTERNAL_LINK_RE = /^https?:/i;
+  var hookInstalled = false;
+  function globalApi(name) {
+    return typeof window === "undefined" ? void 0 : window[name];
   }
+  function markedApi() {
+    return globalApi("marked");
+  }
+  function purifyApi() {
+    return globalApi("DOMPurify");
+  }
+  function paddingOf(payload) {
+    if (payload.endsWith("==")) return 2;
+    return payload.endsWith("=") ? 1 : 0;
+  }
+  function dataUriBytes(uri) {
+    const comma = uri.indexOf(",");
+    if (comma < 0) return 0;
+    const payload = uri.slice(comma + 1);
+    return Math.floor(payload.length * 3 / 4) - paddingOf(payload);
+  }
+  function imageAllowed(src) {
+    return IMAGE_DATA_RE.test(src) && dataUriBytes(src) <= IMAGE_MAX_BYTES;
+  }
+  function altSuffix(alt) {
+    return alt ? "\uFF08" + alt + "\uFF09" : "";
+  }
+  function placeholderText(src, alt) {
+    if (src.startsWith("data:")) return "\u{1F5BC} \u56FE\u7247\u8D85\u8FC7 2 MB \u6216\u683C\u5F0F\u4E0D\u652F\u6301\uFF0C\u672A\u663E\u793A" + altSuffix(alt);
+    return "\u{1F5BC} " + (alt || "\u56FE\u7247") + "\uFF08\u5916\u94FE/\u672C\u5730\u6587\u4EF6\uFF0C\u9884\u89C8\u672A\u52A0\u8F7D\uFF09";
+  }
+  function replaceImages(fragment) {
+    const images = Array.from(fragment.querySelectorAll("img"));
+    for (const img of images) {
+      const src = String(img.getAttribute("src") || "").trim();
+      if (imageAllowed(src)) continue;
+      const alt = String(img.getAttribute("alt") || "").trim();
+      const span = document.createElement("span");
+      span.className = "md-img-placeholder";
+      span.setAttribute("role", "img");
+      span.textContent = placeholderText(src, alt);
+      img.replaceWith(span);
+    }
+  }
+  function sanitizeAnchor(anchor) {
+    const href = String(anchor.getAttribute("href") || "").trim();
+    if (!href || DANGEROUS_SCHEME_RE.test(href)) {
+      anchor.removeAttribute("href");
+      return;
+    }
+    if (EXTERNAL_LINK_RE.test(href)) {
+      anchor.setAttribute("target", "_blank");
+      anchor.setAttribute("rel", "noopener noreferrer");
+    }
+  }
+  function sanitizeImage(img) {
+    img.removeAttribute("srcset");
+    img.removeAttribute("sizes");
+    const src = String(img.getAttribute("src") || "").trim();
+    if (imageAllowed(src)) return;
+    img.removeAttribute("src");
+    img.setAttribute("alt", img.getAttribute("alt") || "\u56FE\u7247\u672A\u52A0\u8F7D");
+    img.classList.add("md-img-blocked");
+  }
+  function isCheckbox(input) {
+    return String(input.getAttribute("type") || "").trim().toLowerCase() === "checkbox";
+  }
+  function dropMediaContainers(root) {
+    for (const el of Array.from(root.querySelectorAll("video, audio, source, track"))) el.remove();
+    for (const pic of Array.from(root.querySelectorAll("picture"))) {
+      const img = pic.querySelector("img");
+      if (img) pic.replaceWith(img);
+      else pic.remove();
+    }
+  }
+  function stripResourceAttrs(root) {
+    for (const el of Array.from(root.querySelectorAll("*"))) {
+      el.removeAttribute("poster");
+      el.removeAttribute("srcset");
+      el.removeAttribute("sizes");
+      if (el.tagName !== "IMG") el.removeAttribute("src");
+    }
+  }
+  function blockUnsafeImages(root) {
+    for (const img of Array.from(root.querySelectorAll("img"))) {
+      const src = String(img.getAttribute("src") || "").trim();
+      if (imageAllowed(src)) continue;
+      img.removeAttribute("src");
+      img.setAttribute("alt", img.getAttribute("alt") || "\u56FE\u7247\u672A\u52A0\u8F7D");
+      img.classList.add("md-img-blocked");
+    }
+  }
+  function keepCheckboxInputsOnly(root) {
+    for (const input of Array.from(root.querySelectorAll("input"))) {
+      if (!isCheckbox(input)) input.remove();
+    }
+  }
+  function enforceResourcePolicy(root) {
+    dropMediaContainers(root);
+    stripResourceAttrs(root);
+    blockUnsafeImages(root);
+    keepCheckboxInputsOnly(root);
+  }
+  function installSanitizeHook(purifier) {
+    if (hookInstalled || typeof purifier.addHook !== "function") return;
+    purifier.addHook("afterSanitizeAttributes", (node) => {
+      if (node.tagName === "A") sanitizeAnchor(node);
+      else if (node.tagName === "IMG") sanitizeImage(node);
+    });
+    hookInstalled = true;
+  }
+  var DATA_URI_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
+  function textCost(text) {
+    let cost = text.length;
+    DATA_URI_RE.lastIndex = 0;
+    let m;
+    while (m = DATA_URI_RE.exec(text)) cost -= m[0].length;
+    return cost;
+  }
+  function fenceMark(line) {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    return m ? { char: m[1][0], len: m[1].length } : null;
+  }
+  function fenceStateOf(line, fence) {
+    const fm = fenceMark(line);
+    if (!fm) return fence;
+    if (!fence) return { char: fm.char, len: fm.len };
+    if (fm.char === fence.char && fm.len >= fence.len) return null;
+    return fence;
+  }
+  function nextLineIsTable(source, lineEnd) {
+    if (lineEnd >= source.length) return false;
+    const nextEnd = source.indexOf("\n", lineEnd + 1);
+    const next = source.slice(lineEnd + 1, nextEnd < 0 ? source.length : nextEnd);
+    return /^\s*\|/.test(next);
+  }
+  function lineIsTable(line) {
+    return /^\s*\|/.test(line);
+  }
+  function lineIsListItem(line) {
+    return /^\s*(?:[-*+]|\d+[.)])\s+/.test(line);
+  }
+  function inlineMarksOf(line) {
+    return line.split("**").length - 1 + (line.split("](").length - 1);
+  }
+  function forceInlineBoundary(source, start, budget) {
+    const target = Math.min(source.length, start + budget);
+    let marks = 0;
+    for (let i = start; i < target - 1; i += 1) {
+      if (source[i] === "*" && source[i + 1] === "*") {
+        marks += 1;
+        if (marks >= SEGMENT_INLINE_MARKS) return i + 2;
+        i += 1;
+      }
+    }
+    let end = target;
+    const code = source.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319) end -= 1;
+    return Math.max(start + 1, end);
+  }
+  function segmentBudgetReached(st) {
+    return st.cost >= st.limit || st.blocks >= SEGMENT_BLOCKS || st.tableRows >= SEGMENT_TABLE_ROWS || st.marks >= SEGMENT_INLINE_MARKS;
+  }
+  function segmentOverLimit(st) {
+    return st.cost > st.limit * 2 || st.blocks > SEGMENT_BLOCKS * 1.5 || st.tableRows > SEGMENT_TABLE_ROWS * 1.5 || st.marks > SEGMENT_INLINE_MARKS * 1.5;
+  }
+  function blankCut(st, line, lineEnd, sourceLength) {
+    if (st.fence || line.trim() !== "") return -1;
+    st.blocks += 1;
+    return segmentBudgetReached(st) ? Math.min(lineEnd + 1, sourceLength) : -1;
+  }
+  function trackLine(st, line, lineEnd, sourceLength, source) {
+    const inTable = !st.fence && lineIsTable(line);
+    if (inTable) st.tableRows += 1;
+    st.marks += inlineMarksOf(line);
+    st.cost += textCost(line) + 1;
+    if (!st.fence && lineEnd < sourceLength && !nextLineIsTable(source, lineEnd)) st.lastLineBreak = lineEnd + 1;
+    return inTable;
+  }
+  function consumeSegmentLine(st, line, lineEnd, sourceLength, source) {
+    st.fence = fenceStateOf(line, st.fence);
+    const blank = blankCut(st, line, lineEnd, sourceLength);
+    if (blank > 0) return blank;
+    const inTable = trackLine(st, line, lineEnd, sourceLength, source);
+    if (!st.fence && segmentOverLimit(st)) {
+      if (st.lastLineBreak > st.start) return st.lastLineBreak;
+      if (inTable && lineEnd < sourceLength) return lineEnd + 1;
+    }
+    return -1;
+  }
+  function scanSegment(source, start, limit) {
+    const st = { start, limit, cost: 0, blocks: 0, tableRows: 0, marks: 0, fence: null, lastLineBreak: -1, sawNewline: false, i: start };
+    while (st.i < source.length) {
+      let lineEnd = source.indexOf("\n", st.i);
+      if (lineEnd < 0) lineEnd = source.length;
+      else st.sawNewline = true;
+      const cut = consumeSegmentLine(st, source.slice(st.i, lineEnd), lineEnd, source.length, source);
+      if (cut > start) return cut;
+      st.i = lineEnd + 1;
+    }
+    return -1;
+  }
+  function findSegmentEnd(source, start, budget) {
+    const limit = Math.max(1024, budget | 0);
+    const singleLine = source.indexOf("\n", start) < 0;
+    if (singleLine) {
+      const rest = source.slice(start).trim();
+      if (/^!?\[[^\]]*\]\([^)\n]*\)$/.test(rest)) return source.length;
+    }
+    const cut = scanSegment(source, start, limit);
+    if (cut > start) return cut;
+    if (singleLine) return forceInlineBoundary(source, start, limit);
+    return source.length;
+  }
+  function collectRefDefinitions(source) {
+    const defs = [];
+    let fence = null;
+    let i = 0;
+    while (i < source.length) {
+      let end = source.indexOf("\n", i);
+      if (end < 0) end = source.length;
+      const line = source.slice(i, end);
+      const nextFence = fenceStateOf(line, fence);
+      if (!fence && /^ {0,3}\[[^\]]+\]:\s*\S+/.test(line)) defs.push(line);
+      fence = nextFence;
+      i = end + 1;
+    }
+    return defs.length ? defs.join("\n") + "\n" : "";
+  }
+  function splitNote(source, end) {
+    const before = source.slice(0, end).trimEnd().split("\n").pop() || "";
+    const after = source.slice(end).trimStart().split("\n")[0] || "";
+    if (lineIsTable(before) || lineIsTable(after)) return "\uFF08\u5206\u6BB5\u5904\u8868\u683C\u53EF\u80FD\u62C6\u6210\u4E24\u6BB5\uFF0C\u540E\u7EED\u884C\u4ECD\u4F1A\u5B8C\u6574\u663E\u793A\uFF09";
+    if (lineIsListItem(before) && lineIsListItem(after)) return "\uFF08\u5206\u6BB5\u5904\u5217\u8868\u7F16\u53F7\u53EF\u80FD\u91CD\u65B0\u5F00\u59CB\uFF09";
+    return "";
+  }
+  function humanSize(chars) {
+    if (chars >= 1024 * 1024) return (chars / (1024 * 1024)).toFixed(1) + " MB";
+    if (chars >= 1024) return Math.round(chars / 1024) + " KB";
+    return chars + " \u5B57\u7B26";
+  }
+  function truncateSource(source) {
+    if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
+    let end = MAX_SOURCE_CHARS;
+    const code = source.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319) end -= 1;
+    return { text: source.slice(0, end), cut: true };
+  }
+  function renderSegmentHtml(segmentText, defsText) {
+    const marked = markedApi();
+    const purifier = purifyApi();
+    if (!marked || typeof marked.parse !== "function") throw new Error("Markdown \u6E32\u67D3\u5668\u672A\u52A0\u8F7D\uFF08vendor/marked.min.js\uFF09");
+    if (!purifier || typeof purifier.sanitize !== "function") throw new Error("\u6D88\u6BD2\u5668\u672A\u52A0\u8F7D\uFF08vendor/dompurify.min.js\uFF09");
+    installSanitizeHook(purifier);
+    const body = defsText ? defsText + "\n" + segmentText : segmentText;
+    const template = document.createElement("template");
+    template.innerHTML = String(marked.parse(body, { gfm: true, breaks: false, async: false }));
+    replaceImages(template.content);
+    const clean = purifier.sanitize(template.content, PURIFY_DOM_CONFIG);
+    enforceResourcePolicy(clean);
+    const holder = document.createElement("div");
+    holder.appendChild(clean);
+    return holder.innerHTML;
+  }
+  function renderMarkdown(text, opts) {
+    const raw = String(text == null ? "" : text);
+    if (!raw.trim()) return EMPTY_HTML;
+    const limited = truncateSource(raw);
+    const budget = opts && opts.segmentChars || SEGMENT_TEXT_CHARS;
+    const defs = collectRefDefinitions(limited.text);
+    const end = findSegmentEnd(limited.text, 0, budget);
+    let html = renderSegmentHtml(limited.text.slice(0, end), defs);
+    if (end < limited.text.length) {
+      html += '<p class="md-more-note">\uFF08\u5DF2\u6E32\u67D3\u524D ' + humanSize(end) + " / \u5171 " + humanSize(limited.text.length) + "\uFF1B\u70B9\u300C\u7EE7\u7EED\u6E32\u67D3\u300D\u67E5\u770B\u4F59\u4E0B\u5185\u5BB9\uFF0C\u590D\u5236/\u4E0B\u8F7D\u4ECD\u4E3A\u5B8C\u6574\u539F\u6587\uFF09" + splitNote(limited.text, end) + "</p>";
+    }
+    if (limited.cut) html += '<p class="md-cut">' + CUT_HINT + "</p>";
+    return html;
+  }
+  function statusText(pos, total, note) {
+    return "\u5DF2\u6E32\u67D3\u524D " + humanSize(pos) + " / \u5171 " + humanSize(total) + (note || "");
+  }
+  function moreLabel(state3) {
+    const rest = state3.source.length - state3.pos;
+    if (rest <= 0) return "\u5DF2\u5168\u90E8\u6E32\u67D3";
+    if (rest < 1024) return "\u7EE7\u7EED\u6E32\u67D3\uFF08\u5269\u4F59\u7EA6 " + rest + " \u5B57\u7B26\uFF09";
+    return "\u7EE7\u7EED\u6E32\u67D3\uFF08\u5269\u4F59\u7EA6 " + Math.ceil(rest / 1024) + " KB\uFF09";
+  }
+  function renderNextSegment(state3) {
+    const end = findSegmentEnd(state3.source, state3.pos, state3.budget);
+    const html = renderSegmentHtml(state3.source.slice(state3.pos, end), state3.defs);
+    state3.pos = end;
+    state3.note = splitNote(state3.source, end);
+    return html;
+  }
+  function markAllRendered(wrap) {
+    const done = document.createElement("p");
+    done.className = "md-more-status";
+    done.textContent = "\u5DF2\u5168\u90E8\u6E32\u67D3";
+    wrap.replaceWith(done);
+  }
+  function advanceSegment(state3, wrap, status, button) {
+    try {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = renderNextSegment(state3);
+      wrap.parentNode.insertBefore(tpl.content, wrap);
+      if (state3.pos >= state3.source.length) {
+        markAllRendered(wrap);
+      } else {
+        status.textContent = statusText(state3.pos, state3.source.length, state3.note);
+        button.textContent = moreLabel(state3);
+      }
+    } catch (e) {
+      status.textContent = "\u9884\u89C8\u52A0\u8F7D\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF");
+      button.disabled = true;
+    }
+  }
+  function makeMoreControl(state3) {
+    const wrap = document.createElement("div");
+    wrap.className = "md-more-wrap";
+    wrap.innerHTML = '<p class="md-more-status">' + statusText(state3.pos, state3.source.length, state3.note) + "</p>";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "md-more";
+    button.textContent = moreLabel(state3);
+    wrap.appendChild(button);
+    const status = wrap.querySelector(".md-more-status");
+    button.addEventListener("click", () => advanceSegment(state3, wrap, status, button));
+    return wrap;
+  }
+  function mountPreview(el, text, opts) {
+    if (!el) throw new Error("mountPreview \u9700\u8981\u5BB9\u5668\u5143\u7D20");
+    const raw = String(text == null ? "" : text);
+    el.innerHTML = "";
+    if (!raw.trim()) {
+      el.innerHTML = EMPTY_HTML;
+      return el.innerHTML;
+    }
+    const limited = truncateSource(raw);
+    const budget = opts && opts.segmentChars || SEGMENT_TEXT_CHARS;
+    const state3 = { source: limited.text, budget, pos: 0, defs: collectRefDefinitions(limited.text), note: "" };
+    el.innerHTML = renderNextSegment(state3);
+    if (state3.pos < state3.source.length) el.appendChild(makeMoreControl(state3));
+    if (limited.cut) {
+      const cut = document.createElement("p");
+      cut.className = "md-cut";
+      cut.textContent = CUT_HINT;
+      el.appendChild(cut);
+    }
+    return el.innerHTML;
+  }
+
+  // src/ui/viewer.js
   var viewerState = null;
   var viewerTrigger = null;
   function renderViewerError(msg) {
@@ -4857,19 +4721,6 @@ ${xlsxRowsToMd(kept)}`);
     else renderViewerRaw();
     mdViewerBody.dataset.mode = mode;
   }
-  var COPY_FLASH_MS = 1500;
-  var copyFlashTimers = /* @__PURE__ */ new WeakMap();
-  function flashCopied(btn) {
-    if (!btn) return;
-    btn.classList.add("is-copied");
-    clearTimeout(copyFlashTimers.get(btn));
-    copyFlashTimers.set(btn, setTimeout(() => btn.classList.remove("is-copied"), COPY_FLASH_MS));
-  }
-  function clearCopiedFlash(btn) {
-    if (!btn) return;
-    clearTimeout(copyFlashTimers.get(btn));
-    btn.classList.remove("is-copied");
-  }
   var VIEWER_ACTIONS = {
     convert: { copy: true, download: true, copyLabel: "\u590D\u5236 Markdown", downloadLabel: "\u4E0B\u8F7D Markdown" },
     files: { copy: true, download: false, copyLabel: "\u590D\u5236\u539F\u6587", downloadLabel: "\u4E0B\u8F7D\u539F\u6587" },
@@ -4903,18 +4754,18 @@ ${xlsxRowsToMd(kept)}`);
     viewerStatus.textContent = error || "";
     viewerStatus.className = "md-viewer-status" + (error ? " error" : "");
   }
-  function openMarkdownViewer(state2, trigger) {
+  function openMarkdownViewer(state3, trigger) {
     if (!mdViewer) return;
-    viewerState = state2;
-    viewerState.entry = state2.entry || (state2.external ? "external" : "convert");
+    viewerState = state3;
+    viewerState.entry = state3.entry || (state3.external ? "external" : "convert");
     viewerTrigger = trigger || document.activeElement;
-    if (mdViewerName) mdViewerName.textContent = state2.fileName;
-    resetViewerStatus(state2.error);
+    if (mdViewerName) mdViewerName.textContent = state3.fileName;
+    resetViewerStatus(state3.error);
     applyViewerActions(viewerState.entry);
     mdViewer.hidden = false;
     searchPage.inert = true;
     document.body.classList.add("md-viewer-open");
-    renderViewerMode(state2.defaultMode || "preview");
+    renderViewerMode(state3.defaultMode || "preview");
     if (mdViewerClose) mdViewerClose.focus();
   }
   function restoreViewerFocus() {
@@ -4924,7 +4775,7 @@ ${xlsxRowsToMd(kept)}`);
     }
     if (searchPage.hidden) return;
     const recordId = viewerTrigger?.closest(".file-row")?.dataset.id;
-    const target = recordId && searchRecordButton(recordId);
+    const target = recordId && state2.searchRecordButton(recordId);
     (target || searchInput).focus({ preventScroll: true });
   }
   function closeMarkdownViewer() {
@@ -5022,6 +4873,294 @@ ${xlsxRowsToMd(kept)}`);
     setStatus(truncated ? "\u5DF2\u6253\u5F00\uFF08\u5927\u6587\u4EF6\uFF1A\u4EC5\u9884\u89C8\u524D 4 Mi \u5B57\u7B26\uFF09\uFF1A" + name : "\u5DF2\u6253\u5F00\uFF1A" + name);
     return { ok: true, mode, truncated };
   }
+  function copyExternalOriginalNative() {
+    const plugin = nativePluginObject();
+    if (!plugin || typeof plugin.copyPendingOriginal !== "function") return false;
+    plugin.copyPendingOriginal().then((res) => {
+      if (!res || !res.copied) {
+        setStatus("\u6587\u4EF6\u8FC7\u5927\uFF0C\u590D\u5236\u5DF2\u53D6\u6D88 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
+        return;
+      }
+      flashCopied(mdViewerCopy);
+      setStatus(res.verified ? "\u5DF2\u590D\u5236\u539F\u6587\uFF08" + res.chars + " \u5B57\u7B26\uFF0C\u56DE\u8BFB\u6821\u9A8C\u901A\u8FC7\uFF09" : "\u590D\u5236\u540E\u56DE\u8BFB\u4E0D\u4E00\u81F4 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u590D\u6838", !res.verified, res.verified ? "check" : "");
+    }).catch(() => setStatus("\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true));
+    return true;
+  }
+  function copyViewerText() {
+    if (viewerState.truncated) {
+      showToast("\u6587\u4EF6\u8FC7\u5927\uFF1A\u590D\u5236\u4EC5\u652F\u6301 \u22641 MiB\uFF0C\u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6", true);
+      return;
+    }
+    const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
+    const done = viewerState.entry === "files" ? "\u5DF2\u590D\u5236\u539F\u6587" : "\u5DF2\u590D\u5236 Markdown";
+    copyText(text, mdViewerCopy).then(() => showToast(done)).catch(() => showToast("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
+  }
+  function copyViewerRaw() {
+    if (!viewerState) return;
+    if (viewerState.entry === "external" && copyExternalOriginalNative()) return;
+    copyViewerText();
+  }
+  function handleSavedOriginal(res) {
+    const bytes = res && res.bytes || 0;
+    const expected = viewerState && viewerState.sizeKnown ? viewerState.size : -1;
+    if (expected >= 0 && bytes !== expected) {
+      setStatus("\u4FDD\u5B58\u6821\u9A8C\u5931\u8D25\uFF1A\u5199\u5165 " + bytes + " B \u2260 \u6E90 " + expected + " B", true);
+      return;
+    }
+    nativeNotice("\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A" + (res && res.filename || "") + "\uFF08" + fmtSize2(bytes) + "\uFF0C\u5B57\u8282\u6570\u6821\u9A8C\u901A\u8FC7\uFF09");
+  }
+  function saveNativeOriginal() {
+    const plugin = nativePluginObject();
+    if (!plugin || typeof plugin.savePendingOriginal !== "function") {
+      setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
+      return;
+    }
+    plugin.savePendingOriginal().then(handleSavedOriginal).catch((e) => setStatus("\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e && e.message ? e.message : e), true));
+  }
+  function downloadViewerRaw() {
+    if (!viewerState) return;
+    const plugin = nativePluginObject();
+    if (viewerState.entry === "external") {
+      if (plugin && typeof plugin.savePendingOriginal === "function") {
+        saveNativeOriginal();
+        return;
+      }
+      if (viewerState.truncated) {
+        setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
+        return;
+      }
+      saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
+      return;
+    }
+    saveExternalText(markdownNameOf(viewerState.fileName), viewerState.text);
+  }
+  function onViewerKeydown(e) {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    closeMarkdownViewer();
+  }
+  function initMarkdownViewer() {
+    if (!mdViewer) return;
+    if (mdViewerClose) mdViewerClose.addEventListener("click", closeMarkdownViewer);
+    if (mdViewerCopy) mdViewerCopy.addEventListener("click", copyViewerRaw);
+    if (mdViewerDownload) mdViewerDownload.addEventListener("click", downloadViewerRaw);
+    mdViewerPreview?.addEventListener("click", () => renderViewerMode("preview"));
+    mdViewerRaw?.addEventListener("click", () => renderViewerMode("raw"));
+    mdViewer.addEventListener("keydown", onViewerKeydown);
+  }
+
+  // src/ui/results.js
+  var resultRows = [];
+  var nextRowId = 1;
+  var batchCopyPending = false;
+  var batchSavePending = false;
+  var SHEET_DISMISS_PX = 72;
+  var SHEET_DISMISS_V = 0.55;
+  var sheetSettleTimer = null;
+  var sheetDrag = null;
+  function clearSheetSettleTimer() {
+    if (!sheetSettleTimer) return;
+    clearTimeout(sheetSettleTimer);
+    sheetSettleTimer = null;
+  }
+  function scheduleSheetSettled() {
+    clearSheetSettleTimer();
+    if (!actionSheet || !actionSheetPanel) return;
+    const finish = () => {
+      clearSheetSettleTimer();
+      if (state2.openRowMenu && actionSheet.classList.contains("open") && !actionSheet.classList.contains("dragging")) {
+        actionSheet.classList.add("settled");
+      }
+    };
+    actionSheetPanel.addEventListener("transitionend", (e) => {
+      if (e.target === actionSheetPanel && e.propertyName === "transform") finish();
+    }, { once: true });
+    sheetSettleTimer = setTimeout(finish, 280);
+  }
+  function selectedRows() {
+    return resultRows.filter((r) => r.selected);
+  }
+  function selectedSuccessRows() {
+    return resultRows.filter((r) => r.selected && r.success);
+  }
+  function resetSheetVisualState() {
+    if (actionSheetPanel) actionSheetPanel.style.transform = "";
+    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+  }
+  function closeRowMenu(restoreFocus = false) {
+    if (!state2.openRowMenu) return;
+    const { btn } = state2.openRowMenu;
+    clearSheetSettleTimer();
+    sheetDrag = null;
+    if (actionSheet) {
+      actionSheet.hidden = true;
+      actionSheet.classList.remove("open", "settled", "dragging");
+    }
+    resetSheetVisualState();
+    if (actionSheetList) actionSheetList.replaceChildren();
+    btn.setAttribute("aria-expanded", "false");
+    state2.openRowMenu = null;
+    if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
+  }
+  function syncBatchActions() {
+    const hasSelectedSuccess = selectedSuccessRows().length > 0;
+    batchCopy.disabled = batchCopyPending || !hasSelectedSuccess;
+    batchSave.disabled = batchSavePending || !hasSelectedSuccess;
+  }
+  function syncBatchBar() {
+    const selected = selectedRows();
+    selectedCountEl.textContent = String(selected.length);
+    batchCount.textContent = String(selected.length);
+    const show = selected.length > 0;
+    batchBar.hidden = !show;
+    syncBatchActions();
+    batchSpacer.style.height = show ? batchBar.offsetHeight + "px" : "0px";
+    document.body.classList.toggle("has-batch", show);
+  }
+  function syncSelectAll() {
+    const visible = resultRows.filter((r) => r.success && !r.el.hidden);
+    const selected = visible.filter((r) => r.selected).length;
+    const all = visible.length > 0 && selected === visible.length;
+    selectAllEl.checked = all;
+    selectAllEl.indeterminate = selected > 0 && selected < visible.length;
+    selectAllBtn.textContent = all ? "\u53D6\u6D88\u5168\u9009" : "\u5168\u9009";
+  }
+  function paintSearchChrome() {
+    const searching = state2.showingResultSearch();
+    const query = searching ? searchInput.value.trim() : "";
+    const folded = query.toLowerCase();
+    let visibleCount = 0;
+    for (const row of resultRows) {
+      row.el.hidden = !row.file.name.toLowerCase().includes(folded);
+      if (row.nameEl) renderHighlightedText(row.nameEl, row.file.name, query);
+      if (!row.el.hidden) visibleCount += 1;
+    }
+    document.body.classList.toggle("few-results", visibleCount < 2 && !searching);
+    resultsEl.hidden = visibleCount === 0;
+    if (searching) state2.paintSearchSummary(visibleCount, query);
+  }
+  var lastHasResults = false;
+  var sextantIgniteTimer = 0;
+  function playSextantIgnite(stage) {
+    if (!stage || prefersReducedMotion()) return;
+    clearTimeout(sextantIgniteTimer);
+    stage.classList.remove("is-igniting");
+    stage.getBoundingClientRect();
+    stage.classList.add("is-igniting");
+    sextantIgniteTimer = setTimeout(() => stage.classList.remove("is-igniting"), 1150);
+  }
+  function syncOrionStage(hasResults) {
+    const entering = hasResults && !lastHasResults;
+    lastHasResults = hasResults;
+    const stage = document.getElementById("resultsArtStage");
+    if (!stage) return;
+    if (hasResults) {
+      if (entering) playSextantIgnite(stage);
+      return;
+    }
+    clearTimeout(sextantIgniteTimer);
+    stage.classList.remove("is-igniting");
+  }
+  function updateResultsChrome() {
+    state2.paintSearchButton(state2.filesEls());
+    const hasResults = resultRows.length > 0;
+    resultsPanel.hidden = !hasResults;
+    state2.paintSessionResult();
+    hintEl.style.display = "none";
+    document.body.classList.toggle("has-results", hasResults);
+    syncOrionStage(hasResults);
+    paintSearchChrome();
+    if (pickerTitle) pickerTitle.textContent = hasResults ? "\u7EE7\u7EED\u6DFB\u52A0\u6587\u6863" : "\u9009\u62E9\u6587\u6863";
+    if (pickBtn) pickBtn.textContent = hasResults ? "\u7EE7\u7EED\u6DFB\u52A0\u6587\u6863" : "\u9009\u62E9\u6587\u4EF6";
+    resultsCount.textContent = "\u5DF2\u5B8C\u6210 " + resultRows.length + " \u4E2A\u6587\u4EF6";
+    syncSelectAll();
+    syncBatchBar();
+  }
+  function setRowSelected(row, on, defer) {
+    row.selected = on;
+    row.checkbox.checked = on;
+    row.el.classList.toggle("selected", on);
+    if (!defer) updateResultsChrome();
+  }
+  function toggleAllVisible(on) {
+    for (const row of resultRows) {
+      if (row.success && !row.el.hidden) setRowSelected(row, on, true);
+    }
+    updateResultsChrome();
+  }
+  function clearSelection() {
+    for (const row of resultRows) setRowSelected(row, false, true);
+    updateResultsChrome();
+  }
+  async function copySelected() {
+    const rows = selectedSuccessRows();
+    if (!rows.length) return;
+    const text = rows.length === 1 ? rows[0].text : rows.map((r) => "===== " + r.file.name + " =====\n\n" + r.text).join("\n\n");
+    batchCopyPending = true;
+    syncBatchActions();
+    try {
+      await copyText(text, batchCopy);
+      setStatus("\u5DF2\u590D\u5236 " + rows.length + " \u4E2A\u6587\u4EF6\u7684\u5185\u5BB9" + (rows.length > 1 ? "\uFF08\u6309\u6587\u4EF6\u540D\u5206\u6BB5\uFF09" : ""), false, "check");
+    } catch {
+      setStatus("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true);
+    } finally {
+      batchCopyPending = false;
+      syncBatchActions();
+    }
+  }
+  async function saveSelected() {
+    const rows = selectedSuccessRows();
+    if (!rows.length) return;
+    batchSavePending = true;
+    syncBatchActions();
+    try {
+      await saveAllArtifacts(rows.map((row) => ({ text: row.text, fileName: row.file.name, row })));
+    } catch {
+      setStatus("\u6279\u91CF\u4FDD\u5B58\u5931\u8D25", true);
+    } finally {
+      batchSavePending = false;
+      syncBatchActions();
+    }
+  }
+  function revealResultsTail() {
+    const cards = resultsEl.querySelectorAll(".card");
+    const card = cards[cards.length - 1];
+    if (!card) return;
+    const r = card.getBoundingClientRect();
+    const vh = window.innerHeight || 0;
+    if (r.top >= 0 && r.bottom <= vh) return;
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function renderBatchSave() {
+    revealResultsTail();
+    updateResultsChrome();
+  }
+  function initResultsControls() {
+    fileInput.addEventListener("change", beginResultBatch, true);
+    if (typeof window !== "undefined") window.addEventListener("drop", beginResultBatch, true);
+    selectAllEl.addEventListener("change", () => toggleAllVisible(selectAllEl.checked));
+    selectAllBtn.addEventListener("click", () => {
+      const visible = resultRows.filter((r) => r.success && !r.el.hidden);
+      const all = visible.length > 0 && visible.every((r) => r.selected);
+      toggleAllVisible(!all);
+    });
+    batchCopy.addEventListener("click", () => {
+      copySelected().catch(() => {
+      });
+    });
+    batchSave.addEventListener("click", () => {
+      saveSelected().catch(() => {
+      });
+    });
+    batchClose.addEventListener("click", clearSelection);
+    initActionSheet();
+    document.addEventListener("click", (e) => {
+      if (state2.openRowMenu && !e.target.closest(".sheet") && !e.target.closest(".row-menu-btn")) closeRowMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state2.openRowMenu) closeRowMenu(true);
+    });
+  }
   function showResultError(row, copyFailed = false) {
     const dialog = $("#resultErrorDialog");
     if (dialog.open) return;
@@ -5076,7 +5215,7 @@ ${xlsxRowsToMd(kept)}`);
       nativeNotice("\u6B64\u7248\u672C\u6682\u4E0D\u652F\u6301\u7CFB\u7EDF" + verb + "\uFF0C\u8BF7\u5728\u300C" + DOWNLOAD_DIR_DISPLAY + "\u300D\u4E2D\u64CD\u4F5C", true);
       return;
     }
-    const mime = sharing ? shareMimeOf({ kind: "md" }) : "text/markdown";
+    const mime = sharing ? state2.shareMimeOf({ kind: "md" }) : "text/markdown";
     let res;
     try {
       res = await plugin[action]({ uri, mime, name });
@@ -5141,7 +5280,7 @@ ${xlsxRowsToMd(kept)}`);
     return nodes;
   }
   function onSheetTouchStart(e) {
-    if (!openRowMenu || e.touches.length !== 1 || !actionSheetPanel) return;
+    if (!state2.openRowMenu || e.touches.length !== 1 || !actionSheetPanel) return;
     if (actionSheetPanel.scrollTop > 0) return;
     const t = e.touches[0];
     sheetDrag = { id: t.identifier, y0: t.clientY, dy: 0, t0: performance.now(), active: false };
@@ -5156,7 +5295,7 @@ ${xlsxRowsToMd(kept)}`);
     if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = String(Math.max(0.15, 1 - dy / 320));
   }
   function onSheetTouchMove(e) {
-    if (!sheetDrag || !openRowMenu) return;
+    if (!sheetDrag || !state2.openRowMenu) return;
     const t = [...e.touches].find((p) => p.identifier === sheetDrag.id);
     if (!t) return;
     const dy = t.clientY - sheetDrag.y0;
@@ -5172,7 +5311,7 @@ ${xlsxRowsToMd(kept)}`);
   function onSheetTouchEnd() {
     const d = sheetDrag;
     sheetDrag = null;
-    if (!d || !d.active || !openRowMenu || !actionSheet || !actionSheetPanel) return;
+    if (!d || !d.active || !state2.openRowMenu || !actionSheet || !actionSheetPanel) return;
     actionSheet.classList.remove("dragging");
     const vy = d.dy / Math.max(1, performance.now() - d.t0);
     if (d.dy >= SHEET_DISMISS_PX || vy >= SHEET_DISMISS_V && d.dy > 24) {
@@ -5192,7 +5331,7 @@ ${xlsxRowsToMd(kept)}`);
   }
   function toggleRowMenu(row) {
     if (!actionSheet || !actionSheetPanel || !actionSheetList) return;
-    if (openRowMenu && openRowMenu.row === row) {
+    if (state2.openRowMenu && state2.openRowMenu.row === row) {
       closeRowMenu(true);
       return;
     }
@@ -5203,7 +5342,7 @@ ${xlsxRowsToMd(kept)}`);
     actionSheet.classList.remove("open", "settled", "dragging");
     actionSheet.hidden = false;
     row.menuBtn.setAttribute("aria-expanded", "true");
-    openRowMenu = { row, menu: actionSheet, btn: row.menuBtn };
+    state2.openRowMenu = { row, menu: actionSheet, btn: row.menuBtn };
     if (prefersReducedMotion()) {
       actionSheet.classList.add("open", "settled");
     } else {
@@ -5213,26 +5352,6 @@ ${xlsxRowsToMd(kept)}`);
     }
     const first = actionSheetList.querySelector("button");
     if (first) first.focus({ preventScroll: true });
-  }
-  function durationText(ms) {
-    const n = Number(ms) || 0;
-    if (n <= 0) return "";
-    if (n < 100) return n + " ms";
-    return (n / 1e3).toFixed(1) + " s";
-  }
-  function metaText(file, result) {
-    const meta = result && result.meta || {};
-    const type = meta.type ? String(meta.type).toUpperCase() : "\u672A\u77E5";
-    const parts = [type, fmtSize2(file.size)];
-    const dur = durationText(meta.elapsedMs);
-    if (dur) parts.push(dur);
-    return parts.join(" \xB7 ");
-  }
-  function makeEl(tag, cls, text) {
-    const node = document.createElement(tag);
-    if (cls) node.className = cls;
-    if (text !== void 0) node.textContent = text;
-    return node;
   }
   function appendRowNotice(parent, cls, msg) {
     const node = makeEl("div", cls);
@@ -5391,9 +5510,700 @@ ${xlsxRowsToMd(kept)}`);
     updateResultsChrome();
     diagConvert(result);
   }
-  var THEME_KEY = "doc2md-theme";
-  var THEME_CHOICES = ["system", "light", "dark"];
-  var navEl = document.querySelector(".navbar");
+
+  // src/ui/files.js
+  var filesCleared = false;
+  var checkFailed = false;
+  var sessionLast = null;
+  var invalidByUri = /* @__PURE__ */ new Set();
+  var checkErrorByUri = /* @__PURE__ */ new Set();
+  function filesEls() {
+    const byId = (id) => document.getElementById(id);
+    return {
+      panel: byId("panel-files"),
+      list: byId("filesList"),
+      meta: byId("filesMeta"),
+      empty: byId("filesEmpty"),
+      emptySub: byId("filesEmptySub"),
+      cleared: byId("filesEmptyCleared"),
+      errorBox: byId("filesError"),
+      errorSub: byId("filesErrorSub"),
+      searchBtn: byId("filesSearchBtn"),
+      retry: byId("filesRetry"),
+      keepSwitch: byId("keepHistorySwitch"),
+      keepSub: byId("keepHistorySub"),
+      clearBtn: byId("clearHistoryBtn"),
+      clearSub: byId("clearHistorySub"),
+      dialog: byId("clearDialog"),
+      goConvertCleared: byId("goConvertCleared"),
+      reset: byId("historyReset")
+    };
+  }
+  function showOnly(el, show) {
+    if (el) el.hidden = !show;
+  }
+  function unsupportedNote(support2) {
+    if (!support2 || support2.supported) return "";
+    return support2.reason === "web" ? "\u6D4F\u89C8\u5668\u7248\u4E0D\u4FDD\u5B58\u5386\u53F2\uFF1BAPK \u53EF\u7528\u3002" : "\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF08\u9700 Android 10+\uFF09\u3002";
+  }
+  function paintEmptyStates(state3, shownCount, total) {
+    const el = filesEls();
+    const kind = emptyKind(state3, shownCount, total);
+    showOnly(el.list, kind === "list");
+    showOnly(el.errorBox, kind === "error");
+    showOnly(el.cleared, kind === "cleared");
+    showOnly(el.empty, kind === "never");
+    if (kind === "error" && el.errorSub) {
+      el.errorSub.textContent = "\u5386\u53F2\u6587\u4EF6\u53EF\u80FD\u5DF2\u635F\u574F\uFF08" + (state3.error || "unknown") + "\uFF09\uFF1B\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002";
+    }
+    if (kind === "never" && el.emptySub) {
+      el.emptySub.textContent = unsupportedNote(state3.support) || "\u8F6C\u6362\u5E76\u4FDD\u5B58\u540E\uFF0C\u8BB0\u5F55\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\uFF08\u6700\u591A 200 \u6761\uFF09\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF0C\u6E05\u9664\u8BB0\u5F55\u4E0D\u4F1A\u5220\u9664\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u3002";
+    }
+  }
+  function emptyKind(state3, shownCount, total) {
+    if (state3.error) return "error";
+    if (shownCount > 0) return "list";
+    if (total > 0) return "list";
+    if (filesCleared) return "cleared";
+    return "never";
+  }
+  function filesMetaText(shownCount, total) {
+    const unknown = checkFailed ? " \xB7 \u6838\u9A8C\u5931\u8D25\uFF0C\u6587\u4EF6\u72B6\u6001\u672A\u77E5" : "";
+    if (total > 0) return "\u5171 " + total + " \u9879 \xB7 \u4FDD\u5B58\u5728 " + DOWNLOAD_DIR_PATH + unknown;
+    return "\u5171 0 \u9879";
+  }
+  function paintMeta(el, shownCount, total) {
+    if (el.meta) el.meta.textContent = filesMetaText(shownCount, total);
+  }
+  function paintSearchButton(el) {
+    if (!el.searchBtn) return;
+    el.searchBtn.hidden = !(state2.activeTabName === "files" || state2.activeTabName === "convert" && resultRows.length > 0);
+    el.searchBtn.setAttribute("aria-expanded", String(!searchPage.hidden));
+  }
+  function paintRetry(el, supported) {
+    if (!el.retry) return;
+    el.retry.hidden = !(supported && checkFailed);
+  }
+  function paintKeep(el, state3, supported) {
+    if (el.keepSwitch) {
+      el.keepSwitch.setAttribute("aria-checked", String(state3.keepHistory !== false));
+      el.keepSwitch.setAttribute("aria-disabled", String(!supported));
+      el.keepSwitch.disabled = !supported;
+    }
+    if (!el.keepSub) return;
+    el.keepSub.textContent = supported ? "\u6700\u591A " + LIMIT + " \u6761\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF1B\u8D85\u8FC7\u4E0A\u9650\u81EA\u52A8\u6DD8\u6C70\u6700\u65E7\u8BB0\u5F55" : unsupportedNote(state3.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
+  }
+  function paintClear(el, state3, supported, total) {
+    if (el.clearBtn) {
+      const usable = supported && total > 0;
+      el.clearBtn.setAttribute("aria-disabled", String(!usable));
+      el.clearBtn.disabled = !usable;
+    }
+    if (!el.clearSub) return;
+    el.clearSub.textContent = supported ? "\u53EA\u5220\u9664 App \u5185\u7684\u8BB0\u5F55\uFF0C\u4E0D\u4F1A\u5220\u9664\u5DF2\u7ECF\u4E0B\u8F7D\u7684\u6587\u4EF6" : unsupportedNote(state3.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
+  }
+  function paintChrome(state3, shownCount, total) {
+    const el = filesEls();
+    const supported = Boolean(state3.support && state3.support.supported);
+    paintMeta(el, shownCount, total);
+    paintSearchButton(el);
+    paintRetry(el, supported);
+    paintKeep(el, state3, supported);
+    paintClear(el, state3, supported, total);
+  }
+  var FILE_SVG = {
+    md: '<svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M19 8v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7z"/><path d="M9 13h6M9 16.5h4"/></svg>',
+    zip: '<svg viewBox="0 0 24 24"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="M3 8l2-5h14l2 5z"/><path d="M12 11v6M9.5 14.5h5"/></svg>',
+    lost: '<svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M19 8v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7z"/><path d="M9.5 13.5l5 4M14.5 13.5l-5 4"/></svg>',
+    share: '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>',
+    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>'
+  };
+  function typeSvg(rec, invalid) {
+    if (invalid) return FILE_SVG.lost;
+    return rec.kind === "zip" ? FILE_SVG.zip : FILE_SVG.md;
+  }
+  function makeTypeIcon(rec, invalid) {
+    const span = document.createElement("span");
+    span.className = "file-icon" + (invalid ? " gone" : "");
+    span.setAttribute("aria-hidden", "true");
+    span.innerHTML = typeSvg(rec, invalid);
+    return span;
+  }
+  function recordMetaText(rec) {
+    const parts = [relTime(rec.createdAt), fmtSize2(rec.bytes)];
+    if (invalidByUri.has(rec.uri)) parts.push("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728");
+    else if (checkErrorByUri.has(rec.uri)) parts.push("\u65E0\u6CD5\u786E\u8BA4\u6587\u4EF6\u72B6\u6001");
+    return parts.filter(Boolean).join(" \xB7 ");
+  }
+  function removeRecord(rec) {
+    remove(rec.id).then((r) => {
+      if (!r || !r.ok) {
+        setStatus("\u79FB\u9664\u8BB0\u5F55\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
+        return;
+      }
+      setStatus("\u5DF2\u79FB\u9664\u8BB0\u5F55\uFF08\u6587\u4EF6\u672A\u5220\u9664\uFF09");
+      refreshFilesPanel().catch(() => {
+      });
+    }).catch(() => setStatus("\u79FB\u9664\u8BB0\u5F55\u5931\u8D25", true));
+  }
+  function makeShareButton(rec, invalid, supported) {
+    const share = document.createElement("button");
+    share.type = "button";
+    share.className = "file-share";
+    share.innerHTML = FILE_SVG.share;
+    share.setAttribute("aria-label", "\u5206\u4EAB " + rec.name);
+    share.disabled = invalid || !supported;
+    share.addEventListener("click", (e) => {
+      e.stopPropagation();
+      shareHistoryRecord(rec);
+    });
+    return share;
+  }
+  function makeRemoveButton(rec) {
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "row-action icon-only";
+    rm.innerHTML = FILE_SVG.trash;
+    rm.setAttribute("aria-label", "\u79FB\u9664\u8BB0\u5F55 " + rec.name);
+    rm.addEventListener("click", (e) => {
+      e.stopPropagation();
+      removeRecord(rec);
+    });
+    return rm;
+  }
+  function makeMainButton(rec, invalid, supported, query) {
+    const main = document.createElement("button");
+    main.type = "button";
+    main.className = "file-main";
+    main.setAttribute("aria-label", "\u6253\u5F00 " + rec.name);
+    main.disabled = !supported;
+    const name = document.createElement("span");
+    name.className = "file-name";
+    renderHighlightedText(name, rec.name, query);
+    const meta = document.createElement("span");
+    meta.className = "file-meta" + (invalid ? " file-invalid" : "");
+    meta.textContent = recordMetaText(rec);
+    main.append(name, meta);
+    main.addEventListener("click", () => openHistoryRecord(rec));
+    return main;
+  }
+  function renderRecordRow(rec, supported, query) {
+    const invalid = invalidByUri.has(rec.uri);
+    const row = document.createElement("div");
+    row.className = "file-row" + (invalid ? " invalid" : "");
+    row.setAttribute("role", "listitem");
+    row.dataset.id = rec.id;
+    row.append(makeTypeIcon(rec, invalid), makeMainButton(rec, invalid, supported, query));
+    if (invalid && supported) row.append(makeRemoveButton(rec));
+    if (!invalid) row.append(makeShareButton(rec, invalid, supported));
+    return row;
+  }
+  var filesAnimatedIds = /* @__PURE__ */ new Set();
+  function staggerFilesIfNeeded(rows, batch) {
+    const fresh = rows.filter((row) => !filesAnimatedIds.has(row.dataset.id));
+    if (state2.activeTabName !== "files" || !fresh.length) return;
+    for (const row of fresh) filesAnimatedIds.add(row.dataset.id);
+    fresh.forEach((row, i) => markRowEnter(row, i, batch));
+  }
+  function renderFilesPanel(state3) {
+    const el = filesEls();
+    if (!el.panel) return;
+    const all = state3.records || [];
+    const supported = Boolean(state3.support && state3.support.supported);
+    if (el.list) el.list.innerHTML = "";
+    const rows = [];
+    const enterBatch = { start: performance.now(), budget: ROW_ENTER_BUDGET_MS };
+    if (el.list && all.length) {
+      for (const rec of all) {
+        const row = renderRecordRow(rec, supported);
+        rows.push(row);
+        el.list.append(row);
+      }
+    }
+    staggerFilesIfNeeded(rows, enterBatch);
+    paintChrome(state3, all.length, all.length);
+    paintEmptyStates(state3, all.length, all.length);
+    if (state2.activeTabName === "files") renderSearchPage();
+  }
+  async function loadPanelState() {
+    const loaded = await load();
+    return loaded && loaded.state || getState();
+  }
+  function collectCheckResults(results) {
+    for (const item of results) {
+      if (!item || !item.uri) continue;
+      if (item.exists === false) invalidByUri.add(item.uri);
+      else if (item.error) checkErrorByUri.add(item.uri);
+    }
+  }
+  async function verifyRecords(state3) {
+    invalidByUri = /* @__PURE__ */ new Set();
+    checkErrorByUri = /* @__PURE__ */ new Set();
+    checkFailed = false;
+    if (!(state3.support && state3.support.supported) || !state3.records.length) return;
+    const chk = await check(state3.records);
+    if (chk && chk.ok) collectCheckResults(chk.results);
+    else checkFailed = true;
+  }
+  async function refreshFilesPanel() {
+    const state3 = await loadPanelState();
+    await verifyRecords(state3);
+    renderFilesPanel(state3);
+    paintSessionResult();
+    return state3;
+  }
+  function paintSessionResult() {
+    const el = document.getElementById("sessionResult");
+    if (!el) return;
+    if (!sessionLast) {
+      el.hidden = true;
+      el.onclick = null;
+      return;
+    }
+    el.hidden = false;
+    el.classList.toggle("muted", !sessionLast.recorded);
+    el.textContent = "\u672C\u6B21\uFF1A" + (sessionLast.name || "\uFF08\u672A\u547D\u540D\uFF09") + (sessionLast.recorded ? " \xB7 \u5DF2\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u5B9A\u4F4D" : " \xB7 \u672A\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u67E5\u770B\u539F\u56E0");
+    el.onclick = onSessionResultClick;
+  }
+  function onSessionResultClick() {
+    if (!sessionLast) return;
+    if (!sessionLast.recorded) {
+      const why = sessionLast.reason || "\u4FDD\u7559\u5F00\u5173\u5DF2\u5173\u6216\u672A\u62FF\u5230\u771F\u5B9E\u6587\u4EF6\u540D";
+      setStatus("\u672C\u6B21\u8F6C\u6362\u672A\u8BB0\u5165\u5386\u53F2\uFF1A" + why + "\uFF1B\u6587\u4EF6\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u627E\u5230", true);
+      return;
+    }
+    state2.activateTab("files");
+    const rec = getState().records.find((r) => r.uri === sessionLast.uri);
+    if (rec) highlightRecord(rec.id);
+    else setStatus("\u672C\u6B21\u8BB0\u5F55\u4E0D\u5728\u5386\u53F2\u91CC\uFF08\u53EF\u80FD\u5DF2\u88AB\u6E05\u9664\u6216\u6DD8\u6C70\uFF09", true);
+  }
+  function flashRow(row) {
+    if (!row) return;
+    row.classList.add("highlight");
+    if (typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(() => row.classList.remove("highlight"), 1600);
+  }
+  function highlightRecord(id) {
+    setTimeout(() => {
+      const row = document.querySelector('.file-row[data-id="' + id + '"]');
+      if (!row) {
+        setStatus("\u8FD9\u6761\u8BB0\u5F55\u4E0D\u5728\u5386\u53F2\u91CC\uFF08\u53EF\u80FD\u5DF2\u88AB\u6DD8\u6C70\uFF09", true);
+        return;
+      }
+      flashRow(row);
+    }, 80);
+  }
+  var searchOpenRequest = 0;
+  function searchRecordButton(id) {
+    return searchList.querySelector('[data-id="' + CSS.escape(id) + '"] .file-main');
+  }
+  function showingResultSearch() {
+    return resultsPanel.parentElement === searchResults;
+  }
+  function paintSearchSummary(count, query, readError) {
+    searchCount.textContent = count + " \u6761";
+    searchEmpty.hidden = count !== 0;
+    if (readError) searchEmpty.textContent = "\u5386\u53F2\u8BB0\u5F55\u8BFB\u53D6\u5931\u8D25";
+    else searchEmpty.textContent = query ? "\u6CA1\u6709\u5339\u914D\u300C" + query + "\u300D\u7684\u8BB0\u5F55" : "\u8FD8\u6CA1\u6709\u53EF\u641C\u7D22\u7684\u6587\u4EF6";
+    searchClear.hidden = !searchInput.value;
+  }
+  function renderSearchPage(resetScroll = false) {
+    if (searchPage.hidden) return;
+    if (resetScroll) {
+      searchOpenRequest += 1;
+      searchStatus.textContent = "";
+      searchList.parentElement.scrollTop = 0;
+    }
+    if (showingResultSearch()) {
+      updateResultsChrome();
+      return;
+    }
+    const state3 = getState();
+    const query = searchInput.value.trim();
+    const records = filterRecords(state3.records, query);
+    searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, state3.support.supported, query)));
+    paintSearchSummary(records.length, query, state3.error);
+  }
+  function showSearchPage(show) {
+    searchPage.hidden = !show;
+    document.body.classList.toggle("search-open", show);
+    for (const el of searchBackground) el.inert = show;
+    paintSearchButton(filesEls());
+  }
+  function openSearchPage() {
+    if (!searchPage.hidden || filesEls().searchBtn.hidden) return;
+    if (state2.activeTabName === "convert") {
+      searchResults.append(resultsPanel, batchBar);
+    }
+    showSearchPage(true);
+    renderSearchPage(true);
+    searchInput.focus({ preventScroll: true });
+  }
+  function closeSearchPage(restoreFocus = false) {
+    if (searchPage.hidden) return;
+    const focused = document.activeElement;
+    if (searchPage.contains(focused)) focused.blur();
+    const resultsMoved = showingResultSearch();
+    searchInput.value = "";
+    searchOpenRequest += 1;
+    if (resultsMoved) {
+      closeRowMenu();
+      hintEl.before(resultsPanel);
+      hintEl.after(batchBar);
+    }
+    searchList.replaceChildren();
+    showSearchPage(false);
+    if (resultsMoved) updateResultsChrome();
+    const entry = filesEls().searchBtn;
+    if (restoreFocus && !entry.hidden) entry.focus({ preventScroll: true });
+  }
+  function wireSearchPage(entry) {
+    entry.addEventListener("click", openSearchPage);
+    $("#searchPageBack").addEventListener("click", (event) => {
+      const keyboard = event.isTrusted && event.detail === 0 && !event.pointerType && !event.sourceCapabilities?.firesTouchEvents;
+      closeSearchPage(keyboard);
+    });
+    searchInput.addEventListener("input", () => renderSearchPage(true));
+    searchClear.addEventListener("click", () => {
+      searchInput.value = "";
+      searchInput.focus({ preventScroll: true });
+      renderSearchPage(true);
+    });
+    searchPage.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Escape" && !state2.openRowMenu) {
+        event.preventDefault();
+        closeSearchPage(true);
+      }
+      if (event.key === "Enter" && event.target === searchInput) {
+        event.preventDefault();
+        searchInput.blur();
+        flashRow(searchList.querySelector(".file-row"));
+      }
+    });
+  }
+  function shareFailMessage(res) {
+    if (!res) return "\u5206\u4EAB\u5931\u8D25\uFF1A\u672A\u77E5\u9519\u8BEF";
+    if (res.error === "no_app") return "\u6CA1\u6709\u53EF\u7528\u7684\u5206\u4EAB\u5E94\u7528";
+    return "\u5206\u4EAB\u5931\u8D25\uFF1A" + (res.error || "\u672A\u77E5\u9519\u8BEF");
+  }
+  function shareMimeOf(rec) {
+    if (rec.kind === "md") return "application/octet-stream";
+    return rec.mime || "application/octet-stream";
+  }
+  async function shareHistoryRecord(rec) {
+    if (invalidByUri.has(rec.uri)) {
+      setStatus("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u5206\u4EAB", true);
+      return;
+    }
+    const plugin = nativePluginObject();
+    if (!plugin || typeof plugin.shareContentUri !== "function") {
+      setStatus("\u5206\u4EAB\u5931\u8D25\uFF1A\u672C\u673A\u4E0D\u652F\u6301\u7CFB\u7EDF\u5206\u4EAB", true);
+      return;
+    }
+    setStatus("\u6B63\u5728\u6253\u5F00\u5206\u4EAB\u2026\u2026");
+    try {
+      const res = await plugin.shareContentUri({ uri: rec.uri, mime: shareMimeOf(rec), name: rec.name });
+      if (!res || res.ok !== true) setStatus(shareFailMessage(res), true);
+      else setStatus("\u5DF2\u6253\u5F00\u5206\u4EAB\uFF1A" + rec.name);
+    } catch (e) {
+      setStatus("\u5206\u4EAB\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF"), true);
+    }
+  }
+  async function openZipRecord(plugin, rec) {
+    const res = await plugin.openContentUri({ uri: rec.uri, mime: rec.mime || "application/zip" });
+    if (res && res.ok === true) return;
+    const msg = res && res.error === "no_app" ? "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u6253\u5F00\u8BE5 zip \u6587\u4EF6" : "\u6253\u5F00\u5931\u8D25\uFF1A" + (res && res.error || "\u672A\u77E5\u9519\u8BEF");
+    setStatus(msg, true);
+  }
+  function showHistoryMarkdown(rec, res, trigger) {
+    if (res?.ok !== true) {
+      setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (res?.error || "\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25"), true);
+      return;
+    }
+    const text = res.text || "";
+    openMarkdownViewer({
+      fileName: rec.name,
+      text,
+      raw: text,
+      truncated: res.truncated === true,
+      entry: "files",
+      fullText: true,
+      defaultMode: "preview"
+    }, trigger);
+  }
+  async function openMdRecord(plugin, rec) {
+    const request = searchPage.hidden ? 0 : searchOpenRequest;
+    const outdated = () => request !== 0 && request !== searchOpenRequest;
+    try {
+      const res = await plugin.readContentUri({ uri: rec.uri });
+      if (outdated()) return;
+      showHistoryMarkdown(rec, res, request ? searchRecordButton(rec.id) : null);
+    } catch (e) {
+      if (!outdated()) setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (e?.message || "\u672A\u77E5\u9519\u8BEF"), true);
+    }
+  }
+  async function openHistoryRecord(rec) {
+    if (!searchPage.hidden) searchOpenRequest += 1;
+    if (invalidByUri.has(rec.uri)) {
+      setStatus("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u6253\u5F00", true);
+      return;
+    }
+    const plugin = nativePluginObject();
+    if (!plugin || typeof plugin.readContentUri !== "function") {
+      setStatus("\u6253\u5F00\u5931\u8D25\uFF1A\u672C\u673A\u4E0D\u652F\u6301\u8BFB\u53D6\u5386\u53F2\u6587\u4EF6", true);
+      return;
+    }
+    if (rec.kind === "zip") {
+      await openZipRecord(plugin, rec);
+      return;
+    }
+    await openMdRecord(plugin, rec);
+  }
+  function closeClearDialog() {
+    const el = filesEls();
+    if (el.dialog) el.dialog.hidden = true;
+    const trigger = document.getElementById("clearHistoryBtn");
+    if (trigger && typeof trigger.focus === "function") trigger.focus();
+  }
+  function confirmClear() {
+    clear().then((r) => {
+      if (!r || !r.ok) {
+        setStatus("\u6E05\u9664\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
+        return;
+      }
+      filesCleared = true;
+      closeClearDialog();
+      setStatus("\u5386\u53F2\u8BB0\u5F55\u5DF2\u6E05\u9664\uFF08\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u672A\u5220\u9664\uFF09");
+      refreshFilesPanel().catch(() => {
+      });
+    }).catch(() => setStatus("\u6E05\u9664\u5931\u8D25", true));
+  }
+  function openClearDialog() {
+    const state3 = getState();
+    if (!state3.support.supported || !state3.records.length) return;
+    const el = filesEls();
+    if (!el.dialog) return;
+    el.dialog.hidden = false;
+    const confirmBtn = document.getElementById("clearConfirm");
+    if (confirmBtn && typeof confirmBtn.focus === "function") confirmBtn.focus();
+  }
+  function keepDialogKey(e) {
+    const el = filesEls();
+    if (!el.dialog || el.dialog.hidden) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeClearDialog();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const focusables = el.dialog.querySelectorAll("button");
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+  function toggleKeep() {
+    const state3 = getState();
+    const next = state3.keepHistory === false;
+    setKeep(next).then((r) => {
+      if (!r || !r.ok) {
+        setStatus("\u4FDD\u7559\u5F00\u5173\u4FDD\u5B58\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
+        return;
+      }
+      setStatus(next ? "\u5DF2\u5F00\u542F\uFF1A\u65B0\u8F6C\u6362\u4F1A\u8BB0\u5165\u5386\u53F2" : "\u5DF2\u5173\u95ED\uFF1A\u65B0\u8F6C\u6362\u4E0D\u518D\u8BB0\u5165\u5386\u53F2\uFF08\u65E7\u8BB0\u5F55\u4FDD\u7559\uFF09");
+      renderFilesPanel(getState());
+    }).catch(() => setStatus("\u4FDD\u7559\u5F00\u5173\u4FDD\u5B58\u5931\u8D25", true));
+  }
+  function saveSummary(ok, failed, where, note) {
+    const base = failed === 0 ? "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A .md \u5230\u300C" + where + "\u300D" : "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A / " + failed + " \u4E2A\u5931\u8D25\uFF08\u5171 " + (ok + failed) + " \u4E2A\uFF09";
+    return note ? base + " \xB7 " + note : base;
+  }
+  async function resetHistory() {
+    const r = await clear();
+    if (!r || !r.ok) {
+      setStatus("\u91CD\u7F6E\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
+      return;
+    }
+    filesCleared = false;
+    setStatus("\u5386\u53F2\u8BB0\u5F55\u5DF2\u91CD\u7F6E");
+    refreshFilesPanel().catch(() => {
+    });
+  }
+  function sessionReasonOf(r) {
+    if (r && r.ok) return "";
+    if (r && r.skipped === "keep-off") return "\u4FDD\u7559\u5F00\u5173\u5DF2\u5173\u95ED";
+    if (r && r.skipped === "unsupported") return "\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF08\u9700 Android 10+\uFF09";
+    return "\u5386\u53F2\u8BB0\u5F55\u5199\u5165\u5931\u8D25";
+  }
+  function recordAppendResult(r) {
+    if (r && r.ok) {
+      filesCleared = false;
+      refreshFilesPanel().catch(() => {
+      });
+      return;
+    }
+    if (r && r.skipped === "keep-off") return;
+    if (r && r.skipped === "unsupported") {
+      state2.recordSkipNote = "\u672A\u8BB0\u5165\u5386\u53F2\uFF08\u9700 Android 10+\uFF09";
+      nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u672A\u8BB0\u5F55\uFF1A\u9700 Android 10+\uFF08\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF09", true);
+      return;
+    }
+    nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u8BB0\u5F55\u672A\u5199\u5165", true);
+  }
+  function recordHistory(res, kind) {
+    if (!res || !res.uri || res.bytes <= 0) return Promise.resolve({ ok: false, skipped: "invalid" });
+    const isZip = kind === "zip";
+    if (!res.filename) {
+      sessionLast = { name: "", uri: res.uri, recorded: false, reason: "\u672A\u62FF\u5230\u771F\u5B9E\u6587\u4EF6\u540D" };
+      nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u8BB0\u5F55\u672A\u5199\u5165\uFF08\u672A\u62FF\u5230\u771F\u5B9E\u6587\u4EF6\u540D\uFF09", true);
+      paintSessionResult();
+      return Promise.resolve({ ok: false, skipped: "no-name" });
+    }
+    sessionLast = { name: res.filename, uri: res.uri, recorded: false, reason: "" };
+    return append({
+      name: res.filename,
+      uri: res.uri,
+      bytes: res.bytes,
+      kind: isZip ? "zip" : "md",
+      mime: isZip ? "application/zip" : "text/markdown"
+    }).then((r) => {
+      recordAppendResult(r);
+      sessionLast = {
+        name: res.filename,
+        uri: res.uri,
+        recorded: Boolean(r && r.ok),
+        reason: sessionReasonOf(r)
+      };
+      paintSessionResult();
+      return r;
+    }).catch(() => {
+      if (sessionLast) sessionLast.reason = "\u5386\u53F2\u8BB0\u5F55\u5199\u5165\u5931\u8D25";
+      nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u8BB0\u5F55\u672A\u5199\u5165", true);
+      paintSessionResult();
+      return { ok: false, error: "append-failed" };
+    });
+  }
+  function wireHistoryControls(el) {
+    if (el.goConvertCleared) el.goConvertCleared.addEventListener("click", () => state2.activateTab("convert"));
+    if (el.reset) el.reset.addEventListener("click", () => resetHistory().catch(() => {
+    }));
+    if (el.keepSwitch) el.keepSwitch.addEventListener("click", () => toggleKeep());
+    if (el.clearBtn) el.clearBtn.addEventListener("click", () => openClearDialog());
+    if (el.retry) el.retry.addEventListener("click", () => refreshFilesPanel().catch(() => {
+    }));
+  }
+  function wireClearDialog(el) {
+    const cancel = document.getElementById("clearCancel");
+    if (cancel) cancel.addEventListener("click", () => closeClearDialog());
+    const confirm = document.getElementById("clearConfirm");
+    if (confirm) confirm.addEventListener("click", () => confirmClear());
+    if (!el.dialog) return;
+    el.dialog.addEventListener("keydown", keepDialogKey);
+    el.dialog.addEventListener("click", (e) => {
+      if (e.target === el.dialog) closeClearDialog();
+    });
+  }
+  function initHistoryUI() {
+    const el = filesEls();
+    if (!el.panel) return;
+    wireSearchPage(el.searchBtn);
+    wireHistoryControls(el);
+    wireClearDialog(el);
+    refreshFilesPanel().catch(() => {
+    });
+  }
+
+  // src/ui/ripple.js
+  var RIPPLE_DURATION = 320;
+  var rippleHosts = /* @__PURE__ */ new WeakMap();
+  var rippleFinishers = /* @__PURE__ */ new Set();
+  function beginRippleHost(target) {
+    const held = rippleHosts.get(target);
+    if (held) {
+      held.count += 1;
+      return;
+    }
+    rippleHosts.set(target, { count: 1, position: target.style.position, overflow: target.style.overflow });
+    if (getComputedStyle(target).position === "static") target.style.position = "relative";
+    target.style.overflow = "hidden";
+  }
+  function endRippleHost(target) {
+    const held = rippleHosts.get(target);
+    if (!held) return;
+    held.count -= 1;
+    if (held.count > 0) return;
+    target.style.position = held.position;
+    target.style.overflow = held.overflow;
+    rippleHosts.delete(target);
+  }
+  function spawnRipple(target, e) {
+    const rect = target.getBoundingClientRect();
+    if (!rect.width || !rect.height || typeof target.appendChild !== "function") return;
+    const size = Math.max(rect.width, rect.height) * 2;
+    const span = document.createElement("span");
+    span.className = "ripple";
+    span.style.width = size + "px";
+    span.style.height = size + "px";
+    span.style.left = e.clientX - rect.left - size / 2 + "px";
+    span.style.top = e.clientY - rect.top - size / 2 + "px";
+    beginRippleHost(target);
+    target.appendChild(span);
+    let cleaned = false;
+    const done = () => {
+      if (cleaned) return;
+      cleaned = true;
+      rippleFinishers.delete(done);
+      span.remove();
+      endRippleHost(target);
+    };
+    rippleFinishers.add(done);
+    if (typeof span.animate !== "function") {
+      done();
+      return;
+    }
+    const scale = span.animate([{ transform: "scale(0)" }, { transform: "scale(1)" }], { duration: RIPPLE_DURATION, easing: "cubic-bezier(.2, .7, .2, 1)" });
+    const fade = span.animate([{ opacity: 0.3 }, { opacity: 0.3, offset: 0.35 }, { opacity: 0 }], { duration: RIPPLE_DURATION, easing: "linear" });
+    scale.onfinish = done;
+    fade.onfinish = done;
+    scale.oncancel = done;
+    fade.oncancel = done;
+    setTimeout(done, RIPPLE_DURATION + 200);
+  }
+  function finishRipplesNow() {
+    for (const done of [...rippleFinishers]) done();
+  }
+  function onRipplePointerDown(e) {
+    if (prefersReducedMotion()) return;
+    const target = e.target && e.target.closest ? e.target.closest(".btn, .pick-btn, .iconbtn, .file-row, [data-ripple]") : null;
+    if (!target || target.disabled) return;
+    spawnRipple(target, e);
+  }
+  function watchRippleReducedMotion() {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => {
+      if (mq.matches) finishRipplesNow();
+    };
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", onChange);
+      return;
+    }
+    if (typeof mq.addListener === "function") mq.addListener(onChange);
+  }
+  function initRipple() {
+    if (typeof document === "undefined") return;
+    document.addEventListener("pointerdown", onRipplePointerDown, { passive: true });
+    watchRippleReducedMotion();
+  }
+
+  // src/ui/tabs.js
   function tabButtons() {
     return Array.from(document.querySelectorAll(".navbar .navitem"));
   }
@@ -5567,19 +6377,19 @@ ${xlsxRowsToMd(kept)}`);
     updateNavMarker(target, Boolean(opts.instantMarker), Boolean(opts.settlingMarker));
   }
   function afterTabChange(active) {
-    if (active === "files") refreshFilesPanel().catch(() => {
+    if (active === "files") state2.refreshFilesPanel().catch(() => {
     });
-    if (active !== "convert") closeRowMenu();
-    paintSearchButton(filesEls());
+    if (active !== "convert") state2.closeRowMenu();
+    state2.paintSearchButton(state2.filesEls());
   }
   function activateTab(name, opts = {}) {
     const tabs = tabButtons();
     if (!tabs.length) return null;
     const target = tabs.find((t) => t.dataset.tab === name) || tabs[0];
     const active = target.dataset.tab || null;
-    if (active !== activeTabName) closeSearchPage();
+    if (active !== state2.activeTabName) state2.closeSearchPage();
     syncTabButtons(target, opts);
-    activeTabName = active;
+    state2.activeTabName = active;
     document.body.dataset.tab = active || "convert";
     afterTabChange(active);
     return active;
@@ -5591,76 +6401,6 @@ ${xlsxRowsToMd(kept)}`);
     if (next) {
       next.focus();
       activateTab(next.dataset.tab);
-    }
-  }
-  var themeMq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
-  var themeChoice = "system";
-  var nativeTheme = null;
-  var nativeThemeSeq = 0;
-  var themeSeq = 0;
-  function nativeThemePlugin() {
-    const p = nativePluginObject();
-    return p && typeof p.getSystemTheme === "function" ? p : null;
-  }
-  function nativeSystemBarsPlugin() {
-    const cap = typeof window === "undefined" ? null : window.Capacitor;
-    const p = cap && cap.Plugins && cap.Plugins.SystemBars;
-    return p && typeof p.setStyle === "function" ? p : null;
-  }
-  function syncSystemBars(resolvedTheme) {
-    const plugin = nativeSystemBarsPlugin();
-    if (!plugin) return;
-    const style = resolvedTheme === "light" ? "LIGHT" : "DARK";
-    Promise.resolve(plugin.setStyle({ style, bar: "StatusBar" })).catch(() => {
-    });
-  }
-  async function refreshNativeTheme() {
-    const my = ++nativeThemeSeq;
-    const p = nativeThemePlugin();
-    if (!p) {
-      nativeTheme = null;
-      return null;
-    }
-    try {
-      const r = await p.getSystemTheme();
-      if (my === nativeThemeSeq && r && (r.theme === "light" || r.theme === "dark")) nativeTheme = r.theme;
-    } catch {
-      if (my === nativeThemeSeq) nativeTheme = null;
-    }
-    return nativeTheme;
-  }
-  function resolveTheme(choice) {
-    if (choice === "light" || choice === "dark") return choice;
-    if (nativeTheme === "light" || nativeTheme === "dark") return nativeTheme;
-    return themeMq && themeMq.matches ? "light" : "dark";
-  }
-  function paintThemeButtons() {
-    for (const b of document.querySelectorAll("[data-theme-set]")) {
-      b.setAttribute("aria-pressed", b.dataset.themeSet === themeChoice ? "true" : "false");
-    }
-  }
-  function applyTheme(choice, persist2) {
-    themeChoice = THEME_CHOICES.includes(choice) ? choice : "system";
-    const resolved = resolveTheme(themeChoice);
-    document.documentElement.dataset.theme = resolved;
-    const metaScheme = document.querySelector('meta[name="color-scheme"]');
-    if (metaScheme) metaScheme.setAttribute("content", resolved);
-    syncSystemBars(resolved);
-    paintThemeButtons();
-    if (persist2) {
-      try {
-        localStorage.setItem(THEME_KEY, themeChoice);
-      } catch {
-      }
-    }
-    return themeChoice;
-  }
-  function storedTheme() {
-    try {
-      const v = localStorage.getItem(THEME_KEY);
-      return THEME_CHOICES.includes(v) ? v : "system";
-    } catch {
-      return "system";
     }
   }
   function jumpTab(index) {
@@ -5986,86 +6726,79 @@ ${xlsxRowsToMd(kept)}`);
       swipeSuppressUntil = 0;
     }, true);
   }
-  var RIPPLE_DURATION = 320;
-  var rippleHosts = /* @__PURE__ */ new WeakMap();
-  var rippleFinishers = /* @__PURE__ */ new Set();
-  function beginRippleHost(target) {
-    const held = rippleHosts.get(target);
-    if (held) {
-      held.count += 1;
-      return;
+
+  // src/ui/theme.js
+  var THEME_KEY = "doc2md-theme";
+  var THEME_CHOICES = ["system", "light", "dark"];
+  var themeMq = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+  var themeChoice = "system";
+  var nativeTheme = null;
+  var nativeThemeSeq = 0;
+  var themeSeq = 0;
+  function nativeThemePlugin() {
+    const p = nativePluginObject();
+    return p && typeof p.getSystemTheme === "function" ? p : null;
+  }
+  function nativeSystemBarsPlugin() {
+    const cap = typeof window === "undefined" ? null : window.Capacitor;
+    const p = cap && cap.Plugins && cap.Plugins.SystemBars;
+    return p && typeof p.setStyle === "function" ? p : null;
+  }
+  function syncSystemBars(resolvedTheme) {
+    const plugin = nativeSystemBarsPlugin();
+    if (!plugin) return;
+    const style = resolvedTheme === "light" ? "LIGHT" : "DARK";
+    Promise.resolve(plugin.setStyle({ style, bar: "StatusBar" })).catch(() => {
+    });
+  }
+  async function refreshNativeTheme() {
+    const my = ++nativeThemeSeq;
+    const p = nativeThemePlugin();
+    if (!p) {
+      nativeTheme = null;
+      return null;
     }
-    rippleHosts.set(target, { count: 1, position: target.style.position, overflow: target.style.overflow });
-    if (getComputedStyle(target).position === "static") target.style.position = "relative";
-    target.style.overflow = "hidden";
-  }
-  function endRippleHost(target) {
-    const held = rippleHosts.get(target);
-    if (!held) return;
-    held.count -= 1;
-    if (held.count > 0) return;
-    target.style.position = held.position;
-    target.style.overflow = held.overflow;
-    rippleHosts.delete(target);
-  }
-  function spawnRipple(target, e) {
-    const rect = target.getBoundingClientRect();
-    if (!rect.width || !rect.height || typeof target.appendChild !== "function") return;
-    const size = Math.max(rect.width, rect.height) * 2;
-    const span = document.createElement("span");
-    span.className = "ripple";
-    span.style.width = size + "px";
-    span.style.height = size + "px";
-    span.style.left = e.clientX - rect.left - size / 2 + "px";
-    span.style.top = e.clientY - rect.top - size / 2 + "px";
-    beginRippleHost(target);
-    target.appendChild(span);
-    let cleaned = false;
-    const done = () => {
-      if (cleaned) return;
-      cleaned = true;
-      rippleFinishers.delete(done);
-      span.remove();
-      endRippleHost(target);
-    };
-    rippleFinishers.add(done);
-    if (typeof span.animate !== "function") {
-      done();
-      return;
+    try {
+      const r = await p.getSystemTheme();
+      if (my === nativeThemeSeq && r && (r.theme === "light" || r.theme === "dark")) nativeTheme = r.theme;
+    } catch {
+      if (my === nativeThemeSeq) nativeTheme = null;
     }
-    const scale = span.animate([{ transform: "scale(0)" }, { transform: "scale(1)" }], { duration: RIPPLE_DURATION, easing: "cubic-bezier(.2, .7, .2, 1)" });
-    const fade = span.animate([{ opacity: 0.3 }, { opacity: 0.3, offset: 0.35 }, { opacity: 0 }], { duration: RIPPLE_DURATION, easing: "linear" });
-    scale.onfinish = done;
-    fade.onfinish = done;
-    scale.oncancel = done;
-    fade.oncancel = done;
-    setTimeout(done, RIPPLE_DURATION + 200);
+    return nativeTheme;
   }
-  function finishRipplesNow() {
-    for (const done of [...rippleFinishers]) done();
+  function resolveTheme(choice) {
+    if (choice === "light" || choice === "dark") return choice;
+    if (nativeTheme === "light" || nativeTheme === "dark") return nativeTheme;
+    return themeMq && themeMq.matches ? "light" : "dark";
   }
-  function onRipplePointerDown(e) {
-    if (prefersReducedMotion()) return;
-    const target = e.target && e.target.closest ? e.target.closest(".btn, .pick-btn, .iconbtn, .file-row, [data-ripple]") : null;
-    if (!target || target.disabled) return;
-    spawnRipple(target, e);
-  }
-  function watchRippleReducedMotion() {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const onChange = () => {
-      if (mq.matches) finishRipplesNow();
-    };
-    if (typeof mq.addEventListener === "function") {
-      mq.addEventListener("change", onChange);
-      return;
+  function paintThemeButtons() {
+    for (const b of document.querySelectorAll("[data-theme-set]")) {
+      b.setAttribute("aria-pressed", b.dataset.themeSet === themeChoice ? "true" : "false");
     }
-    if (typeof mq.addListener === "function") mq.addListener(onChange);
   }
-  function initRipple() {
-    if (typeof document === "undefined") return;
-    document.addEventListener("pointerdown", onRipplePointerDown, { passive: true });
-    watchRippleReducedMotion();
+  function applyTheme(choice, persist2) {
+    themeChoice = THEME_CHOICES.includes(choice) ? choice : "system";
+    const resolved = resolveTheme(themeChoice);
+    document.documentElement.dataset.theme = resolved;
+    const metaScheme = document.querySelector('meta[name="color-scheme"]');
+    if (metaScheme) metaScheme.setAttribute("content", resolved);
+    syncSystemBars(resolved);
+    paintThemeButtons();
+    if (persist2) {
+      try {
+        localStorage.setItem(THEME_KEY, themeChoice);
+      } catch {
+      }
+    }
+    return themeChoice;
+  }
+  function storedTheme() {
+    try {
+      const v = localStorage.getItem(THEME_KEY);
+      return THEME_CHOICES.includes(v) ? v : "system";
+    } catch {
+      return "system";
+    }
   }
   function reapplySystemTheme() {
     if (themeChoice !== "system") return;
@@ -6102,9 +6835,6 @@ ${xlsxRowsToMd(kept)}`);
     syncSystemBars(resolveTheme(themeChoice));
     reapplySystemTheme();
   }
-  function prefersReducedMotion() {
-    return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  }
   function themeOrigin(btn) {
     const r = btn && btn.getBoundingClientRect ? btn.getBoundingClientRect() : null;
     const x = r ? Math.round(r.left + r.width / 2) : Math.round(window.innerWidth / 2);
@@ -6136,704 +6866,15 @@ ${xlsxRowsToMd(kept)}`);
     playReveal(vt, o);
     return vt;
   }
-  function copyExternalOriginalNative() {
-    const plugin = nativePluginObject();
-    if (!plugin || typeof plugin.copyPendingOriginal !== "function") return false;
-    plugin.copyPendingOriginal().then((res) => {
-      if (!res || !res.copied) {
-        setStatus("\u6587\u4EF6\u8FC7\u5927\uFF0C\u590D\u5236\u5DF2\u53D6\u6D88 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
-        return;
-      }
-      flashCopied(mdViewerCopy);
-      setStatus(res.verified ? "\u5DF2\u590D\u5236\u539F\u6587\uFF08" + res.chars + " \u5B57\u7B26\uFF0C\u56DE\u8BFB\u6821\u9A8C\u901A\u8FC7\uFF09" : "\u590D\u5236\u540E\u56DE\u8BFB\u4E0D\u4E00\u81F4 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u590D\u6838", !res.verified, res.verified ? "check" : "");
-    }).catch(() => setStatus("\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true));
-    return true;
-  }
-  function copyViewerText() {
-    if (viewerState.truncated) {
-      showToast("\u6587\u4EF6\u8FC7\u5927\uFF1A\u590D\u5236\u4EC5\u652F\u6301 \u22641 MiB\uFF0C\u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6", true);
-      return;
-    }
-    const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
-    const done = viewerState.entry === "files" ? "\u5DF2\u590D\u5236\u539F\u6587" : "\u5DF2\u590D\u5236 Markdown";
-    copyText(text, mdViewerCopy).then(() => showToast(done)).catch(() => showToast("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528", true));
-  }
-  function copyViewerRaw() {
-    if (!viewerState) return;
-    if (viewerState.entry === "external" && copyExternalOriginalNative()) return;
-    copyViewerText();
-  }
-  function handleSavedOriginal(res) {
-    const bytes = res && res.bytes || 0;
-    const expected = viewerState && viewerState.sizeKnown ? viewerState.size : -1;
-    if (expected >= 0 && bytes !== expected) {
-      setStatus("\u4FDD\u5B58\u6821\u9A8C\u5931\u8D25\uFF1A\u5199\u5165 " + bytes + " B \u2260 \u6E90 " + expected + " B", true);
-      return;
-    }
-    nativeNotice("\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A" + (res && res.filename || "") + "\uFF08" + fmtSize2(bytes) + "\uFF0C\u5B57\u8282\u6570\u6821\u9A8C\u901A\u8FC7\uFF09");
-  }
-  function saveNativeOriginal() {
-    const plugin = nativePluginObject();
-    if (!plugin || typeof plugin.savePendingOriginal !== "function") {
-      setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
-      return;
-    }
-    plugin.savePendingOriginal().then(handleSavedOriginal).catch((e) => setStatus("\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e && e.message ? e.message : e), true));
-  }
-  function downloadViewerRaw() {
-    if (!viewerState) return;
-    const plugin = nativePluginObject();
-    if (viewerState.entry === "external") {
-      if (plugin && typeof plugin.savePendingOriginal === "function") {
-        saveNativeOriginal();
-        return;
-      }
-      if (viewerState.truncated) {
-        setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
-        return;
-      }
-      saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
-      return;
-    }
-    saveExternalText(markdownNameOf(viewerState.fileName), viewerState.text);
-  }
-  function onViewerKeydown(e) {
-    if (e.key !== "Escape") return;
-    e.preventDefault();
-    closeMarkdownViewer();
-  }
-  function initMarkdownViewer() {
-    if (!mdViewer) return;
-    if (mdViewerClose) mdViewerClose.addEventListener("click", closeMarkdownViewer);
-    if (mdViewerCopy) mdViewerCopy.addEventListener("click", copyViewerRaw);
-    if (mdViewerDownload) mdViewerDownload.addEventListener("click", downloadViewerRaw);
-    mdViewerPreview?.addEventListener("click", () => renderViewerMode("preview"));
-    mdViewerRaw?.addEventListener("click", () => renderViewerMode("raw"));
-    mdViewer.addEventListener("keydown", onViewerKeydown);
-  }
-  var filesCleared = false;
-  var checkFailed = false;
-  var sessionLast = null;
-  var activeTabName = "convert";
-  var invalidByUri = /* @__PURE__ */ new Set();
-  var checkErrorByUri = /* @__PURE__ */ new Set();
-  function filesEls() {
-    const byId = (id) => document.getElementById(id);
-    return {
-      panel: byId("panel-files"),
-      list: byId("filesList"),
-      meta: byId("filesMeta"),
-      empty: byId("filesEmpty"),
-      emptySub: byId("filesEmptySub"),
-      cleared: byId("filesEmptyCleared"),
-      errorBox: byId("filesError"),
-      errorSub: byId("filesErrorSub"),
-      searchBtn: byId("filesSearchBtn"),
-      retry: byId("filesRetry"),
-      keepSwitch: byId("keepHistorySwitch"),
-      keepSub: byId("keepHistorySub"),
-      clearBtn: byId("clearHistoryBtn"),
-      clearSub: byId("clearHistorySub"),
-      dialog: byId("clearDialog"),
-      goConvertCleared: byId("goConvertCleared"),
-      reset: byId("historyReset")
-    };
-  }
-  function showOnly(el, show) {
-    if (el) el.hidden = !show;
-  }
-  function unsupportedNote(support2) {
-    if (!support2 || support2.supported) return "";
-    return support2.reason === "web" ? "\u6D4F\u89C8\u5668\u7248\u4E0D\u4FDD\u5B58\u5386\u53F2\uFF1BAPK \u53EF\u7528\u3002" : "\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF08\u9700 Android 10+\uFF09\u3002";
-  }
-  function paintEmptyStates(state2, shownCount, total) {
-    const el = filesEls();
-    const kind = emptyKind(state2, shownCount, total);
-    showOnly(el.list, kind === "list");
-    showOnly(el.errorBox, kind === "error");
-    showOnly(el.cleared, kind === "cleared");
-    showOnly(el.empty, kind === "never");
-    if (kind === "error" && el.errorSub) {
-      el.errorSub.textContent = "\u5386\u53F2\u6587\u4EF6\u53EF\u80FD\u5DF2\u635F\u574F\uFF08" + (state2.error || "unknown") + "\uFF09\uFF1B\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002";
-    }
-    if (kind === "never" && el.emptySub) {
-      el.emptySub.textContent = unsupportedNote(state2.support) || "\u8F6C\u6362\u5E76\u4FDD\u5B58\u540E\uFF0C\u8BB0\u5F55\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\uFF08\u6700\u591A 200 \u6761\uFF09\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF0C\u6E05\u9664\u8BB0\u5F55\u4E0D\u4F1A\u5220\u9664\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u3002";
-    }
-  }
-  function emptyKind(state2, shownCount, total) {
-    if (state2.error) return "error";
-    if (shownCount > 0) return "list";
-    if (total > 0) return "list";
-    if (filesCleared) return "cleared";
-    return "never";
-  }
-  function filesMetaText(shownCount, total) {
-    const unknown = checkFailed ? " \xB7 \u6838\u9A8C\u5931\u8D25\uFF0C\u6587\u4EF6\u72B6\u6001\u672A\u77E5" : "";
-    if (total > 0) return "\u5171 " + total + " \u9879 \xB7 \u4FDD\u5B58\u5728 " + DOWNLOAD_DIR_PATH + unknown;
-    return "\u5171 0 \u9879";
-  }
-  function paintMeta(el, shownCount, total) {
-    if (el.meta) el.meta.textContent = filesMetaText(shownCount, total);
-  }
-  function paintSearchButton(el) {
-    if (!el.searchBtn) return;
-    el.searchBtn.hidden = !(activeTabName === "files" || activeTabName === "convert" && resultRows.length > 0);
-    el.searchBtn.setAttribute("aria-expanded", String(!searchPage.hidden));
-  }
-  function paintRetry(el, supported) {
-    if (!el.retry) return;
-    el.retry.hidden = !(supported && checkFailed);
-  }
-  function paintKeep(el, state2, supported) {
-    if (el.keepSwitch) {
-      el.keepSwitch.setAttribute("aria-checked", String(state2.keepHistory !== false));
-      el.keepSwitch.setAttribute("aria-disabled", String(!supported));
-      el.keepSwitch.disabled = !supported;
-    }
-    if (!el.keepSub) return;
-    el.keepSub.textContent = supported ? "\u6700\u591A " + LIMIT + " \u6761\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF1B\u8D85\u8FC7\u4E0A\u9650\u81EA\u52A8\u6DD8\u6C70\u6700\u65E7\u8BB0\u5F55" : unsupportedNote(state2.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
-  }
-  function paintClear(el, state2, supported, total) {
-    if (el.clearBtn) {
-      const usable = supported && total > 0;
-      el.clearBtn.setAttribute("aria-disabled", String(!usable));
-      el.clearBtn.disabled = !usable;
-    }
-    if (!el.clearSub) return;
-    el.clearSub.textContent = supported ? "\u53EA\u5220\u9664 App \u5185\u7684\u8BB0\u5F55\uFF0C\u4E0D\u4F1A\u5220\u9664\u5DF2\u7ECF\u4E0B\u8F7D\u7684\u6587\u4EF6" : unsupportedNote(state2.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
-  }
-  function paintChrome(state2, shownCount, total) {
-    const el = filesEls();
-    const supported = Boolean(state2.support && state2.support.supported);
-    paintMeta(el, shownCount, total);
-    paintSearchButton(el);
-    paintRetry(el, supported);
-    paintKeep(el, state2, supported);
-    paintClear(el, state2, supported, total);
-  }
-  var FILE_SVG = {
-    md: '<svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M19 8v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7z"/><path d="M9 13h6M9 16.5h4"/></svg>',
-    zip: '<svg viewBox="0 0 24 24"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="M3 8l2-5h14l2 5z"/><path d="M12 11v6M9.5 14.5h5"/></svg>',
-    lost: '<svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M19 8v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7z"/><path d="M9.5 13.5l5 4M14.5 13.5l-5 4"/></svg>',
-    share: '<svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.4"/><circle cx="6" cy="12" r="2.4"/><circle cx="18" cy="19" r="2.4"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>',
-    trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>'
-  };
-  function typeSvg(rec, invalid) {
-    if (invalid) return FILE_SVG.lost;
-    return rec.kind === "zip" ? FILE_SVG.zip : FILE_SVG.md;
-  }
-  function makeTypeIcon(rec, invalid) {
-    const span = document.createElement("span");
-    span.className = "file-icon" + (invalid ? " gone" : "");
-    span.setAttribute("aria-hidden", "true");
-    span.innerHTML = typeSvg(rec, invalid);
-    return span;
-  }
-  function recordMetaText(rec) {
-    const parts = [relTime(rec.createdAt), fmtSize2(rec.bytes)];
-    if (invalidByUri.has(rec.uri)) parts.push("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728");
-    else if (checkErrorByUri.has(rec.uri)) parts.push("\u65E0\u6CD5\u786E\u8BA4\u6587\u4EF6\u72B6\u6001");
-    return parts.filter(Boolean).join(" \xB7 ");
-  }
-  function removeRecord(rec) {
-    remove(rec.id).then((r) => {
-      if (!r || !r.ok) {
-        setStatus("\u79FB\u9664\u8BB0\u5F55\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
-        return;
-      }
-      setStatus("\u5DF2\u79FB\u9664\u8BB0\u5F55\uFF08\u6587\u4EF6\u672A\u5220\u9664\uFF09");
-      refreshFilesPanel().catch(() => {
-      });
-    }).catch(() => setStatus("\u79FB\u9664\u8BB0\u5F55\u5931\u8D25", true));
-  }
-  function makeShareButton(rec, invalid, supported) {
-    const share = document.createElement("button");
-    share.type = "button";
-    share.className = "file-share";
-    share.innerHTML = FILE_SVG.share;
-    share.setAttribute("aria-label", "\u5206\u4EAB " + rec.name);
-    share.disabled = invalid || !supported;
-    share.addEventListener("click", (e) => {
-      e.stopPropagation();
-      shareHistoryRecord(rec);
-    });
-    return share;
-  }
-  function makeRemoveButton(rec) {
-    const rm = document.createElement("button");
-    rm.type = "button";
-    rm.className = "row-action icon-only";
-    rm.innerHTML = FILE_SVG.trash;
-    rm.setAttribute("aria-label", "\u79FB\u9664\u8BB0\u5F55 " + rec.name);
-    rm.addEventListener("click", (e) => {
-      e.stopPropagation();
-      removeRecord(rec);
-    });
-    return rm;
-  }
-  function makeMainButton(rec, invalid, supported, query) {
-    const main = document.createElement("button");
-    main.type = "button";
-    main.className = "file-main";
-    main.setAttribute("aria-label", "\u6253\u5F00 " + rec.name);
-    main.disabled = !supported;
-    const name = document.createElement("span");
-    name.className = "file-name";
-    renderHighlightedText(name, rec.name, query);
-    const meta = document.createElement("span");
-    meta.className = "file-meta" + (invalid ? " file-invalid" : "");
-    meta.textContent = recordMetaText(rec);
-    main.append(name, meta);
-    main.addEventListener("click", () => openHistoryRecord(rec));
-    return main;
-  }
-  function renderRecordRow(rec, supported, query) {
-    const invalid = invalidByUri.has(rec.uri);
-    const row = document.createElement("div");
-    row.className = "file-row" + (invalid ? " invalid" : "");
-    row.setAttribute("role", "listitem");
-    row.dataset.id = rec.id;
-    row.append(makeTypeIcon(rec, invalid), makeMainButton(rec, invalid, supported, query));
-    if (invalid && supported) row.append(makeRemoveButton(rec));
-    if (!invalid) row.append(makeShareButton(rec, invalid, supported));
-    return row;
-  }
-  var filesAnimatedIds = /* @__PURE__ */ new Set();
-  function staggerFilesIfNeeded(rows, batch) {
-    const fresh = rows.filter((row) => !filesAnimatedIds.has(row.dataset.id));
-    if (activeTabName !== "files" || !fresh.length) return;
-    for (const row of fresh) filesAnimatedIds.add(row.dataset.id);
-    fresh.forEach((row, i) => markRowEnter(row, i, batch));
-  }
-  function renderFilesPanel(state2) {
-    const el = filesEls();
-    if (!el.panel) return;
-    const all = state2.records || [];
-    const supported = Boolean(state2.support && state2.support.supported);
-    if (el.list) el.list.innerHTML = "";
-    const rows = [];
-    const enterBatch = { start: performance.now(), budget: ROW_ENTER_BUDGET_MS };
-    if (el.list && all.length) {
-      for (const rec of all) {
-        const row = renderRecordRow(rec, supported);
-        rows.push(row);
-        el.list.append(row);
-      }
-    }
-    staggerFilesIfNeeded(rows, enterBatch);
-    paintChrome(state2, all.length, all.length);
-    paintEmptyStates(state2, all.length, all.length);
-    if (activeTabName === "files") renderSearchPage();
-  }
-  async function loadPanelState() {
-    const loaded = await load();
-    return loaded && loaded.state || getState();
-  }
-  function collectCheckResults(results) {
-    for (const item of results) {
-      if (!item || !item.uri) continue;
-      if (item.exists === false) invalidByUri.add(item.uri);
-      else if (item.error) checkErrorByUri.add(item.uri);
-    }
-  }
-  async function verifyRecords(state2) {
-    invalidByUri = /* @__PURE__ */ new Set();
-    checkErrorByUri = /* @__PURE__ */ new Set();
-    checkFailed = false;
-    if (!(state2.support && state2.support.supported) || !state2.records.length) return;
-    const chk = await check(state2.records);
-    if (chk && chk.ok) collectCheckResults(chk.results);
-    else checkFailed = true;
-  }
-  async function refreshFilesPanel() {
-    const state2 = await loadPanelState();
-    await verifyRecords(state2);
-    renderFilesPanel(state2);
-    paintSessionResult();
-    return state2;
-  }
-  function paintSessionResult() {
-    const el = document.getElementById("sessionResult");
-    if (!el) return;
-    if (!sessionLast) {
-      el.hidden = true;
-      el.onclick = null;
-      return;
-    }
-    el.hidden = false;
-    el.classList.toggle("muted", !sessionLast.recorded);
-    el.textContent = "\u672C\u6B21\uFF1A" + (sessionLast.name || "\uFF08\u672A\u547D\u540D\uFF09") + (sessionLast.recorded ? " \xB7 \u5DF2\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u5B9A\u4F4D" : " \xB7 \u672A\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u67E5\u770B\u539F\u56E0");
-    el.onclick = onSessionResultClick;
-  }
-  function onSessionResultClick() {
-    if (!sessionLast) return;
-    if (!sessionLast.recorded) {
-      const why = sessionLast.reason || "\u4FDD\u7559\u5F00\u5173\u5DF2\u5173\u6216\u672A\u62FF\u5230\u771F\u5B9E\u6587\u4EF6\u540D";
-      setStatus("\u672C\u6B21\u8F6C\u6362\u672A\u8BB0\u5165\u5386\u53F2\uFF1A" + why + "\uFF1B\u6587\u4EF6\u5DF2\u4FDD\u5B58\uFF0C\u53EF\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u627E\u5230", true);
-      return;
-    }
-    activateTab("files");
-    const rec = getState().records.find((r) => r.uri === sessionLast.uri);
-    if (rec) highlightRecord(rec.id);
-    else setStatus("\u672C\u6B21\u8BB0\u5F55\u4E0D\u5728\u5386\u53F2\u91CC\uFF08\u53EF\u80FD\u5DF2\u88AB\u6E05\u9664\u6216\u6DD8\u6C70\uFF09", true);
-  }
-  function flashRow(row) {
-    if (!row) return;
-    row.classList.add("highlight");
-    if (typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "center", behavior: "smooth" });
-    setTimeout(() => row.classList.remove("highlight"), 1600);
-  }
-  function highlightRecord(id) {
-    setTimeout(() => {
-      const row = document.querySelector('.file-row[data-id="' + id + '"]');
-      if (!row) {
-        setStatus("\u8FD9\u6761\u8BB0\u5F55\u4E0D\u5728\u5386\u53F2\u91CC\uFF08\u53EF\u80FD\u5DF2\u88AB\u6DD8\u6C70\uFF09", true);
-        return;
-      }
-      flashRow(row);
-    }, 80);
-  }
-  var searchInput = $("#searchPageInput");
-  var searchClear = $("#searchPageClear");
-  var searchList = $("#searchPageList");
-  var searchResults = $("#searchPageResults");
-  var searchCount = $("#searchPageCount");
-  var searchEmpty = $("#searchPageEmpty");
-  var searchBackground = document.querySelectorAll(".appbar, #content, .navbar");
-  var searchOpenRequest = 0;
-  function searchRecordButton(id) {
-    return searchList.querySelector('[data-id="' + CSS.escape(id) + '"] .file-main');
-  }
-  function showingResultSearch() {
-    return resultsPanel.parentElement === searchResults;
-  }
-  function paintSearchSummary(count, query, readError) {
-    searchCount.textContent = count + " \u6761";
-    searchEmpty.hidden = count !== 0;
-    if (readError) searchEmpty.textContent = "\u5386\u53F2\u8BB0\u5F55\u8BFB\u53D6\u5931\u8D25";
-    else searchEmpty.textContent = query ? "\u6CA1\u6709\u5339\u914D\u300C" + query + "\u300D\u7684\u8BB0\u5F55" : "\u8FD8\u6CA1\u6709\u53EF\u641C\u7D22\u7684\u6587\u4EF6";
-    searchClear.hidden = !searchInput.value;
-  }
-  function renderSearchPage(resetScroll = false) {
-    if (searchPage.hidden) return;
-    if (resetScroll) {
-      searchOpenRequest += 1;
-      searchStatus.textContent = "";
-      searchList.parentElement.scrollTop = 0;
-    }
-    if (showingResultSearch()) {
-      updateResultsChrome();
-      return;
-    }
-    const state2 = getState();
-    const query = searchInput.value.trim();
-    const records = filterRecords(state2.records, query);
-    searchList.replaceChildren(...records.map((rec) => renderRecordRow(rec, state2.support.supported, query)));
-    paintSearchSummary(records.length, query, state2.error);
-  }
-  function showSearchPage(show) {
-    searchPage.hidden = !show;
-    document.body.classList.toggle("search-open", show);
-    for (const el of searchBackground) el.inert = show;
-    paintSearchButton(filesEls());
-  }
-  function openSearchPage() {
-    if (!searchPage.hidden || filesEls().searchBtn.hidden) return;
-    if (activeTabName === "convert") {
-      searchResults.append(resultsPanel, batchBar);
-    }
-    showSearchPage(true);
-    renderSearchPage(true);
-    searchInput.focus({ preventScroll: true });
-  }
-  function closeSearchPage(restoreFocus = false) {
-    if (searchPage.hidden) return;
-    const focused = document.activeElement;
-    if (searchPage.contains(focused)) focused.blur();
-    const resultsMoved = showingResultSearch();
-    searchInput.value = "";
-    searchOpenRequest += 1;
-    if (resultsMoved) {
-      closeRowMenu();
-      hintEl.before(resultsPanel);
-      hintEl.after(batchBar);
-    }
-    searchList.replaceChildren();
-    showSearchPage(false);
-    if (resultsMoved) updateResultsChrome();
-    const entry = filesEls().searchBtn;
-    if (restoreFocus && !entry.hidden) entry.focus({ preventScroll: true });
-  }
-  function wireSearchPage(entry) {
-    entry.addEventListener("click", openSearchPage);
-    $("#searchPageBack").addEventListener("click", (event) => {
-      const keyboard = event.isTrusted && event.detail === 0 && !event.pointerType && !event.sourceCapabilities?.firesTouchEvents;
-      closeSearchPage(keyboard);
-    });
-    searchInput.addEventListener("input", () => renderSearchPage(true));
-    searchClear.addEventListener("click", () => {
-      searchInput.value = "";
-      searchInput.focus({ preventScroll: true });
-      renderSearchPage(true);
-    });
-    searchPage.addEventListener("keydown", (event) => {
-      if (event.isComposing) return;
-      if (event.key === "Escape" && !openRowMenu) {
-        event.preventDefault();
-        closeSearchPage(true);
-      }
-      if (event.key === "Enter" && event.target === searchInput) {
-        event.preventDefault();
-        searchInput.blur();
-        flashRow(searchList.querySelector(".file-row"));
-      }
-    });
-  }
-  function shareFailMessage(res) {
-    if (!res) return "\u5206\u4EAB\u5931\u8D25\uFF1A\u672A\u77E5\u9519\u8BEF";
-    if (res.error === "no_app") return "\u6CA1\u6709\u53EF\u7528\u7684\u5206\u4EAB\u5E94\u7528";
-    return "\u5206\u4EAB\u5931\u8D25\uFF1A" + (res.error || "\u672A\u77E5\u9519\u8BEF");
-  }
-  function shareMimeOf(rec) {
-    if (rec.kind === "md") return "application/octet-stream";
-    return rec.mime || "application/octet-stream";
-  }
-  async function shareHistoryRecord(rec) {
-    if (invalidByUri.has(rec.uri)) {
-      setStatus("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u5206\u4EAB", true);
-      return;
-    }
-    const plugin = nativePluginObject();
-    if (!plugin || typeof plugin.shareContentUri !== "function") {
-      setStatus("\u5206\u4EAB\u5931\u8D25\uFF1A\u672C\u673A\u4E0D\u652F\u6301\u7CFB\u7EDF\u5206\u4EAB", true);
-      return;
-    }
-    setStatus("\u6B63\u5728\u6253\u5F00\u5206\u4EAB\u2026\u2026");
-    try {
-      const res = await plugin.shareContentUri({ uri: rec.uri, mime: shareMimeOf(rec), name: rec.name });
-      if (!res || res.ok !== true) setStatus(shareFailMessage(res), true);
-      else setStatus("\u5DF2\u6253\u5F00\u5206\u4EAB\uFF1A" + rec.name);
-    } catch (e) {
-      setStatus("\u5206\u4EAB\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF"), true);
-    }
-  }
-  async function openZipRecord(plugin, rec) {
-    const res = await plugin.openContentUri({ uri: rec.uri, mime: rec.mime || "application/zip" });
-    if (res && res.ok === true) return;
-    const msg = res && res.error === "no_app" ? "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u6253\u5F00\u8BE5 zip \u6587\u4EF6" : "\u6253\u5F00\u5931\u8D25\uFF1A" + (res && res.error || "\u672A\u77E5\u9519\u8BEF");
-    setStatus(msg, true);
-  }
-  function showHistoryMarkdown(rec, res, trigger) {
-    if (res?.ok !== true) {
-      setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (res?.error || "\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25"), true);
-      return;
-    }
-    const text = res.text || "";
-    openMarkdownViewer({
-      fileName: rec.name,
-      text,
-      raw: text,
-      truncated: res.truncated === true,
-      entry: "files",
-      fullText: true,
-      defaultMode: "preview"
-    }, trigger);
-  }
-  async function openMdRecord(plugin, rec) {
-    const request = searchPage.hidden ? 0 : searchOpenRequest;
-    const outdated = () => request !== 0 && request !== searchOpenRequest;
-    try {
-      const res = await plugin.readContentUri({ uri: rec.uri });
-      if (outdated()) return;
-      showHistoryMarkdown(rec, res, request ? searchRecordButton(rec.id) : null);
-    } catch (e) {
-      if (!outdated()) setStatus("\u6253\u5F00\u5931\u8D25\uFF1A" + (e?.message || "\u672A\u77E5\u9519\u8BEF"), true);
-    }
-  }
-  async function openHistoryRecord(rec) {
-    if (!searchPage.hidden) searchOpenRequest += 1;
-    if (invalidByUri.has(rec.uri)) {
-      setStatus("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728\uFF0C\u65E0\u6CD5\u6253\u5F00", true);
-      return;
-    }
-    const plugin = nativePluginObject();
-    if (!plugin || typeof plugin.readContentUri !== "function") {
-      setStatus("\u6253\u5F00\u5931\u8D25\uFF1A\u672C\u673A\u4E0D\u652F\u6301\u8BFB\u53D6\u5386\u53F2\u6587\u4EF6", true);
-      return;
-    }
-    if (rec.kind === "zip") {
-      await openZipRecord(plugin, rec);
-      return;
-    }
-    await openMdRecord(plugin, rec);
-  }
-  function closeClearDialog() {
-    const el = filesEls();
-    if (el.dialog) el.dialog.hidden = true;
-    const trigger = document.getElementById("clearHistoryBtn");
-    if (trigger && typeof trigger.focus === "function") trigger.focus();
-  }
-  function confirmClear() {
-    clear().then((r) => {
-      if (!r || !r.ok) {
-        setStatus("\u6E05\u9664\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
-        return;
-      }
-      filesCleared = true;
-      closeClearDialog();
-      setStatus("\u5386\u53F2\u8BB0\u5F55\u5DF2\u6E05\u9664\uFF08\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u672A\u5220\u9664\uFF09");
-      refreshFilesPanel().catch(() => {
-      });
-    }).catch(() => setStatus("\u6E05\u9664\u5931\u8D25", true));
-  }
-  function openClearDialog() {
-    const state2 = getState();
-    if (!state2.support.supported || !state2.records.length) return;
-    const el = filesEls();
-    if (!el.dialog) return;
-    el.dialog.hidden = false;
-    const confirmBtn = document.getElementById("clearConfirm");
-    if (confirmBtn && typeof confirmBtn.focus === "function") confirmBtn.focus();
-  }
-  function keepDialogKey(e) {
-    const el = filesEls();
-    if (!el.dialog || el.dialog.hidden) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      closeClearDialog();
-      return;
-    }
-    if (e.key !== "Tab") return;
-    const focusables = el.dialog.querySelectorAll("button");
-    if (!focusables.length) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    if (e.shiftKey && document.activeElement === first) {
-      e.preventDefault();
-      last.focus();
-    } else if (!e.shiftKey && document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-    }
-  }
-  function toggleKeep() {
-    const state2 = getState();
-    const next = state2.keepHistory === false;
-    setKeep(next).then((r) => {
-      if (!r || !r.ok) {
-        setStatus("\u4FDD\u7559\u5F00\u5173\u4FDD\u5B58\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
-        return;
-      }
-      setStatus(next ? "\u5DF2\u5F00\u542F\uFF1A\u65B0\u8F6C\u6362\u4F1A\u8BB0\u5165\u5386\u53F2" : "\u5DF2\u5173\u95ED\uFF1A\u65B0\u8F6C\u6362\u4E0D\u518D\u8BB0\u5165\u5386\u53F2\uFF08\u65E7\u8BB0\u5F55\u4FDD\u7559\uFF09");
-      renderFilesPanel(getState());
-    }).catch(() => setStatus("\u4FDD\u7559\u5F00\u5173\u4FDD\u5B58\u5931\u8D25", true));
-  }
-  var recordSkipNote = "";
-  function saveSummary(ok, failed, where, note) {
-    const base = failed === 0 ? "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A .md \u5230\u300C" + where + "\u300D" : "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A / " + failed + " \u4E2A\u5931\u8D25\uFF08\u5171 " + (ok + failed) + " \u4E2A\uFF09";
-    return note ? base + " \xB7 " + note : base;
-  }
-  async function resetHistory() {
-    const r = await clear();
-    if (!r || !r.ok) {
-      setStatus("\u91CD\u7F6E\u5931\u8D25\uFF1A" + (r && r.error || "\u672A\u77E5\u9519\u8BEF"), true);
-      return;
-    }
-    filesCleared = false;
-    setStatus("\u5386\u53F2\u8BB0\u5F55\u5DF2\u91CD\u7F6E");
-    refreshFilesPanel().catch(() => {
-    });
-  }
-  function sessionReasonOf(r) {
-    if (r && r.ok) return "";
-    if (r && r.skipped === "keep-off") return "\u4FDD\u7559\u5F00\u5173\u5DF2\u5173\u95ED";
-    if (r && r.skipped === "unsupported") return "\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF08\u9700 Android 10+\uFF09";
-    return "\u5386\u53F2\u8BB0\u5F55\u5199\u5165\u5931\u8D25";
-  }
-  function recordAppendResult(r) {
-    if (r && r.ok) {
-      filesCleared = false;
-      refreshFilesPanel().catch(() => {
-      });
-      return;
-    }
-    if (r && r.skipped === "keep-off") return;
-    if (r && r.skipped === "unsupported") {
-      recordSkipNote = "\u672A\u8BB0\u5165\u5386\u53F2\uFF08\u9700 Android 10+\uFF09";
-      nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u672A\u8BB0\u5F55\uFF1A\u9700 Android 10+\uFF08\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF09", true);
-      return;
-    }
-    nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u8BB0\u5F55\u672A\u5199\u5165", true);
-  }
-  function recordHistory(res, kind) {
-    if (!res || !res.uri || res.bytes <= 0) return Promise.resolve({ ok: false, skipped: "invalid" });
-    const isZip = kind === "zip";
-    if (!res.filename) {
-      sessionLast = { name: "", uri: res.uri, recorded: false, reason: "\u672A\u62FF\u5230\u771F\u5B9E\u6587\u4EF6\u540D" };
-      nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u8BB0\u5F55\u672A\u5199\u5165\uFF08\u672A\u62FF\u5230\u771F\u5B9E\u6587\u4EF6\u540D\uFF09", true);
-      paintSessionResult();
-      return Promise.resolve({ ok: false, skipped: "no-name" });
-    }
-    sessionLast = { name: res.filename, uri: res.uri, recorded: false, reason: "" };
-    return append({
-      name: res.filename,
-      uri: res.uri,
-      bytes: res.bytes,
-      kind: isZip ? "zip" : "md",
-      mime: isZip ? "application/zip" : "text/markdown"
-    }).then((r) => {
-      recordAppendResult(r);
-      sessionLast = {
-        name: res.filename,
-        uri: res.uri,
-        recorded: Boolean(r && r.ok),
-        reason: sessionReasonOf(r)
-      };
-      paintSessionResult();
-      return r;
-    }).catch(() => {
-      if (sessionLast) sessionLast.reason = "\u5386\u53F2\u8BB0\u5F55\u5199\u5165\u5931\u8D25";
-      nativeNotice("\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5386\u53F2\u8BB0\u5F55\u672A\u5199\u5165", true);
-      paintSessionResult();
-      return { ok: false, error: "append-failed" };
-    });
-  }
-  function wireHistoryControls(el) {
-    if (el.goConvertCleared) el.goConvertCleared.addEventListener("click", () => activateTab("convert"));
-    if (el.reset) el.reset.addEventListener("click", () => resetHistory().catch(() => {
-    }));
-    if (el.keepSwitch) el.keepSwitch.addEventListener("click", () => toggleKeep());
-    if (el.clearBtn) el.clearBtn.addEventListener("click", () => openClearDialog());
-    if (el.retry) el.retry.addEventListener("click", () => refreshFilesPanel().catch(() => {
-    }));
-  }
-  function wireClearDialog(el) {
-    const cancel = document.getElementById("clearCancel");
-    if (cancel) cancel.addEventListener("click", () => closeClearDialog());
-    const confirm = document.getElementById("clearConfirm");
-    if (confirm) confirm.addEventListener("click", () => confirmClear());
-    if (!el.dialog) return;
-    el.dialog.addEventListener("keydown", keepDialogKey);
-    el.dialog.addEventListener("click", (e) => {
-      if (e.target === el.dialog) closeClearDialog();
-    });
-  }
-  function initHistoryUI() {
-    const el = filesEls();
-    if (!el.panel) return;
-    wireSearchPage(el.searchBtn);
-    wireHistoryControls(el);
-    wireClearDialog(el);
-    refreshFilesPanel().catch(() => {
-    });
-  }
+
+  // src/ui/shell.js
   var BACK_LAYERS = [
     [() => $("#resultErrorDialog")?.open, () => $("#resultErrorDialog").close()],
     [() => $("#clearDialog:not([hidden])"), closeClearDialog],
-    [() => openRowMenu, () => closeRowMenu(true)],
+    [() => state2.openRowMenu, () => closeRowMenu(true)],
     [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
     [() => !searchPage.hidden, closeSearchPage],
-    [() => activeTabName !== "convert", () => activateTab("convert")]
+    [() => state2.activeTabName !== "convert", () => activateTab("convert")]
   ];
   function back() {
     const layer = BACK_LAYERS.find(([isOpen]) => isOpen());
@@ -6867,6 +6908,19 @@ ${xlsxRowsToMd(kept)}`);
     applyTheme(storedTheme(), false);
     activateTab("convert", { instantMarker: true });
   }
+  state2.activateTab = activateTab;
+  state2.closeRowMenu = closeRowMenu;
+  state2.closeSearchPage = closeSearchPage;
+  state2.filesEls = filesEls;
+  state2.paintSearchButton = paintSearchButton;
+  state2.paintSearchSummary = paintSearchSummary;
+  state2.paintSessionResult = paintSessionResult;
+  state2.recordHistory = recordHistory;
+  state2.refreshFilesPanel = refreshFilesPanel;
+  state2.saveSummary = saveSummary;
+  state2.searchRecordButton = searchRecordButton;
+  state2.shareMimeOf = shareMimeOf;
+  state2.showingResultSearch = showingResultSearch;
   initShell();
 
   // src/ocr.js
