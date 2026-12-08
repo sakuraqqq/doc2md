@@ -102,6 +102,7 @@ doc2md/
 ## 许可与合规
 
 - 本项目自身：**MIT**（`LICENSE`）。
+- 第三方图标与声明：见 `THIRD-PARTY-NOTICES.md`（Lucide `settings` 图标，ISC 许可）。
 - 复用库逐个核对（**全部宽松许可、可商用**，一手证据见 `docs/licenses.md`）：mammoth 1.12.2（BSD-2-Clause）· pdf.js 3.11.174（Apache-2.0）· tesseract.js 6.0.1（Apache-2.0）· tesseract.js-core 6.0.0（Apache-2.0）· tessdata eng/chi_sim 4.0.0_best_int（MIT，上游 Apache-2.0 数据）· read-excel-file 5.8.7（MIT）· markitdown（MIT，仅参考不打包）。
 - **分发义务**：内联文件头部注释保留各库版权声明；Apache-2.0 库的分发物附许可证文本副本（licenses.md 执行清单，公共发布前复核一遍）。
 - **红线承诺：v1 零外发** —— 本地转换，文件不出你的设备。

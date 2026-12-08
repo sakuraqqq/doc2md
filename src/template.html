@@ -86,7 +86,7 @@
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   [hidden] { display: none !important; }
-  html, body { height: 100%; }
+  html, body { height: 100%; overscroll-behavior: contain; }
   html { background: var(--bg); }   /* 天空层 z-index:-1 ⇒ 由 html 兜底色，body 透出 */
   body {
     margin: 0; background: transparent; color: var(--ink);
@@ -413,7 +413,7 @@
   .md-viewer-close { display: grid; place-items: center; min-width: 48px; min-height: 48px;
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-size: 18px; line-height: 1; padding: 10px; cursor: pointer; }
   .md-viewer-name { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .md-viewer-body { flex: 1; overflow: auto; padding: 14px 16px; }
+  .md-viewer-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 14px 16px; }
   .md-viewer-body[data-mode="raw"] { display: flex; flex-direction: column; overflow: hidden; }
   .md-viewer .md-preview { border: 0; border-radius: 0; background: transparent; min-height: 0; padding: 0; }
   /* 卡 069 · R4：原文态与预览态同形（深色两态都无框、铺在页底、没有拖拽把手）。
@@ -545,7 +545,7 @@
   .search-page .files-search { height: 50px; }
   .search-page .files-search-clear { width: 48px; height: 48px; }
   .search-page-body {
-    width: 100%; max-width: 960px; margin: 0 auto; flex: 1; min-height: 0; overflow: auto;
+    width: 100%; max-width: 960px; margin: 0 auto; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
     padding: 0 16px calc(16px + var(--safe-bottom));
   }
   .search-page-count, .search-page-status { margin: 12px 0; color: var(--muted); font-size: 13px; }
@@ -572,7 +572,7 @@
   .row-action[aria-disabled="true"] { opacity: .45; }
   .switch { padding: 0; }
   .switch[aria-disabled="true"] { opacity: .45; }
-  .dialog { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .45); }
+  .dialog { position: fixed; inset: 0; z-index: 70; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .45); animation: panelIn 180ms var(--ease-standard); }
   .dialog-box { width: min(360px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: var(--float-radius); padding: var(--card-pad-x); }
   .dialog-box h2 { margin: 0 0 8px; font-size: 16px; }
   .dialog-box p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -1009,7 +1009,7 @@
   .sheet-backdrop {
     position: absolute; inset: 0;
     background: rgba(0, 0, 0, .45);
-    opacity: 0; transition: opacity 200ms ease;
+    opacity: 0; transition: opacity 200ms var(--ease-standard);
   }
   .sheet.open .sheet-backdrop { opacity: 1; }
   .sheet-panel {
@@ -1149,7 +1149,7 @@
   .navitem .nav-label { font-size: 12px; letter-spacing: 0; }
 
   /* ── 预览覆盖层：轻微上滑（内边距位移：外层 inset:0 的盒子尺寸不变，遮罩始终满视口）── */
-  .md-viewer { animation: viewer-in 260ms cubic-bezier(.2, .7, .2, 1); }
+  .md-viewer { animation: viewer-in 260ms var(--ease-standard); }
   @keyframes viewer-in {
     from { opacity: 0; padding-top: calc(var(--safe-top) + 18px); }
     to { opacity: 1; padding-top: var(--safe-top); }
@@ -1216,9 +1216,33 @@
    *    残留会把行菜单的 z-index 锁在行内 ⇒ 菜单被固定 CTA（z=9）盖住（Z4 实测）。 */
   .row-enter { animation: rowIn 240ms cubic-bezier(.2, 0, 0, 1) backwards; }
 
+  /* 卡 091 · B117 WebView 去浏览器味：非正文 UI 壳禁选字 + 正文/源码/输入框白名单 + 统一按压微反馈（≤120ms） */
+  .appbar, .navbar, .navitem, .btn, #dropzone, #dropzone .pick-btn, .btn-ghost, .iconbtn, .linkbtn,
+  .row, .file-row, .result-row, .seg-btn, .switch, .row-action, .sheet, .dialog-box, .batch-bar,
+  .md-viewer-bar, .md-viewer-foot, .search-page-header, .empty-state, .results-head, .results-selectbar,
+  .sect-head, .sect-title {
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  .md-preview, .md-preview *, .md-viewer-raw, textarea.md, textarea, input[type="text"], input[type="search"],
+  .result-error-dialog pre {
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+  }
+  #dropzone .pick-btn, .btn, .btn-ghost, .seg-btn, .md-viewer-mode {
+    transition: transform 100ms var(--ease-standard), background-color 100ms var(--ease-standard), border-color 100ms var(--ease-standard);
+  }
+  .row-link, .file-row, .sheet-list button {
+    transition: background-color 100ms var(--ease-standard);
+  }
+  #dropzone .pick-btn:active, .btn:active:not(:disabled), .btn-ghost:active, .seg-btn:active, .md-viewer-mode:active:not(:disabled) {
+    transform: scale(.98);
+  }
+  .row-link:active, .sheet-list button:active { background: var(--icon-bg); }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
       transition-duration: .01ms !important; scroll-behavior: auto !important; }
+    #dropzone:active, #dropzone .pick-btn:active, .btn:active, .btn-ghost:active,
+    .seg-btn:active, .md-viewer-mode:active { transform: none !important; }
   }
 </style>
 </head>
@@ -1519,7 +1543,7 @@
     <span class="nav-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7a2 2 0 0 1 2-2h3.6l1.8 2H18a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/></svg></span><span class="nav-label">文件</span>
   </button>
   <button class="navitem" type="button" role="tab" id="tab-settings" data-tab="settings" aria-controls="panel-settings" aria-selected="false" tabindex="-1">
-    <span class="nav-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.6 3.1a1.2 1.2 0 0 1 1.2 1v1.2a1.4 1.4 0 0 0 .9 1.3l.6.2a1.4 1.4 0 0 0 1.5-.4l.8-.9a1.2 1.2 0 0 1 1.7 0l1.2 1.2a1.2 1.2 0 0 1 0 1.7l-.9.8a1.4 1.4 0 0 0-.4 1.5l.2.6a1.4 1.4 0 0 0 1.3.9h1.2a1.2 1.2 0 0 1 1.2 1.2v1.6a1.2 1.2 0 0 1-1.2 1.2h-1.2a1.4 1.4 0 0 0-1.3.9l-.2.6a1.4 1.4 0 0 0 .4 1.5l.9.8a1.2 1.2 0 0 1 0 1.7l-1.2 1.2a1.2 1.2 0 0 1-1.7 0l-.8-.9a1.4 1.4 0 0 0-1.5-.4l-.6.2a1.4 1.4 0 0 0-.9 1.3v1.2a1.2 1.2 0 0 1-1.2 1.2h-1.6a1.2 1.2 0 0 1-1.2-1.2v-1.2a1.4 1.4 0 0 0-.9-1.3l-.6-.2a1.4 1.4 0 0 0-1.5.4l-.8.9a1.2 1.2 0 0 1-1.7 0L2.7 18.6a1.2 1.2 0 0 1 0-1.7l.9-.8a1.4 1.4 0 0 0 .4-1.5l-.2-.6a1.4 1.4 0 0 0-1.3-.9H1.3A1.2 1.2 0 0 1 .1 11.9v-1.6a1.2 1.2 0 0 1 1.2-1.2h1.2a1.4 1.4 0 0 0 1.3-.9l.2-.6a1.4 1.4 0 0 0-.4-1.5l-.9-.8a1.2 1.2 0 0 1 0-1.7l1.2-1.2a1.2 1.2 0 0 1 1.7 0l.8.9a1.4 1.4 0 0 0 1.5.4l.6-.2a1.4 1.4 0 0 0 .9-1.3V4.1a1.2 1.2 0 0 1 1.2-1.2z"/><circle cx="12" cy="12" r="2.8"/></svg></span><span class="nav-label">设置</span>
+    <span class="nav-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></span><span class="nav-label">设置</span>
   </button>
 </nav>
 

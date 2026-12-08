@@ -1645,3 +1645,15 @@ line2
 | 090-A4 | 菜单项与原有 `add(...)` 清单一字不差（Web 成功 / 带图 docx / 失败 / Android 追加分享与用其他 App 打开），且文件页 `.file-row` 不新增 `.row-menu-btn`。 |
 | 090-A5 | `B118` 胶囊边界：首末两端外拉与跨 Tab 大位移拖动全程 `marker` ⊆ `.navbar` 内框（左右各留 ≥1px）、撞边侧 `transform-origin`（`left center`/`right center`）+ `scaleX ≤ 0.9` & `scaleY ≥ 1.03`、松手 ≤320ms 归位且无二次越界并摘除 `.settling`、`prefers-reduced-motion` 下无缩放形变，含首末越界负例必红。 |
 | 090-A6 | 焦点与键盘：开表焦点进入首个可点项；`Esc` 与 `back()` 关闭后焦点均归还触发按钮（`preventScroll: true`）。 |
+
+### 卡 091 WebView 去浏览器味与图标终校
+
+参照系 360×800 CSS px，覆盖 `B117`（非正文 UI 壳 `user-select: none` + 正文/源码/输入框 `user-select: text` 白名单、`html, body` `overscroll-behavior: contain`、按压态微反馈 ≤120ms 与弹层过渡统一 `var(--ease-standard)` 且 `prefers-reduced-motion: reduce` 无缩放形变）与 `B120`（设置 Tab 齿轮替换为 Lucide `settings` 标准件并新增 `THIRD-PARTY-NOTICES.md` 登记 ISC 许可）；既有断言零改动。
+
+| 编号 | 断言 |
+|---|---|
+| 091-A0 | 保护区与 087/088/089/090 地基不回退：星图三 token、`#dropzone` 拇指区锚点、`--primary: #b5caff`、`--card-radius: 16px`、`--btn-h: 48px` / `40px`、`.sextant` 与结果态 `--orion-opacity: 0`、`#actionSheet`（`z=70`）与 `BACK_LAYERS` 一次只关一层。 |
+| 091-A1 | `.appbar` / `.navbar` / `.btn` / `.row` / `.sheet` / `.dialog-box` 的 `userSelect === 'none'`；阅读器正文 `.md-preview`、原文源码区 `.md-viewer-raw`、搜索框 `#searchPageInput`、错误弹窗 `#resultErrorText` 显式 `=== 'text'`；负例验证 `* { user-select: none }` 一把梭必红且源码零命中。 |
+| 091-A2 | `html, body` 的 `overscroll-behavior === 'contain'`。 |
+| 091-A3 | `#pickBtn` / `.btn` / `.row-link` 按压过渡时长 ≤120ms；`.sheet-panel` / `.sheet-backdrop` / `.dialog` / `.md-viewer` 过渡曲线统一 `var(--ease-standard)`；正常模式真按下 `#pickBtn` 有缩放微反馈，`prefers-reduced-motion: reduce` 下 `transform === 'none'`；负例验证 `@keyframes` 含 `transform` 必红且源码零命中。 |
+| 091-A4 | 设置 Tab 齿轮 `viewBox="0 0 24 24"`、`21×21` 渲染、`stroke-width: 1.7`、`.navitem` 44px 热区不变；`path.getBBox()` 四边 + `stroke/2` 落在 `[0, 24]` 内（旧路径 `4c62764` 负例必红）；`THIRD-PARTY-NOTICES.md` 存在且登记 Lucide / ISC / `settings`。 |

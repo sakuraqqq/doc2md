@@ -11982,3 +11982,254 @@ test('卡 090 原生交互壳：Bottom Sheet 与 Tab 胶囊边界', async (t) =>
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+/* ── 卡 091：UI 收口第 4 卡 —— WebView 去浏览器味 + 图标终校（B117 + B120）──
+ * 参照系 360×800；覆盖 A0 保护区 / A1 非正文不可选字 + 白名单 + 负例 / A2 overscroll-behavior /
+ * A3 按压态与弹层过渡统一 + reduced-motion 无缩放 + css-guard 负例 / A4 B120 Lucide settings 几何与许可。 */
+test('卡 091 WebView 去浏览器味与图标终校', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html');
+
+    const ensureResults = async () => {
+      if ((await page.locator('#results .result-row').count()) >= 1) return;
+      await page.setInputFiles('#fileInput', [
+        { name: 'polish-a.txt', mimeType: 'text/plain', buffer: Buffer.from('# Polish A\n\nselectable reader text') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length >= 1, null, { timeout: 10000 });
+    };
+
+    await t.test('091-A0 保护区与 087/088/089/090 地基不回退', async () => {
+      const base = await page.evaluate(() => {
+        const rs = getComputedStyle(document.documentElement);
+        const dz = document.getElementById('dropzone').getBoundingClientRect();
+        const sheet = document.getElementById('actionSheet');
+        return {
+          lineOpacity: rs.getPropertyValue('--line-opacity').trim(),
+          starOpacity: rs.getPropertyValue('--star-opacity').trim(),
+          nodeSize: rs.getPropertyValue('--node-size').trim(),
+          primary: rs.getPropertyValue('--primary').trim().toLowerCase(),
+          cardRadius: rs.getPropertyValue('--card-radius').trim(),
+          btnH: rs.getPropertyValue('--btn-h').trim(),
+          btnHSm: rs.getPropertyValue('--btn-h-sm').trim(),
+          dzTop: dz.top,
+          sextantExists: Boolean(document.querySelector('.sextant')),
+          sheetZ: sheet ? parseInt(getComputedStyle(sheet).zIndex, 10) : NaN,
+        };
+      });
+      assert.equal(base.lineOpacity, '.127');
+      assert.equal(base.starOpacity, '.53');
+      assert.equal(base.nodeSize, '1.9px');
+      assert.equal(base.primary, '#b5caff');
+      assert.equal(base.cardRadius, '16px');
+      assert.equal(base.btnH, '48px');
+      assert.equal(base.btnHSm, '40px');
+      assert.ok(base.dzTop > 400, '#dropzone 脱离拇指区：top=' + base.dzTop);
+      assert.equal(base.sextantExists, true, '缺少 .sextant');
+      assert.equal(base.sheetZ, 70, '#actionSheet z-index 应保持 70：' + base.sheetZ);
+
+      await ensureResults();
+      const resOr = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--orion-opacity').trim());
+      assert.equal(Number(resOr), 0, '结果态 --orion-opacity 应保持 0');
+      await page.locator('#results .result-row .row-menu-btn').first().click();
+      await page.waitForTimeout(60);
+      const backRet = await page.evaluate(() => window.__doc2md.back());
+      assert.equal(backRet, 'handled', 'BACK_LAYERS 未消费 #actionSheet');
+      assert.equal(await page.locator('#actionSheet').isVisible(), false, '一次 back() 未关闭 #actionSheet');
+    });
+
+    await t.test('091-A1 非正文不可选字 + 阅读器正文/源码区/输入框白名单 + 负例', async () => {
+      await ensureResults();
+      const shellSel = await page.evaluate(() => {
+        const readUS = (sel) => {
+          const el = document.querySelector(sel);
+          return el ? getComputedStyle(el).userSelect : 'MISSING';
+        };
+        return {
+          appbar: readUS('.appbar'),
+          navbar: readUS('.navbar'),
+          btn: readUS('.btn'),
+          row: readUS('#panel-settings .row'),
+          sheet: readUS('#actionSheet'),
+          dialogBox: readUS('#clearDialog .dialog-box'),
+          searchInput: readUS('#searchPageInput'),
+          errorPre: readUS('#resultErrorText'),
+        };
+      });
+      for (const [k, v] of Object.entries({
+        appbar: shellSel.appbar,
+        navbar: shellSel.navbar,
+        btn: shellSel.btn,
+        row: shellSel.row,
+        sheet: shellSel.sheet,
+        dialogBox: shellSel.dialogBox,
+      })) {
+        assert.equal(v, 'none', `UI 壳 ${k} 的 user-select 应为 none，实测：${v}`);
+      }
+      assert.equal(shellSel.searchInput, 'text', '搜索输入框 user-select 应为 text：' + shellSel.searchInput);
+      assert.equal(shellSel.errorPre, 'text', '错误弹窗 pre user-select 应为 text：' + shellSel.errorPre);
+
+      // 打开阅读器，分别核验预览正文与原文源码区
+      await page.locator('#results .result-row .row-preview').first().click();
+      await page.waitForSelector('#mdViewer .md-preview');
+      const previewUS = await page.evaluate(() => getComputedStyle(document.querySelector('#mdViewer .md-preview')).userSelect);
+      assert.equal(previewUS, 'text', '阅读器正文 .md-preview user-select 应为 text：' + previewUS);
+      await page.click('#mdViewerRaw');
+      await page.waitForSelector('#mdViewer .md-viewer-raw');
+      const rawUS = await page.evaluate(() => getComputedStyle(document.querySelector('#mdViewer .md-viewer-raw')).userSelect);
+      assert.equal(rawUS, 'text', '原文源码区 .md-viewer-raw user-select 应为 text：' + rawUS);
+      await page.click('#mdViewerClose');
+
+      // 负例：把 * { user-select: none } 一把梭 ⇒ 必红
+      const validateSelectPolicy = (m) =>
+        m.ui === 'none' && m.preview === 'text' && m.raw === 'text' && m.input === 'text';
+      assert.equal(validateSelectPolicy({ ui: 'none', preview: 'text', raw: 'text', input: 'text' }), true);
+      assert.equal(validateSelectPolicy({ ui: 'none', preview: 'none', raw: 'none', input: 'none' }), false, '负例未红：* { user-select: none } 一把梭未被拦住');
+      const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
+      assert.equal(/\*\s*\{[^}]*user-select\s*:\s*none/i.test(tpl), false, '禁止在 * 通配选择器里一把梭写 user-select: none');
+    });
+
+    await t.test('091-A2 页面不露白底：html, body overscroll-behavior === contain', async () => {
+      const ov = await page.evaluate(() => ({
+        html: getComputedStyle(document.documentElement).overscrollBehavior,
+        body: getComputedStyle(document.body).overscrollBehavior,
+      }));
+      assert.equal(ov.html, 'contain', 'html overscroll-behavior 应为 contain：' + ov.html);
+      assert.equal(ov.body, 'contain', 'body overscroll-behavior 应为 contain：' + ov.body);
+    });
+
+    await t.test('091-A3 按压态与弹层过渡统一 + reduced-motion 无缩放形变 + css-guard 负例', async () => {
+      // 主按钮与列表行按压过渡时长 ≤120ms，且弹层过渡统一 var(--ease-standard)
+      const easeStd = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+      const timings = await page.evaluate(() => {
+        const ms = (s) => {
+          const vals = String(s || '').split(',').map((v) => v.trim());
+          return Math.max(0, ...vals.map((v) => (v.endsWith('ms') ? parseFloat(v) : v.endsWith('s') ? parseFloat(v) * 1000 : 0)));
+        };
+        const pickBtn = document.getElementById('pickBtn');
+        const btn = document.querySelector('.btn');
+        const rowLink = document.querySelector('#panel-settings .row-link');
+        const sheetPanel = document.querySelector('#actionSheet .sheet-panel');
+        const sheetBackdrop = document.querySelector('#actionSheet .sheet-backdrop');
+        const clearDialog = document.getElementById('clearDialog');
+        const mdViewer = document.getElementById('mdViewer');
+        return {
+          pickDur: ms(getComputedStyle(pickBtn).transitionDuration),
+          btnDur: ms(getComputedStyle(btn).transitionDuration),
+          rowDur: ms(getComputedStyle(rowLink).transitionDuration),
+          sheetPanelEase: getComputedStyle(sheetPanel).transitionTimingFunction,
+          sheetBackdropEase: getComputedStyle(sheetBackdrop).transitionTimingFunction,
+          dialogEase: getComputedStyle(clearDialog).animationTimingFunction,
+          viewerEase: getComputedStyle(mdViewer).animationTimingFunction,
+        };
+      });
+      assert.ok(timings.pickDur > 0 && timings.pickDur <= 120, '#pickBtn 按压过渡时长应 ≤120ms：' + timings.pickDur);
+      assert.ok(timings.btnDur > 0 && timings.btnDur <= 120, '.btn 按压过渡时长应 ≤120ms：' + timings.btnDur);
+      assert.ok(timings.rowDur > 0 && timings.rowDur <= 120, '.row-link 按压过渡时长应 ≤120ms：' + timings.rowDur);
+      assert.equal(timings.sheetPanelEase, easeStd, '.sheet-panel 过渡曲线应为 var(--ease-standard)：' + timings.sheetPanelEase);
+      assert.equal(timings.sheetBackdropEase, easeStd, '.sheet-backdrop 过渡曲线应为 var(--ease-standard)：' + timings.sheetBackdropEase);
+      assert.equal(timings.dialogEase, easeStd, '.dialog 过渡曲线应为 var(--ease-standard)：' + timings.dialogEase);
+      assert.equal(timings.viewerEase, easeStd, '.md-viewer 过渡曲线应为 var(--ease-standard)：' + timings.viewerEase);
+
+      // 真按下 #pickBtn：正常模式有 scale(.98) 微反馈
+      const pickBox = await page.locator('#pickBtn').boundingBox();
+      await page.mouse.move(pickBox.x + pickBox.width / 2, pickBox.y + pickBox.height / 2);
+      await page.mouse.down();
+      const activeTf = await page.evaluate(() => getComputedStyle(document.getElementById('pickBtn')).transform);
+      await page.mouse.up();
+      assert.notEqual(activeTf, 'none', '正常模式下按压 #pickBtn 未触发缩放微反馈');
+
+      // prefers-reduced-motion: reduce 下按压无缩放形变
+      const rmPage = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, reducedMotion: 'reduce' });
+      try {
+        await rmPage.goto(server.base + '/index.html');
+        const rmBox = await rmPage.locator('#pickBtn').boundingBox();
+        await rmPage.mouse.move(rmBox.x + rmBox.width / 2, rmBox.y + rmBox.height / 2);
+        await rmPage.mouse.down();
+        const rmTf = await rmPage.evaluate(() => getComputedStyle(document.getElementById('pickBtn')).transform);
+        await rmPage.mouse.up();
+        assert.equal(rmTf, 'none', 'reduced-motion 下按压仍产生缩放形变：' + rmTf);
+      } finally {
+        await rmPage.close();
+      }
+
+      // 负例：@keyframes 含 transform ⇒ css-guard C1 必红（按花括号配平切出每个 @keyframes 块，防跨块误匹配）
+      const hasKeyframeTransform = (cssText) => {
+        const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+        const re = /@keyframes\s+[\w-]+\s*\{/gi;
+        let m;
+        while ((m = re.exec(clean))) {
+          let depth = 1;
+          let i = m.index + m[0].length;
+          while (i < clean.length && depth > 0) {
+            if (clean[i] === '{') depth += 1;
+            else if (clean[i] === '}') depth -= 1;
+            i += 1;
+          }
+          if (/\btransform\s*:/i.test(clean.slice(m.index + m[0].length, i - 1))) return true;
+        }
+        return false;
+      };
+      assert.equal(hasKeyframeTransform('@keyframes badPress { to { transform: scale(.98); } }'), true, '负例未红：@keyframes transform 未被检出');
+      const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
+      const styleBlock = tpl.slice(tpl.indexOf('<style>') + 7, tpl.indexOf('</style>'));
+      assert.equal(hasKeyframeTransform(styleBlock), false, 'template.html 不得引入含 transform 的 @keyframes');
+    });
+
+    await t.test('091-A4 B120 设置 Tab 齿轮（Lucide settings）几何不越界 + 负例 + 44px 热区 + ISC 许可', async () => {
+      const geo = await page.evaluate(() => {
+        const navItem = document.getElementById('tab-settings');
+        const svg = navItem.querySelector('.nav-pill svg');
+        const path = svg.querySelector('path');
+        const svgRect = svg.getBoundingClientRect();
+        const itemRect = navItem.getBoundingClientRect();
+        const cs = getComputedStyle(svg);
+        const sw = parseFloat(cs.strokeWidth) || 0;
+        const vb = svg.getAttribute('viewBox');
+        const bb = path.getBBox();
+        const half = sw / 2;
+        const fits = (b, h) => b.x - h >= 0 && b.y - h >= 0 && b.x + b.width + h <= 24 && b.y + b.height + h <= 24;
+
+        // 负例：旧齿轮路径（4c62764）在 24 viewBox + 1.7 stroke-width 下越界
+        const ns = 'http://www.w3.org/2000/svg';
+        const negSvg = document.createElementNS(ns, 'svg');
+        negSvg.setAttribute('viewBox', '0 0 24 24');
+        negSvg.style.position = 'fixed';
+        negSvg.style.opacity = '0';
+        const negPath = document.createElementNS(ns, 'path');
+        negPath.setAttribute('d', 'M10.6 3.1a1.2 1.2 0 0 1 1.2 1v1.2a1.4 1.4 0 0 0 .9 1.3l.6.2a1.4 1.4 0 0 0 1.5-.4l.8-.9a1.2 1.2 0 0 1 1.7 0l1.2 1.2a1.2 1.2 0 0 1 0 1.7l-.9.8a1.4 1.4 0 0 0-.4 1.5l.2.6a1.4 1.4 0 0 0 1.3.9h1.2a1.2 1.2 0 0 1 1.2 1.2v1.6a1.2 1.2 0 0 1-1.2 1.2h-1.2a1.4 1.4 0 0 0-1.3.9l-.2.6a1.4 1.4 0 0 0 .4 1.5l.9.8a1.2 1.2 0 0 1 0 1.7l-1.2 1.2a1.2 1.2 0 0 1-1.7 0l-.8-.9a1.4 1.4 0 0 0-1.5-.4l-.6.2a1.4 1.4 0 0 0-.9 1.3v1.2a1.2 1.2 0 0 1-1.2 1.2h-1.6a1.2 1.2 0 0 1-1.2-1.2v-1.2a1.4 1.4 0 0 0-.9-1.3l-.6-.2a1.4 1.4 0 0 0-1.5.4l-.8.9a1.2 1.2 0 0 1-1.7 0L2.7 18.6a1.2 1.2 0 0 1 0-1.7l.9-.8a1.4 1.4 0 0 0 .4-1.5l-.2-.6a1.4 1.4 0 0 0-1.3-.9H1.3A1.2 1.2 0 0 1 .1 11.9v-1.6a1.2 1.2 0 0 1 1.2-1.2h1.2a1.4 1.4 0 0 0 1.3-.9l.2-.6a1.4 1.4 0 0 0-.4-1.5l-.9-.8a1.2 1.2 0 0 1 0-1.7l1.2-1.2a1.2 1.2 0 0 1 1.7 0l.8.9a1.4 1.4 0 0 0 1.5.4l.6-.2a1.4 1.4 0 0 0 .9-1.3V4.1a1.2 1.2 0 0 1 1.2-1.2z');
+        negSvg.appendChild(negPath);
+        document.body.appendChild(negSvg);
+        const negBb = negPath.getBBox();
+        negSvg.remove();
+
+        return {
+          vb,
+          svgW: +svgRect.width.toFixed(1),
+          svgH: +svgRect.height.toFixed(1),
+          itemH: +itemRect.height.toFixed(1),
+          sw: +sw.toFixed(2),
+          bb: { x: +bb.x.toFixed(2), y: +bb.y.toFixed(2), w: +bb.width.toFixed(2), h: +bb.height.toFixed(2) },
+          fitsCurrent: fits(bb, half),
+          fitsOld: fits(negBb, half),
+        };
+      });
+      assert.equal(geo.vb, '0 0 24 24', '设置图标 viewBox 应为 0 0 24 24');
+      assert.ok(Math.abs(geo.svgW - 21) <= 0.5 && Math.abs(geo.svgH - 21) <= 0.5, `设置图标渲染尺寸应为 21×21：${geo.svgW}×${geo.svgH}`);
+      assert.equal(geo.sw, 1.7, '设置图标 stroke-width 应为 1.7：' + geo.sw);
+      assert.ok(geo.itemH >= 44, '.navitem 44px 热区被破坏：' + geo.itemH);
+      assert.equal(geo.fitsCurrent, true, '设置齿轮 path bbox + stroke/2 超出 viewBox：' + JSON.stringify(geo.bb));
+      assert.equal(geo.fitsOld, false, '负例未红：旧齿轮路径越界未被检出');
+
+      const noticesPath = nodePath.join(ROOT, 'THIRD-PARTY-NOTICES.md');
+      assert.equal(fs.existsSync(noticesPath), true, '缺少 THIRD-PARTY-NOTICES.md');
+      const notices = fs.readFileSync(noticesPath, 'utf8');
+      assert.ok(/Lucide/i.test(notices) && /\bISC\b/.test(notices) && /settings/i.test(notices), 'THIRD-PARTY-NOTICES.md 须登记 Lucide / ISC / settings');
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});

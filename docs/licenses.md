@@ -20,6 +20,7 @@
 | 11 | marked（`vendor/marked.min.js`，卡 058 引入） | github.com/markedjs/marked（npm: marked） | **18.1.1**（npm tarball `lib/marked.umd.js` → esbuild minify） | **MIT** | ① npm tarball `marked-18.1.1.tgz` SHA-512 与 registry `dist.integrity` 逐字节一致（2026-10-18 实测）；② 包内 `LICENSE` 原文（MIT）；③ `lib/marked.umd.js` 头部自述 v18.1.1 + MIT | ✅ 可商用；`vendor/marked.LICENSE` 随分发 |
 | 12 | DOMPurify（`vendor/dompurify.min.js`，卡 058 引入） | github.com/cure53/DOMPurify（npm: dompurify） | **3.4.17**（npm tarball `dist/purify.min.js` 逐字节） | **Apache-2.0**（双许可 `MPL-2.0 OR Apache-2.0`，本项目取 Apache-2.0 分支） | ① npm tarball `dompurify-3.4.17.tgz` SHA-512 与 registry `dist.integrity` 一致（2026-10-18 实测）；② 包内 `LICENSE` 为 Apache-2.0 全文；③ min 文件头部自述 3.4.17 | ✅ 可商用；`vendor/dompurify.LICENSE` 随分发 |
 | 13 | @capacitor/app（Android 返回键，卡 079） | ionic-team/capacitor-plugins | **8.1.2**（仅 Android 壳） | **MIT** | [npm 版本元数据](https://registry.npmjs.org/@capacitor%2fapp/8.1.2) · [上游 LICENSE](https://github.com/ionic-team/capacitor-plugins/blob/87c0bb8045db2b4560d3db4b7d8e565c23ec1736/app/LICENSE) · 安装包 `LICENSE` | ✅ 可商用，APK 分发随附 Ionic 版权声明与 MIT 许可全文 |
+| 14 | Lucide Icons（`settings` 图标，卡 091） | github.com/lucide-icons/lucide（lucide.dev） | 单枚 SVG 路径（`src/template.html`） | **ISC** | 上游 `LICENSE`（ISC）；完整版权与许可原文登记于仓根 `THIRD-PARTY-NOTICES.md` | ✅ 可商用，保留 ISC 声明于 `THIRD-PARTY-NOTICES.md` |
 
 ## 使用与分发义务（本项目执行清单）
 
