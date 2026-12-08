@@ -4398,19 +4398,24 @@ ${xlsxRowsToMd(kept)}`);
   function selectedSuccessRows() {
     return resultRows.filter((r) => r.selected && r.success);
   }
-  function closeRowMenu() {
+  function resetSheetVisualState() {
+    if (actionSheetPanel) actionSheetPanel.style.transform = "";
+    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+  }
+  function closeRowMenu(restoreFocus = false) {
     if (!openRowMenu) return;
+    const { btn } = openRowMenu;
     clearSheetSettleTimer();
     sheetDrag = null;
     if (actionSheet) {
       actionSheet.hidden = true;
       actionSheet.classList.remove("open", "settled", "dragging");
     }
-    if (actionSheetPanel) actionSheetPanel.style.transform = "";
-    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+    resetSheetVisualState();
     if (actionSheetList) actionSheetList.replaceChildren();
-    openRowMenu.btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-expanded", "false");
     openRowMenu = null;
+    if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
   }
   function syncBatchActions() {
     const hasSelectedSuccess = selectedSuccessRows().length > 0;
@@ -4592,10 +4597,7 @@ ${xlsxRowsToMd(kept)}`);
       if (openRowMenu && !e.target.closest(".sheet") && !e.target.closest(".row-menu-btn")) closeRowMenu();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || !openRowMenu) return;
-      const { btn } = openRowMenu;
-      closeRowMenu();
-      btn.focus({ preventScroll: true });
+      if (e.key === "Escape" && openRowMenu) closeRowMenu(true);
     });
   }
   var ASSET_FAIL_TEXT = {
@@ -5150,23 +5152,15 @@ ${xlsxRowsToMd(kept)}`);
     actionSheet.classList.remove("dragging");
     const vy = d.dy / Math.max(1, performance.now() - d.t0);
     if (d.dy >= SHEET_DISMISS_PX || vy >= SHEET_DISMISS_V && d.dy > 24) {
-      const { btn } = openRowMenu;
-      closeRowMenu();
-      btn.focus({ preventScroll: true });
+      closeRowMenu(true);
       return;
     }
-    actionSheetPanel.style.transform = "";
-    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+    resetSheetVisualState();
     scheduleSheetSettled();
   }
   function initActionSheet() {
     if (!actionSheet || !actionSheetPanel || !actionSheetBackdrop) return;
-    actionSheetBackdrop.addEventListener("click", () => {
-      if (!openRowMenu) return;
-      const { btn } = openRowMenu;
-      closeRowMenu();
-      btn.focus({ preventScroll: true });
-    });
+    actionSheetBackdrop.addEventListener("click", () => closeRowMenu(true));
     actionSheetPanel.addEventListener("touchstart", onSheetTouchStart, { passive: true });
     actionSheetPanel.addEventListener("touchmove", onSheetTouchMove, { passive: true });
     actionSheetPanel.addEventListener("touchend", onSheetTouchEnd, { passive: true });
@@ -5175,16 +5169,13 @@ ${xlsxRowsToMd(kept)}`);
   function toggleRowMenu(row) {
     if (!actionSheet || !actionSheetPanel || !actionSheetList) return;
     if (openRowMenu && openRowMenu.row === row) {
-      const { btn } = openRowMenu;
-      closeRowMenu();
-      btn.focus({ preventScroll: true });
+      closeRowMenu(true);
       return;
     }
     closeRowMenu();
     if (actionSheetTitle) actionSheetTitle.textContent = row.file.name;
     actionSheetList.replaceChildren(...buildRowMenuItems(row));
-    actionSheetPanel.style.transform = "";
-    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+    resetSheetVisualState();
     actionSheet.classList.remove("open", "settled", "dragging");
     actionSheet.hidden = false;
     row.menuBtn.setAttribute("aria-expanded", "true");
@@ -6804,15 +6795,10 @@ ${xlsxRowsToMd(kept)}`);
     refreshFilesPanel().catch(() => {
     });
   }
-  function closeRowMenuForBack() {
-    const { btn } = openRowMenu;
-    closeRowMenu();
-    btn.focus({ preventScroll: true });
-  }
   var BACK_LAYERS = [
     [() => $("#resultErrorDialog")?.open, () => $("#resultErrorDialog").close()],
     [() => $("#clearDialog:not([hidden])"), closeClearDialog],
-    [() => openRowMenu, closeRowMenuForBack],
+    [() => openRowMenu, () => closeRowMenu(true)],
     [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
     [() => !searchPage.hidden, closeSearchPage],
     [() => activeTabName !== "convert", () => activateTab("convert")]

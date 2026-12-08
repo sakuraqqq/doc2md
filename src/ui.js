@@ -494,19 +494,25 @@ function selectedRows() {
 function selectedSuccessRows() {
   return resultRows.filter((r) => r.selected && r.success);
 }
-function closeRowMenu() {
+function resetSheetVisualState() {
+  if (actionSheetPanel) actionSheetPanel.style.transform = '';
+  if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = '';
+}
+/** 唯一关闭与焦点归还入口（卡 090 重构：统一 Esc / 遮罩 / 下滑 / back / 重复点击触发器五处路径）。 */
+function closeRowMenu(restoreFocus = false) {
   if (!openRowMenu) return;
+  const { btn } = openRowMenu;
   clearSheetSettleTimer();
   sheetDrag = null;
   if (actionSheet) {
     actionSheet.hidden = true;
     actionSheet.classList.remove('open', 'settled', 'dragging');
   }
-  if (actionSheetPanel) actionSheetPanel.style.transform = '';
-  if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = '';
+  resetSheetVisualState();
   if (actionSheetList) actionSheetList.replaceChildren();
-  openRowMenu.btn.setAttribute('aria-expanded', 'false');
+  btn.setAttribute('aria-expanded', 'false');
   openRowMenu = null;
+  if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
 }
 function syncBatchActions() {
   const hasSelectedSuccess = selectedSuccessRows().length > 0;
@@ -696,10 +702,7 @@ function initResultsControls() {
     if (openRowMenu && !e.target.closest('.sheet') && !e.target.closest('.row-menu-btn')) closeRowMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !openRowMenu) return;
-    const { btn } = openRowMenu;
-    closeRowMenu();
-    btn.focus({ preventScroll: true });
+    if (e.key === 'Escape' && openRowMenu) closeRowMenu(true);
   });
 }
 /* ── 卡 042（`R9-5`）：导出的「缺图」从静默 → 有信号 ────────────────────────────────
@@ -1318,23 +1321,15 @@ function onSheetTouchEnd() {
   actionSheet.classList.remove('dragging');
   const vy = d.dy / Math.max(1, performance.now() - d.t0);
   if (d.dy >= SHEET_DISMISS_PX || (vy >= SHEET_DISMISS_V && d.dy > 24)) {
-    const { btn } = openRowMenu;
-    closeRowMenu();
-    btn.focus({ preventScroll: true });
+    closeRowMenu(true);
     return;
   }
-  actionSheetPanel.style.transform = '';
-  if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = '';
+  resetSheetVisualState();
   scheduleSheetSettled();
 }
 function initActionSheet() {
   if (!actionSheet || !actionSheetPanel || !actionSheetBackdrop) return;
-  actionSheetBackdrop.addEventListener('click', () => {
-    if (!openRowMenu) return;
-    const { btn } = openRowMenu;
-    closeRowMenu();
-    btn.focus({ preventScroll: true });
-  });
+  actionSheetBackdrop.addEventListener('click', () => closeRowMenu(true));
   actionSheetPanel.addEventListener('touchstart', onSheetTouchStart, { passive: true });
   actionSheetPanel.addEventListener('touchmove', onSheetTouchMove, { passive: true });
   actionSheetPanel.addEventListener('touchend', onSheetTouchEnd, { passive: true });
@@ -1342,17 +1337,11 @@ function initActionSheet() {
 }
 function toggleRowMenu(row) {
   if (!actionSheet || !actionSheetPanel || !actionSheetList) return;
-  if (openRowMenu && openRowMenu.row === row) {
-    const { btn } = openRowMenu;
-    closeRowMenu();
-    btn.focus({ preventScroll: true });
-    return;
-  }
+  if (openRowMenu && openRowMenu.row === row) { closeRowMenu(true); return; }
   closeRowMenu();
   if (actionSheetTitle) actionSheetTitle.textContent = row.file.name;
   actionSheetList.replaceChildren(...buildRowMenuItems(row));
-  actionSheetPanel.style.transform = '';
-  if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = '';
+  resetSheetVisualState();
   actionSheet.classList.remove('open', 'settled', 'dragging');
   actionSheet.hidden = false;
   row.menuBtn.setAttribute('aria-expanded', 'true');
@@ -3144,18 +3133,12 @@ function initHistoryUI() {
   refreshFilesPanel().catch(() => {});
 }
 
-function closeRowMenuForBack() {
-  const { btn } = openRowMenu;
-  closeRowMenu();
-  btn.focus({ preventScroll: true });
-}
-
 // 按屏幕叠放顺序复用现有关闭入口：Top Layer(errorDialog) > z:70(clearDialog/actionSheet) > z:60(mdViewer) > z:50(searchPage) > Tab。
 // 每次返回只执行命中的第一项。
 const BACK_LAYERS = [
   [() => $('#resultErrorDialog')?.open, () => $('#resultErrorDialog').close()],
   [() => $('#clearDialog:not([hidden])'), closeClearDialog],
-  [() => openRowMenu, closeRowMenuForBack],
+  [() => openRowMenu, () => closeRowMenu(true)],
   [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
   [() => !searchPage.hidden, closeSearchPage],
   [() => activeTabName !== 'convert', () => activateTab('convert')],
