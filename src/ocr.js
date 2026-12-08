@@ -4,7 +4,7 @@
  *        后首次 OCR 提示下载量（此后离线可用）；corePath 同源化（审查报告 §2.1）。
  */
 import BLINE from './bline.js';
-import { setStatus } from './ui.js';
+import { setStatus } from './ui/index.js';
 
 /* ---------- OCR 参数口径（v0.1.6，2026-09-15 用户拍板；证据链 .私档/项目/真机OCR复现/grid-20260915/） ----------
  * ① 版面模式 = 3（AUTO，先做版面分析）——**必须显式设置**：tesseract.js 的隐式默认是

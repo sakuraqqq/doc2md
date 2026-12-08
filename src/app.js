@@ -14,7 +14,7 @@ import {
   back, isAndroidRuntime, setStatus, renderResult, renderBatchSave, dropzone, fileInput, hintEl,
   getEmbedMaxBytes, setEmbedMaxBytes, openExternalDocument, normalizeExternalText, refreshFilesPanel,
   shareMimeOf, saveSummary, recordHistory, saveTextArtifact, saveAllArtifacts,
-} from './ui.js';
+} from './ui/index.js';
 import { mountPreview, renderMarkdown } from './markdown-preview.js';
 import * as historyStore from './history-store.js';
 

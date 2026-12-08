@@ -43,6 +43,36 @@ const CID_PAPER_LOCK = { bytes: 511508, sha256: '703636ddf1756f8848761e3339c3168
 const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 const readManifest = () => JSON.parse(fs.readFileSync(nodePath.join(DATA, 'manifest.json'), 'utf8'));
 
+// 卡 092（A8）：UI 域由 src/ui.js 拆分为 src/ui/**/*.js 后，静态扫描须全目录拼接 + 语料非空守卫（防纯桶 index.js 假绿）。
+const UI_DIR = nodePath.join(ROOT, 'src', 'ui');
+const UI_PRE_SPLIT_BYTES = 141144;
+function readUiSources() {
+  const files = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = nodePath.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && e.name.endsWith('.js')) files.push(p);
+    }
+  };
+  walk(UI_DIR);
+  files.sort();
+  assert.ok(files.length >= 2, `src/ui/**/*.js 语料守卫失败：仅找到 ${files.length} 个文件（要求 ≥ 2，防纯桶假绿）`);
+  let totalBytes = 0;
+  const parts = [];
+  for (const f of files) {
+    const buf = fs.readFileSync(f);
+    totalBytes += buf.length;
+    parts.push(buf.toString('utf8'));
+  }
+  const minBytes = Math.floor(UI_PRE_SPLIT_BYTES * 0.9);
+  assert.ok(
+    totalBytes >= minBytes,
+    `src/ui/**/*.js 语料守卫失败：总字节 ${totalBytes} < ${minBytes}（拆分前 141,144 B 的 90%，防空扫恒真）`
+  );
+  return parts.join('\n');
+}
+
 // ---------------------------------------------------------------------------
 // 样例与关键内容断言（断言即规格；令牌与样例绑定，改样例=改口径）
 // ---------------------------------------------------------------------------
@@ -5257,9 +5287,11 @@ test('契约组 Z2：「保存」环节的原生/浏览器分流（无 Capacitor
   const server = await startServer(ROOT);
   try {
     // Z2-4 先跑：纯源码级，不需要浏览器（红/绿不受浏览器可用性影响）
+    // 卡 092（A8 载体迁移）：原读 `src/ui.js` → 现全目录拼接 `src/ui/**/*.js`（语料非空守卫见 readUiSources），断言语义不变
     await t.test('Z2-4 一处真相（源码级）：feature-detect 在 src/ui.js 与产物 index.html 里都可读；负对照 = 探测必须查函数类型', () => {
       const pairs = [
-        ['src/ui.js', fs.readFileSync(nodePath.join(ROOT, 'src', 'ui.js'), 'utf8')],
+        // 原句：['src/ui.js', fs.readFileSync(nodePath.join(ROOT, 'src', 'ui.js'), 'utf8')],
+        ['src/ui/**/*.js', readUiSources()],
         ['index.html', fs.readFileSync(nodePath.join(ROOT, 'index.html'), 'utf8')],
       ];
       for (const [label, body] of pairs) {
@@ -7355,9 +7387,10 @@ test('契约组 Z7：Markdown 渲染预览（卡 058）—— 先红', async (t)
           return out;
         }, md);
         assert.equal(r.same, true, '两个容器的渲染 HTML 不同（组件不是唯一入口/有实例态）');
-        const uiSrc = stripJsComments(fs.readFileSync(nodePath.join(ROOT, 'src', 'ui.js'), 'utf8'));
-        assert.ok(!/\bmarked\s*[.(]/.test(uiSrc), 'src/ui.js 直接调用 marked');
-        assert.ok(!/DOMPurify/.test(uiSrc), 'src/ui.js 直接调用 DOMPurify');
+        // 卡 092（A8 载体迁移）：原句 const uiSrc = stripJsComments(fs.readFileSync(nodePath.join(ROOT, 'src', 'ui.js'), 'utf8'));
+        const uiSrc = stripJsComments(readUiSources());
+        assert.ok(!/\bmarked\s*[.(]/.test(uiSrc), 'src/ui/**/*.js 直接调用 marked');
+        assert.ok(!/DOMPurify/.test(uiSrc), 'src/ui/**/*.js 直接调用 DOMPurify');
         const mpPath = nodePath.join(ROOT, 'src', 'markdown-preview.js');
         assert.ok(fs.existsSync(mpPath), 'src/markdown-preview.js 不存在');
         const mp = fs.readFileSync(mpPath, 'utf8');
@@ -10698,12 +10731,13 @@ test('卡 088 质感地基与 Token 统一', async (t) => {
 
     await t.test('088-A1 图标语言统一：四枚 emoji 零命中 + 内联 SVG token + 反色 toast 对比 + XSS 回归', async () => {
       const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
-      const ui = fs.readFileSync(nodePath.join(ROOT, 'src', 'ui.js'), 'utf8');
+      // 卡 092（A8 载体迁移）：原句 const ui = fs.readFileSync(nodePath.join(ROOT, 'src', 'ui.js'), 'utf8');
+      const ui = readUiSources();
       const tplScan = scanForbiddenEmoji(tpl, 'html');
       const uiScan = scanForbiddenEmoji(ui, 'js');
       assert.ok(tplScan.bareLength > 50000 && uiScan.bareLength > 50000, '扫描未命中真实源码');
       assert.deepEqual(tplScan.hits, [], 'src/template.html 运行期仍含目标 emoji：' + JSON.stringify(tplScan.hits));
-      assert.deepEqual(uiScan.hits, [], 'src/ui.js 运行期仍含目标 emoji：' + JSON.stringify(uiScan.hits));
+      assert.deepEqual(uiScan.hits, [], 'src/ui/**/*.js 运行期仍含目标 emoji：' + JSON.stringify(uiScan.hits));
       // 负例：往 #batchCopy 塞回 📋 ⇒ 扫描器必红
       const negScan = scanForbiddenEmoji('<button id="batchCopy">📋 复制内容</button>', 'html');
       assert.equal(negScan.hits.length, 1, '负例未红：扫描器漏检 📋');

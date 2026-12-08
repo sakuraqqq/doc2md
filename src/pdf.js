@@ -16,7 +16,7 @@ import BLINE from './bline.js';
 import { collapseCjkSpaces } from './cjk.js';
 import { getOcrWorker } from './ocr.js';
 import { ENABLE_COLUMN_REORDER, detectColumns, mergeRuns, readingOrder, repeatedMargins } from './pdf-layout.js';
-import { setStatus } from './ui.js';
+import { setStatus } from './ui/index.js';
 
 /* ---------- PDF 单页 OCR 降级（P1 二批，审查报告 §2.3：逐页判断，扫描页才 OCR；进度回填 #status） ---------- */
 async function ocrPageToText(page, idx, pageCount) {

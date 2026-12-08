@@ -616,7 +616,7 @@ V6-2 / V6-3 按实测真值收敛为**现状锁 + 规范偏差登记**（见 §7
 | Z2-1 | **Web 侧不变**：无 Capacitor ⇒ 点「⬇ 下载 .md」仍走 `<a download>`，产物含令牌 | download 事件 + 产物内容 | 🟢 绿（先红阶段即绿 = 回归闸基线） |
 | Z2-2 | **APK 分支接线**：注入合法桩 ⇒ 调 `saveText({filename,text,mime})` 且**不再**产生 download 事件 | 桩收到 1 次调用 + 无 download | ✅ 绿（先红：`调用次数=0`） |
 | Z2-3 | **负对照**：Capacitor 在但 `saveText` 不是函数 ⇒ 回落 `<a download>`，且**不调用任何插件方法** | download 事件 + 调用数 0 | 🟢 绿（先红阶段即绿） |
-| Z2-4 | **一处真相（源码级）**：`src/ui.js` 与产物 `index.html` 里都可读到 `Doc2mdNative` / `saveText` / `Capacitor`；且探测**必须查 `typeof … === 'function'`** | 正则 + 字面量 | ✅ 绿（先红：`src/ui.js：读不到原生插件名 Doc2mdNative`） |
+| Z2-4 | **一处真相（源码级）**：`src/ui.js`（卡 092 拆分后载体迁移至 `src/ui/**/*.js` 全目录拼接 + 语料非空守卫）与产物 `index.html` 里都可读到 `Doc2mdNative` / `saveText` / `Capacitor`；且探测**必须查 `typeof … === 'function'`** | 正则 + 字面量 | ✅ 绿（先红：`src/ui.js：读不到原生插件名 Doc2mdNative`） |
 
 ⚠️ **证据分层（卡面 A4 明文要求 —— 别把「CI 绿」当成「APK 通了」）**：
 - **进 CI 的**：Z2-1 / Z2-3（Web 不变）+ **Z2-2（用桩模拟原生桥 = APK 逻辑进 CI 的唯一手段）** + Z2-4（源码级）。
@@ -743,7 +743,7 @@ Z6-11 以 monochrome XML 整文件和五档 Splash 前景 PNG 的 SHA256 作内�
 | Z7-3 | 外链 / 相对 / `file:` 图片不发请求（route 计数 0），显示占位；负例证明检测器能抓到外链图 | 运行时 DOM + route | ✅ 绿 |
 | Z7-4 | base64 图正常显示；单图 > 2MB 拒绝并提示，且不冻结页面 | 运行时 DOM | ✅ 绿 |
 | Z7-5 | 结果行为紧凑文件行（无内嵌预览）；点「查看预览」开全屏查看器；**底栏直接显示等宽的「预览 / 原文」双按钮（深浅底栏控件 48px）**；原文 textarea 只读且与源文本逐字一致、撑满全屏；切回预览 HTML 与首次一致；关闭释放滚动锁；空文本空态 | 运行时 DOM | ✅ 绿（R2 列表化 + R3 过户） |
-| Z7-6 | 两容器同输入 HTML 完全相同；`src/ui.js` 0 处直接调用 marked/DOMPurify | 运行时 + 源码静态 | ✅ 绿 |
+| Z7-6 | 两容器同输入 HTML 完全相同；`src/ui.js`（卡 092 拆分后载体迁移至 `src/ui/**/*.js` 全目录拼接 + 语料非空守卫）0 处直接调用 marked/DOMPurify | 运行时 + 源码静态 | ✅ 绿 |
 | Z7-7 | A8/B（2026-10-20 拍板 + 2026-10-21 裁决对齐 + 2026-10-21 退回重修）：真实结构（≥5,000 块）1MB/4MB **冷启单次首屏 <500ms** + 续渲染后 **token 数 = 全文块数**、完成显示「已全部渲染」、按钮含「剩余约」；**>4 MB 截断明示**；块按空行切，⛔ 不切代码围栏；超大表格允许在行边界切开并明示 | 运行时 | ✅ 绿（v0.2.1 结构预算） |
 | Z7-8 | 离线首开：SW v5 PRECACHE 含两库，断网重载后渲染预览可用 | 运行时 + SW | ✅ 绿 |
 | Z7-9 | 选择后批量「全部保存」固定条在视口内（不再被顶出屏幕）；`body.has-batch`；按钮文案含「全部保存」；选中计数 = 3 | 运行时 DOM | ✅ 绿（R2 选择驱动） |
@@ -1610,7 +1610,7 @@ line2
 | 编号 | 断言 |
 |---|---|
 | 088-A0 | 保护区：猎户座星图三 token（`--line-opacity: .127` / `--star-opacity: .53` / `--node-size: 1.9px`）与 `#dropzone` 拇指区锚点保持基线不变（含负例）。 |
-| 088-A1 | `src/template.html` 与 `src/ui.js` 运行期代码四枚 emoji（`✅`/`📋`/`💾`/`⚠`）零命中（含负例）；批量按钮与状态/浮层/警告条使用 `var(--icon-size)`（20px）/`var(--icon-stroke)`（1.75px）内联 SVG；反色 `#toast` 图标走 `currentColor`（对比 ≥4.5:1）；文件名含 `<img src=x onerror=alert(1)>` 时 XSS 零 DOM 注入；`saveSummary()` 返回纯文本。 |
+| 088-A1 | `src/template.html` 与 `src/ui.js`（卡 092 拆分后载体迁移至 `src/ui/**/*.js` 全目录拼接 + 语料非空守卫）运行期代码四枚 emoji（`✅`/`📋`/`💾`/`⚠`）零命中（含负例）；批量按钮与状态/浮层/警告条使用 `var(--icon-size)`（20px）/`var(--icon-stroke)`（1.75px）内联 SVG；反色 `#toast` 图标走 `currentColor`（对比 ≥4.5:1）；文件名含 `<img src=x onerror=alert(1)>` 时 XSS 零 DOM 注入；`saveSummary()` 返回纯文本。 |
 | 088-A2 | 11 项视觉 token 完整声明；360×800 深/浅抽查主 CTA、批量条及按钮、结果卡、文件卡、浮层/菜单的 `border-radius` ⊆ `{16px, 999px}`；主 CTA `48px`、批量按钮 `40px` 且 `::after` 扩展热区 ≥44×44（含负例）。 |
 | 088-A3 | 设置页 `.seg` 与阅读器 `.md-viewer-actions` 共用胶囊容器与 `48px` 按钮样式（容器/按钮圆角一致、高度差 ≤1px、激活色一致），并保持 `080-5`（≥48px）、`081-2/5`（底栏 ≤83px、两段等宽差 ≤2px）。 |
 | 088-A4 | 深色主 CTA 应用单一渐变 token（方案 A：`rgb(80 100 166 / .98) → rgb(56 72 126 / .98)` + 1px 冷高光描边 + `#edf1ff`），`--primary`（`#b5caff`）保持纯色不被污染；浅色主 CTA 保持可读实色（对比 ≥4.5:1）；`tests/pwa-audit.mjs` §6 同步守卫对比度（文字 ≥4.5:1、背景 vs bg/surface ≥3:1，负例回退 v13 原值必红）。 |
