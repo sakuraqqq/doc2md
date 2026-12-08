@@ -303,10 +303,11 @@ async function launchBrowser(chromium) {
   throw browserUnavailableError;
 }
 
-/** 打开结果行三点菜单并点击指定操作（卡 058 R2 列表 UI 的统一下载/复制入口）。 */
+/** 打开结果行三点菜单并点击指定操作（卡 058 R2 列表 UI 的统一下载/复制入口；卡 090 迁至 #actionSheet）。 */
 async function clickRowMenuAction(page, card, label) {
   await card.locator('.row-menu-btn').click();
-  const item = page.locator('.row-menu:visible button', { hasText: label }).first();
+  /* 卡 090 断言过户（原句：const item = page.locator('.row-menu:visible button', { hasText: label }).first();） */
+  const item = page.locator('#actionSheet:visible button', { hasText: label }).first();
   await item.click();
 }
 
@@ -2024,7 +2025,8 @@ test('契约组 I：docx 图片全抽取 + 导出二选一（sample-images.docx�
         // 三点菜单：读取下载型入口 → 逐个点击 → 产物核验（卡 058 R2 列表 UI）。
         const resultCard = dlPage.locator('#results .card').last();
         await resultCard.locator('.row-menu-btn').click();
-        const menuLabels = (await dlPage.locator('.row-menu:visible button').allTextContents()).map((s) => s.trim());
+        /* 卡 090 断言过户（原句：const menuLabels = (await dlPage.locator('.row-menu:visible button').allTextContents()).map((s) => s.trim());） */
+        const menuLabels = (await dlPage.locator('#actionSheet:visible .sheet-list button').allTextContents()).map((s) => s.trim());
         await dlPage.keyboard.press('Escape');
         const downloadLabels = menuLabels.filter((l) => l.startsWith('下载'));
         const downloads = [];
@@ -7704,13 +7706,15 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
         await page.locator('.result-row .row-menu-btn').first().click();
         const state = await page.evaluate(() => ({
           viewerHidden: document.getElementById('mdViewer').hidden,
-          menuVisible: !document.querySelector('.row-menu').hidden,
+          /* 卡 090 断言过户（原句：menuVisible: !document.querySelector('.row-menu').hidden,） */
+          menuVisible: !document.getElementById('actionSheet').hidden,
           expanded: document.querySelector('.row-menu-btn').getAttribute('aria-expanded'),
         }));
         assert.equal(state.viewerHidden, true, '点选择框/菜单误打开了预览');
         assert.equal(state.menuVisible, true, '三点菜单未展开');
         assert.equal(state.expanded, 'true', 'aria-expanded 未同步');
-        await page.locator('.row-menu:visible button', { hasText: '查看 Markdown' }).first().click();
+        /* 卡 090 断言过户（原句：await page.locator('.row-menu:visible button', { hasText: '查看 Markdown' }).first().click();） */
+        await page.locator('#actionSheet:visible button', { hasText: '查看 Markdown' }).first().click();
         await page.waitForSelector('#mdViewer:not([hidden])', { timeout: 5000 });
         const opened = await page.evaluate(() => ({ name: document.getElementById('mdViewerName').textContent, hidden: document.getElementById('mdViewer').hidden }));
         assert.equal(opened.hidden, false, '菜单「查看 Markdown」未打开全屏查看器');
@@ -7759,15 +7763,18 @@ test('契约组 Z8：转换结果列表（紧凑 / 多选 / 菜单 / 批量 / 10
           buffer: Buffer.alloc(0),
         });
         await page.waitForFunction(() => document.querySelectorAll('#results .result-row.failed').length === 1, null, { timeout: 30000 });
+        /* 卡 090 断言过户（原句：actions: [...row.querySelectorAll('.row-menu button')].map((item) => item.textContent), —— 全局单例 #actionSheet 需先点开 .row-menu-btn） */
+        await page.locator('#results .result-row.failed .row-menu-btn').click();
         const failed = await page.evaluate(() => {
           const row = document.querySelector('#results .result-row.failed');
           return {
             checkboxDisabled: row.querySelector('.row-select').disabled,
             menuButtons: row.querySelectorAll('.row-menu-btn').length,
-            actions: [...row.querySelectorAll('.row-menu button')].map((item) => item.textContent),
+            actions: [...document.querySelectorAll('#actionSheet .sheet-list button')].map((item) => item.textContent),
             preview: row.querySelectorAll('.row-preview').length,
           };
         });
+        await page.keyboard.press('Escape');
         assert.equal(failed.checkboxDisabled, false, '失败行选择框应启用');
         assert.equal(failed.menuButtons, 1, '失败行应有一个三点菜单入口');
         assert.deepEqual(failed.actions, ['查看错误', '复制错误', '移除'], '失败行菜单应仅包含三项');
@@ -7892,8 +7899,11 @@ async function verifyResultCardActions(browser, base) {
     await failed.waitFor();
     const menuBtn = failed.locator('.row-menu-btn');
     assert.equal(await menuBtn.count(), 1, '失败行缺菜单入口');
-    assert.deepEqual(await success.getByRole('menuitem', { includeHidden: true }).allTextContents(),
+    /* 卡 090 断言过户（原句：assert.deepEqual(await success.getByRole('menuitem', { includeHidden: true }).allTextContents(), ['查看 Markdown', '复制 Markdown', '下载 .md', '移除'], '无资产成功行保留现有操作并追加移除');） */
+    await success.locator('.row-menu-btn').click();
+    assert.deepEqual(await page.locator('#actionSheet').getByRole('menuitem').allTextContents(),
       ['查看 Markdown', '复制 Markdown', '下载 .md', '移除'], '无资产成功行保留现有操作并追加移除');
+    await page.keyboard.press('Escape');
 
     const failedCheck = failed.getByRole('checkbox');
     await failedCheck.press('Space');
@@ -7915,7 +7925,8 @@ async function verifyResultCardActions(browser, base) {
     await failed.locator('.name').click();
     assert.equal(await page.locator('#mdViewer').isVisible(), false, '点击失败行不应开启预览');
     await menuBtn.press('Enter');
-    const menu = failed.getByRole('menu');
+    /* 卡 090 断言过户（原句：const menu = failed.getByRole('menu');） */
+    const menu = page.locator('#actionSheet .sheet-panel');
     const menuBox = await menu.boundingBox();
     const failTrigger = await menuBtn.boundingBox();
     const successTrigger = await success.locator('.row-menu-btn').boundingBox();
@@ -9325,9 +9336,11 @@ test('卡 079 返回层级与结果去向', async (t) => {
       assert.equal(await search.locator('.result-row:visible').count(), 1);
       assert.equal(await search.locator('.file-row').count(), 0, '转换搜索混入了已保存的记录');
       await hit.locator('.row-menu-btn').click();
-      assert.equal(await search.locator('.row-menu:visible').count(), 1);
+      /* 卡 090 断言过户（原句：assert.equal(await search.locator('.row-menu:visible').count(), 1);） */
+      assert.equal(await page.locator('#actionSheet:visible').count(), 1);
       await back(page);
-      assert.equal(await search.locator('.row-menu:visible').count(), 0);
+      /* 卡 090 断言过户（原句：assert.equal(await search.locator('.row-menu:visible').count(), 0);） */
+      assert.equal(await page.locator('#actionSheet:visible').count(), 0);
       assert.equal(await search.isVisible(), true);
       assert.equal(await input.inputValue(), 'search-hit');
       await back(page);
@@ -9381,8 +9394,9 @@ test('卡 079 返回层级与结果去向', async (t) => {
         { name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nbroken\n%%EOF\n') },
       ]);
       await result(page, 'preview.txt').locator('.row-preview').click();
-      const viewError = result(page, 'broken.pdf').getByRole('menuitem', { name: '查看错误', includeHidden: true });
-      await viewError.evaluate((button) => button.click());
+      /* 卡 090 断言过户（原句：const viewError = result(page, 'broken.pdf').getByRole('menuitem', { name: '查看错误', includeHidden: true }); await viewError.evaluate((button) => button.click());） */
+      await result(page, 'broken.pdf').locator('.row-menu-btn').evaluate((button) => button.click());
+      await page.locator('#actionSheet:visible button', { hasText: '查看错误' }).click();
       const dialog = page.locator('#resultErrorDialog');
       const viewer = page.locator('#mdViewer');
       assert.equal(await dialog.isVisible(), true);
@@ -9477,7 +9491,8 @@ test('卡 079 返回层级与结果去向', async (t) => {
     await t.test('079-8 Web 保持原结果菜单，浏览器后退事件不消费 App 层级', () => withPage(async (page) => {
       await convert(page, [txt('web.txt')]);
       const row = result(page, 'web.txt');
-      const menu = row.getByRole('menu');
+      /* 卡 090 断言过户（原句：const menu = row.getByRole('menu');） */
+      const menu = page.locator('#actionSheet').getByRole('menu');
       await row.locator('.row-menu-btn').click();
       assert.deepEqual(await menu.getByRole('menuitem').allTextContents(), ['查看 Markdown', '复制 Markdown', '下载 .md', '移除']);
       await page.evaluate(() => window.dispatchEvent(new PopStateEvent('popstate')));
@@ -9719,9 +9734,12 @@ test('卡 080 查看器与结果菜单', async (t) => {
       await page.click('#tab-convert');
       await page.setInputFiles('#fileInput', { name: 'card080.txt', mimeType: 'text/plain', buffer: Buffer.from('# Card 080') });
       await page.locator('#results .row-menu-btn').click();
-      const menu = page.locator('#results .row-menu:visible');
+      /* 卡 090 断言过户（原句：const menu = page.locator('#results .row-menu:visible');） */
+      const menu = page.locator('#actionSheet:visible .sheet-panel');
       const background = () => menu.evaluate((el) => getComputedStyle(el).backgroundColor);
       assert.equal(await background(), 'rgb(255, 255, 255)');
+      /* 卡 090 模态 Sheet 遮罩覆盖底栏 ⇒ 切设置 Tab 前先 Esc 关闭 Sheet */
+      await page.keyboard.press('Escape');
       await page.click('#tab-settings');
       await page.emulateMedia({ colorScheme: 'dark' });
       await page.click('[data-theme-set="dark"]');
@@ -10352,7 +10370,8 @@ test('卡 087 UI 审评修复', async (t) => {
       await page.waitForTimeout(80);
       const m = await page.evaluate(() => {
         const card = document.querySelector('#results .result-row');
-        const menu = card.querySelector('.row-menu');
+        /* 卡 090 断言过户（原句：const menu = card.querySelector('.row-menu'); —— 44×44/分组/危险色/不遮警告断言原封保留） */
+        const menu = document.querySelector('#actionSheet .sheet-panel');
         const warn = card.querySelector('.warnings');
         const buttons = [...menu.querySelectorAll('button')];
         const removeBtn = buttons.find((b) => b.textContent.trim() === '移除');
@@ -10829,15 +10848,24 @@ test('卡 088 质感地基与 Token 统一', async (t) => {
 
       for (const theme of ['dark', 'light']) {
         await setTheme(page, theme);
-        // 打开菜单量一次 .row-menu，随后关闭；再选一行量批量条与按钮
+        /* 卡 090 断言过户（原句：// 打开菜单量一次 .row-menu，随后关闭；再选一行量批量条与按钮） */
+        // 打开菜单量一次 #actionSheet .sheet-panel 顶角圆角，随后关闭；再选一行量批量条与按钮
         await page.locator('#results .result-row .row-menu-btn').first().click();
         await page.waitForTimeout(60);
-        const menuRadius = await page.evaluate(() => getComputedStyle(document.querySelector('#results .row-menu')).borderRadius);
+        /* 卡 090 断言过户（原句：const menuRadius = await page.evaluate(() => getComputedStyle(document.querySelector('#results .row-menu')).borderRadius);） */
+        const sheetRadii = await page.evaluate(() => {
+          const cs = getComputedStyle(document.querySelector('#actionSheet .sheet-panel'));
+          return { tl: cs.borderTopLeftRadius, tr: cs.borderTopRightRadius, bl: cs.borderBottomLeftRadius, br: cs.borderBottomRightRadius };
+        });
+        assert.equal(sheetRadii.tl, '16px', `${theme} Sheet 顶左角应为 16px：${sheetRadii.tl}`);
+        assert.equal(sheetRadii.tr, '16px', `${theme} Sheet 顶右角应为 16px：${sheetRadii.tr}`);
+        assert.equal(sheetRadii.bl, '0px', `${theme} Sheet 底左角应贴底为 0px：${sheetRadii.bl}`);
+        assert.equal(sheetRadii.br, '0px', `${theme} Sheet 底右角应贴底为 0px：${sheetRadii.br}`);
         await page.keyboard.press('Escape');
 
         await page.locator('#results .row-select').first().check();
         await page.waitForTimeout(60);
-        const sample = await page.evaluate((mRad) => {
+        const sample = await page.evaluate((sRad) => {
           const rad = (sel) => getComputedStyle(document.querySelector(sel)).borderRadius;
           const hOf = (sel) => +document.querySelector(sel).getBoundingClientRect().height.toFixed(1);
           const afterHit = (sel) => {
@@ -10853,7 +10881,8 @@ test('卡 088 质感地基与 Token 统一', async (t) => {
               batchSave: rad('#batchSave'),
               batchBar: rad('#batchBar'),
               resultRow: rad('#results .result-row'),
-              rowMenu: mRad,
+              rowMenuTopLeft: sRad.tl,
+              rowMenuTopRight: sRad.tr,
               toast: toastEl ? getComputedStyle(toastEl).borderRadius : '16px',
             },
             btnHeights: {
@@ -10865,7 +10894,7 @@ test('卡 088 质感地基与 Token 统一', async (t) => {
               batchSave: afterHit('#batchSave'),
             },
           };
-        }, menuRadius);
+        }, sheetRadii);
         await page.click('#batchClose');
         await page.waitForTimeout(60);
         sample.btnHeights.pickBtn = await page.evaluate(() => +document.querySelector('#dropzone .pick-btn').getBoundingClientRect().height.toFixed(1));
@@ -11497,6 +11526,457 @@ test('卡 089 列表与页面视觉升级', async (t) => {
       for (let i = 0; i < dark.listRects.length; i++) {
         assert.ok(Math.abs(dark.listRects[i].h - light.listRects[i].h) <= 1, `第 ${i + 1} 组深浅高度差 >1px：${JSON.stringify({ dark: dark.listRects[i], light: light.listRects[i] })}`);
       }
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+/* ── 卡 090：UI 收口第 3 卡 —— 原生交互壳（Bottom Sheet 操作表 + Tab 胶囊边界 B118）──
+ * 参照系 360×800；覆盖 A0 保护区 / A1 Sheet 形态与 z-index 负例 / A2 四路关闭与 BACK_LAYERS /
+ * A3 分组与 44×44 热区 / A4 菜单项零丢失（含文件卡不新增菜单）/ A5 B118 胶囊边界与负例 / A6 焦点与键盘。 */
+test('卡 090 原生交互壳：Bottom Sheet 与 Tab 胶囊边界', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  const setTheme = async (page, theme) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate((th) => {
+      const btn = document.querySelector(`[data-theme-set="${th}"]`);
+      if (btn) btn.click();
+    }, theme);
+    await page.waitForTimeout(60);
+  };
+  const dispatchTouch = async (page, selector, type, x, y, identifier = 1) => {
+    await page.evaluate(({ sel, evType, cx, cy, id }) => {
+      const el = document.querySelector(sel);
+      if (!el) throw new Error('missing element: ' + sel);
+      const touch = new Touch({ identifier: id, target: el, clientX: cx, clientY: cy, pageX: cx, pageY: cy });
+      const active = evType === 'touchend' || evType === 'touchcancel' ? [] : [touch];
+      const ev = new TouchEvent(evType, {
+        bubbles: true, cancelable: true,
+        touches: active, targetTouches: active, changedTouches: [touch],
+      });
+      el.dispatchEvent(ev);
+    }, { sel: selector, evType: type, cx: x, cy: y, id: identifier });
+  };
+  const readMarkerMetrics = (page) =>
+    page.evaluate(() => {
+      const nav = document.querySelector('.navbar');
+      const marker = document.getElementById('navMarker');
+      const nb = nav.getBoundingClientRect();
+      const ncs = getComputedStyle(nav);
+      const bL = parseFloat(ncs.borderLeftWidth) || 0;
+      const bR = parseFloat(ncs.borderRightWidth) || 0;
+      const mb = marker.getBoundingClientRect();
+      const mcs = getComputedStyle(marker);
+      const tf = mcs.transform;
+      let scaleX = 1;
+      let scaleY = 1;
+      const m = /^matrix\(([^)]+)\)$/.exec(tf);
+      if (m) {
+        const parts = m[1].split(',').map(Number);
+        scaleX = parts[0];
+        scaleY = parts[3];
+      }
+      return {
+        innerLeft: +(nb.left + bL).toFixed(2),
+        innerRight: +(nb.right - bR).toFixed(2),
+        mLeft: +mb.left.toFixed(2),
+        mRight: +mb.right.toFixed(2),
+        mWidth: +mb.width.toFixed(2),
+        origin: mcs.transformOrigin,
+        scaleX: +scaleX.toFixed(3),
+        scaleY: +scaleY.toFixed(3),
+        settling: marker.classList.contains('settling'),
+        dragging: marker.classList.contains('dragging'),
+      };
+    });
+  const isMarkerInsideNav = (m) => m.mLeft >= m.innerLeft + 1 && m.mRight <= m.innerRight - 1;
+
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+    await page.addInitScript(() => {
+      window.__clip090 = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async (text) => { window.__clip090 = text; } },
+      });
+    });
+    await page.goto(server.base + '/index.html');
+
+    const ensureResults = async () => {
+      if ((await page.locator('#results .result-row').count()) >= 2) return;
+      await page.setInputFiles('#fileInput', [
+        { name: 'sheet-a.txt', mimeType: 'text/plain', buffer: Buffer.from('# Sheet A\n\nhello') },
+        { name: 'sheet-b.txt', mimeType: 'text/plain', buffer: Buffer.from('# Sheet B\n\nworld') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length >= 2, null, { timeout: 10000 });
+    };
+
+    await t.test('090-A0 保护区与 087/088/089 地基不回退（星图/token/sextant）', async () => {
+      const emptyState = await page.evaluate(() => {
+        const rs = getComputedStyle(document.documentElement);
+        const dz = document.getElementById('dropzone').getBoundingClientRect();
+        const sheet = document.getElementById('actionSheet');
+        return {
+          lineOpacity: rs.getPropertyValue('--line-opacity').trim(),
+          starOpacity: rs.getPropertyValue('--star-opacity').trim(),
+          nodeSize: rs.getPropertyValue('--node-size').trim(),
+          primary: rs.getPropertyValue('--primary').trim().toLowerCase(),
+          cardRadius: rs.getPropertyValue('--card-radius').trim(),
+          btnH: rs.getPropertyValue('--btn-h').trim(),
+          btnHSm: rs.getPropertyValue('--btn-h-sm').trim(),
+          dzTop: dz.top,
+          sheetExists: Boolean(sheet),
+          sheetHidden: sheet ? sheet.hidden : null,
+          sextantExists: Boolean(document.querySelector('.sextant')),
+        };
+      });
+      await ensureResults();
+      assert.equal(emptyState.lineOpacity, '.127');
+      assert.equal(emptyState.starOpacity, '.53');
+      assert.equal(emptyState.nodeSize, '1.9px');
+      assert.equal(emptyState.primary, '#b5caff');
+      assert.equal(emptyState.cardRadius, '16px');
+      assert.equal(emptyState.btnH, '48px');
+      assert.equal(emptyState.btnHSm, '40px');
+      assert.ok(emptyState.dzTop > 400, '#dropzone 脱离拇指区：top=' + emptyState.dzTop);
+      assert.equal(emptyState.sheetExists, true, '缺少全局单例 #actionSheet');
+      assert.equal(emptyState.sheetHidden, true, '#actionSheet 初始应隐藏');
+      assert.equal(emptyState.sextantExists, true, '缺少 .sextant 星位刻度盘');
+      const resOr = await page.evaluate(() => getComputedStyle(document.body).getPropertyValue('--orion-opacity').trim());
+      assert.equal(Number(resOr), 0, '结果态 --orion-opacity 应保持 0：' + resOr);
+    });
+
+    await t.test('090-A1 Sheet 形态：fixed/贴底/z=70/顶圆角/拖拽条/遮罩可点/ARIA/清除 transform + z=60 负例', async () => {
+      await ensureResults();
+      await page.locator('#results .result-row .row-menu-btn').first().click();
+      await page.waitForFunction(
+        () => document.getElementById('actionSheet')?.classList.contains('settled'),
+        null,
+        { timeout: 1000 }
+      ).catch(() => {});
+      const m = await page.evaluate(() => {
+        const sheet = document.getElementById('actionSheet');
+        if (!sheet) return { missing: true };
+        const backdrop = sheet.querySelector('.sheet-backdrop');
+        const panel = sheet.querySelector('.sheet-panel');
+        const handle = sheet.querySelector('.sheet-handle');
+        const dlg = document.getElementById('clearDialog');
+        const scs = getComputedStyle(sheet);
+        const pcs = getComputedStyle(panel);
+        const bcs = getComputedStyle(backdrop);
+        const sr = sheet.getBoundingClientRect();
+        const pr = panel.getBoundingClientRect();
+        const br = backdrop.getBoundingClientRect();
+        const hr = handle ? handle.getBoundingClientRect() : null;
+        const fixedDesc = [...panel.querySelectorAll('*')].filter((el) => getComputedStyle(el).position === 'fixed').length;
+        return {
+          cls: sheet.className,
+          parentIsBody: sheet.parentElement === document.body,
+          role: sheet.getAttribute('role'),
+          ariaModal: sheet.getAttribute('aria-modal'),
+          pos: scs.position,
+          z: parseInt(scs.zIndex, 10),
+          dlgZ: parseInt(getComputedStyle(dlg).zIndex, 10),
+          sheetBottom: +sr.bottom.toFixed(1),
+          panelBottom: +pr.bottom.toFixed(1),
+          innerH: window.innerHeight,
+          tl: pcs.borderTopLeftRadius,
+          tr: pcs.borderTopRightRadius,
+          bl: pcs.borderBottomLeftRadius,
+          br: pcs.borderBottomRightRadius,
+          panelTransform: pcs.transform,
+          fixedDesc,
+          handleW: hr ? +hr.width.toFixed(1) : 0,
+          handleH: hr ? +hr.height.toFixed(1) : 0,
+          backdropW: +br.width.toFixed(1),
+          backdropH: +br.height.toFixed(1),
+          backdropPe: bcs.pointerEvents,
+          backdropHit: document.elementFromPoint(180, 120) === backdrop,
+        };
+      });
+      const validateSheetZ = (z, dlgZ) => Number.isFinite(z) && z === dlgZ && z <= 70;
+      assert.equal(Boolean(m.missing), false, '缺少 #actionSheet');
+      assert.equal(m.parentIsBody, true, '#actionSheet 必须挂在 body 直接子级');
+      assert.equal(m.role, 'dialog', '缺少 role="dialog"');
+      assert.equal(m.ariaModal, 'true', '缺少 aria-modal="true"');
+      assert.equal(m.pos, 'fixed', '.sheet 必须为 position:fixed');
+      assert.equal(validateSheetZ(m.z, m.dlgZ), true, `Sheet z-index 应与 .dialog 同层(=70)：z=${m.z} dlgZ=${m.dlgZ}`);
+      assert.equal(validateSheetZ(60, m.dlgZ), false, '负例未红：z=60 低于 .dialog 未被拦住');
+      assert.equal(validateSheetZ(80, m.dlgZ), false, '负例未红：z=80 高于 70 未被拦住');
+      assert.ok(Math.abs(m.sheetBottom - m.innerH) <= 1 && Math.abs(m.panelBottom - m.innerH) <= 1, 'Sheet 未贴底：' + JSON.stringify(m));
+      assert.equal(m.tl, '16px', 'Sheet 顶左圆角应为 16px：' + m.tl);
+      assert.equal(m.tr, '16px', 'Sheet 顶右圆角应为 16px：' + m.tr);
+      assert.equal(m.bl, '0px', 'Sheet 底左应贴底无圆角');
+      assert.equal(m.br, '0px', 'Sheet 底右应贴底无圆角');
+      assert.equal(m.panelTransform, 'none', '滑入完成后应主动清除 transform 防包含块残留：' + m.panelTransform);
+      assert.equal(m.fixedDesc, 0, '.sheet-panel 内不得含 position:fixed 后代');
+      assert.ok(m.handleW >= 24 && m.handleH >= 3, '拖拽条不可见：' + JSON.stringify(m));
+      assert.ok(m.backdropW >= 360 && m.backdropH >= 800, '遮罩未覆盖全屏：' + JSON.stringify(m));
+      assert.notEqual(m.backdropPe, 'none', '遮罩必须可点关闭');
+      assert.equal(m.backdropHit, true, '遮罩顶区 hitTest 未命中 .sheet-backdrop');
+    });
+
+    await t.test('090-A2 四路关闭（遮罩 / 下滑 / Android 返回键 / 选中任一项）与 BACK_LAYERS 叠放', async () => {
+      await ensureResults();
+      if (await page.locator('#actionSheet').isVisible()) await page.keyboard.press('Escape');
+      const firstBtn = page.locator('#results .result-row .row-menu-btn').first();
+
+      // ① 点遮罩关闭
+      await firstBtn.click();
+      await page.waitForTimeout(60);
+      assert.equal(await page.locator('#actionSheet').isVisible(), true, '点三点菜单后 #actionSheet 未显示');
+      await page.mouse.click(180, 120);
+      assert.equal(await page.locator('#actionSheet').isVisible(), false, '点遮罩未关闭 Sheet');
+
+      // ② 下滑：小幅度不关（弹回），超阈值关闭
+      await firstBtn.click();
+      await page.waitForTimeout(300);
+      await dispatchTouch(page, '#actionSheet .sheet-panel', 'touchstart', 180, 600);
+      await dispatchTouch(page, '#actionSheet .sheet-panel', 'touchmove', 180, 622);
+      await dispatchTouch(page, '#actionSheet .sheet-panel', 'touchend', 180, 622);
+      assert.equal(await page.locator('#actionSheet').isVisible(), true, '轻微下滑(<阈值)不应误关 Sheet');
+      await dispatchTouch(page, '#actionSheet .sheet-panel', 'touchstart', 180, 560);
+      await dispatchTouch(page, '#actionSheet .sheet-panel', 'touchmove', 180, 680);
+      await dispatchTouch(page, '#actionSheet .sheet-panel', 'touchend', 180, 680);
+      assert.equal(await page.locator('#actionSheet').isVisible(), false, '下滑超阈值未关闭 Sheet');
+
+      // ③ Android 返回键：一次 back() 只关 sheet，留在转换结果态
+      await firstBtn.click();
+      await page.waitForTimeout(60);
+      const ret = await page.evaluate(() => window.__doc2md.back());
+      assert.equal(ret, 'handled', 'back() 未消费 Sheet 层');
+      assert.equal(await page.locator('#actionSheet').isVisible(), false, 'back() 未关闭 Sheet');
+      assert.equal(await page.locator('[role=tab][aria-selected=true]').getAttribute('id'), 'tab-convert', '一次返回误退出了转换页');
+      assert.equal(await page.locator('#results .result-row').count(), 2, '返回后结果列表丢失');
+
+      // ④ 选中任一项执行并自动关闭
+      await firstBtn.click();
+      await page.waitForTimeout(60);
+      await page.locator('#actionSheet .sheet-list button', { hasText: '复制 Markdown' }).click();
+      assert.equal(await page.locator('#actionSheet').isVisible(), false, '选中菜单项后未自动关闭 Sheet');
+      await page.waitForFunction(() => String(window.__clip090 || '').includes('Sheet A'), null, { timeout: 5000 });
+    });
+
+    await t.test('090-A3 分组分隔、危险色移除、44×44 热区与深/浅面板实色', async () => {
+      for (const [theme, wantBg, wantDanger] of [
+        ['dark', 'rgb(22, 29, 42)', 'rgb(240, 138, 144)'],
+        ['light', 'rgb(255, 255, 255)', 'rgb(166, 38, 50)'],
+      ]) {
+        await setTheme(page, theme);
+        await page.locator('#results .result-row .row-menu-btn').first().click();
+        await page.waitForTimeout(80);
+        const m = await page.evaluate(() => {
+          const panel = document.querySelector('#actionSheet .sheet-panel');
+          const list = document.getElementById('actionSheetList');
+          if (!panel || !list) return { missing: true };
+          const kids = [...list.children];
+          const buttons = [...list.querySelectorAll('button')];
+          const removeIdx = kids.findIndex((el) => el.tagName === 'BUTTON' && el.textContent.trim() === '移除');
+          const prevEl = removeIdx > 0 ? kids[removeIdx - 1] : null;
+          const removeBtn = buttons.find((b) => b.textContent.trim() === '移除');
+          const normalBtn = buttons.find((b) => b.textContent.trim() !== '移除');
+          return {
+            bg: getComputedStyle(panel).backgroundColor,
+            prevIsSep: Boolean(prevEl && prevEl.getAttribute('role') === 'separator'),
+            removeColor: removeBtn ? getComputedStyle(removeBtn).color : '',
+            normalColor: normalBtn ? getComputedStyle(normalBtn).color : '',
+            minH: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)),
+            minW: Math.min(...buttons.map((b) => b.getBoundingClientRect().width)),
+          };
+        });
+        assert.equal(Boolean(m.missing), false, '缺少 #actionSheet 面板或列表');
+        assert.equal(m.bg, wantBg, `${theme} Sheet 面板底色不符：${m.bg}`);
+        assert.equal(m.prevIsSep, true, `${theme} 「移除」前缺少 role="separator" 独立分组`);
+        assert.equal(m.removeColor, wantDanger, `${theme} 「移除」未使用 --danger-ink：${m.removeColor}`);
+        assert.notEqual(m.removeColor, m.normalColor, `${theme} 「移除」与普通项同色`);
+        assert.ok(m.minH >= 44 && m.minW >= 44, `${theme} Sheet 项热区不足 44×44：minW=${m.minW} minH=${m.minH}`);
+        await page.keyboard.press('Escape');
+      }
+      await setTheme(page, 'dark');
+    });
+
+    await t.test('090-A4 菜单项零丢失（Web/Android/带图/失败）且文件卡不新增三点菜单', async () => {
+      const readSheetLabels = async (rowLocator) => {
+        await rowLocator.locator('.row-menu-btn').click();
+        assert.equal(await page.locator('#actionSheet').isVisible(), true, '#actionSheet 未打开');
+        const labels = (await page.locator('#actionSheet .sheet-list button').allTextContents()).map((s) => s.trim());
+        await page.keyboard.press('Escape');
+        return labels;
+      };
+      // Web 无资产成功行
+      assert.deepEqual(
+        await readSheetLabels(page.locator('#results .result-row').first()),
+        ['查看 Markdown', '复制 Markdown', '下载 .md', '移除'],
+        'Web 成功行菜单项与现有 add() 清单不符'
+      );
+      // 带图 docx 成功行 + 失败行
+      const imgDocx = nodePath.join(ROOT, 'tests', 'data', 'sample-images.docx');
+      await page.setInputFiles('#fileInput', [
+        { name: 'sample-images.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: fs.readFileSync(imgDocx) },
+        { name: 'broken-090.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nbroken\n%%EOF\n') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 4, null, { timeout: 20000 });
+      assert.deepEqual(
+        await readSheetLabels(page.locator('#results .result-row', { hasText: 'sample-images.docx' })),
+        ['查看 Markdown', '复制 Markdown', '下载 .md + 图片（zip）', '下载 .md（图片内嵌）', '移除'],
+        '带图成功行菜单项不符'
+      );
+      assert.deepEqual(
+        await readSheetLabels(page.locator('#results .result-row.failed').first()),
+        ['查看错误', '复制错误', '移除'],
+        '失败行菜单项不符'
+      );
+      // Android 运行时：追加「分享 .md」「用其他 App 打开」
+      await page.evaluate(() => {
+        window.__prevCap090 = window.Capacitor;
+        window.Capacitor = { getPlatform: () => 'android', Plugins: {} };
+      });
+      assert.deepEqual(
+        await readSheetLabels(page.locator('#results .result-row', { hasText: 'sheet-a.txt' })),
+        ['查看 Markdown', '复制 Markdown', '下载 .md', '分享 .md', '用其他 App 打开', '移除'],
+        'Android 成功行菜单项不符'
+      );
+      await page.evaluate(() => { window.Capacitor = window.__prevCap090; });
+
+      // 确认文件页 .file-row 不新增 .row-menu-btn
+      await page.evaluate(async () => {
+        const h = window.__doc2md.history;
+        h.__reset();
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        await h.append({ name: 'file-card-090.md', uri: 'content://090/1', bytes: 16, kind: 'md', createdAt: Date.now() });
+        await h.refresh();
+      });
+      await page.click('#tab-files');
+      await page.waitForTimeout(80);
+      assert.equal(await page.locator('#filesList .file-row .row-menu-btn').count(), 0, '不应为 .file-row 新增三点菜单');
+      await page.click('#tab-convert');
+      await page.waitForTimeout(80);
+    });
+
+    await t.test('090-A5 B118 Tab 胶囊边界：首末外拉果冻 + 钳制 + 松手无二次越界 + reduced-motion + 负例', async () => {
+      // 横滑切 Tab 仅在原生壳启用（卡 071）：新建原生壳模拟页测试真实 touch 手势
+      const swipePage = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+      try {
+        await swipePage.addInitScript(() => {
+          window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', Plugins: {} };
+        });
+        await swipePage.goto(server.base + '/index.html');
+
+        // ① 首端（转换 Tab）向右外拉：撞左边、origin=left center、scaleX≤0.9 & scaleY≥1.03、松手 ≤320ms 归位且全程不越界
+        await swipePage.click('#tab-convert');
+        await swipePage.waitForTimeout(320);
+        await dispatchTouch(swipePage, '#content', 'touchstart', 60, 300);
+        await dispatchTouch(swipePage, '#content', 'touchmove', 240, 300);
+        const leftDrag = await readMarkerMetrics(swipePage);
+        assert.equal(isMarkerInsideNav(leftDrag), true, '首端外拉胶囊越界：' + JSON.stringify(leftDrag));
+        assert.ok(leftDrag.origin.startsWith('0px '), '首端撞边 transform-origin 不是 left center：' + leftDrag.origin);
+        assert.ok(leftDrag.scaleX <= 0.9 && leftDrag.scaleY >= 1.03, '首端果冻挤压未达标：' + JSON.stringify(leftDrag));
+        await dispatchTouch(swipePage, '#content', 'touchend', 240, 300);
+        for (let tMs = 0; tMs < 320; tMs += 40) {
+          const snap = await readMarkerMetrics(swipePage);
+          assert.equal(isMarkerInsideNav(snap), true, `首端松手 ${tMs}ms 二次越界：` + JSON.stringify(snap));
+          await swipePage.waitForTimeout(40);
+        }
+        const leftSettled = await readMarkerMetrics(swipePage);
+        assert.equal(leftSettled.scaleX, 1, '首端松手未归位 scaleX：' + JSON.stringify(leftSettled));
+        assert.equal(leftSettled.scaleY, 1, '首端松手未归位 scaleY：' + JSON.stringify(leftSettled));
+        assert.equal(leftSettled.settling, false, '松手归位后未摘掉 .settling');
+
+        // ② 末端（设置 Tab）向左外拉：撞右边、origin=right center、scaleX≤0.9 & scaleY≥1.03、松手无二次越界
+        await swipePage.click('#tab-settings');
+        await swipePage.waitForTimeout(320);
+        await dispatchTouch(swipePage, '#content', 'touchstart', 300, 300);
+        await dispatchTouch(swipePage, '#content', 'touchmove', 120, 300);
+        const rightDrag = await readMarkerMetrics(swipePage);
+        assert.equal(isMarkerInsideNav(rightDrag), true, '末端外拉胶囊越界：' + JSON.stringify(rightDrag));
+        const originX = parseFloat(rightDrag.origin);
+        assert.ok(originX > 60, '末端撞边 transform-origin 不是 right center：' + rightDrag.origin);
+        assert.ok(rightDrag.scaleX <= 0.9 && rightDrag.scaleY >= 1.03, '末端果冻挤压未达标：' + JSON.stringify(rightDrag));
+        await dispatchTouch(swipePage, '#content', 'touchend', 120, 300);
+        for (let tMs = 0; tMs < 320; tMs += 40) {
+          const snap = await readMarkerMetrics(swipePage);
+          assert.equal(isMarkerInsideNav(snap), true, `末端松手 ${tMs}ms 二次越界：` + JSON.stringify(snap));
+          await swipePage.waitForTimeout(40);
+        }
+        const rightSettled = await readMarkerMetrics(swipePage);
+        assert.equal(rightSettled.scaleX, 1, '末端松手未归位 scaleX：' + JSON.stringify(rightSettled));
+        assert.equal(rightSettled.settling, false, '末端松手归位后未摘掉 .settling');
+
+        // ③ 跨 Tab 正常滑向首/末大位移（文件 → 转换，dx=+240）：拖到位 + 松手均不越界
+        await swipePage.click('#tab-files');
+        await swipePage.waitForTimeout(320);
+        await dispatchTouch(swipePage, '#content', 'touchstart', 50, 300);
+        await dispatchTouch(swipePage, '#content', 'touchmove', 290, 300);
+        const crossDrag = await readMarkerMetrics(swipePage);
+        assert.equal(isMarkerInsideNav(crossDrag), true, '文件→转换大位移拖动越界：' + JSON.stringify(crossDrag));
+        await dispatchTouch(swipePage, '#content', 'touchend', 290, 300);
+        for (let tMs = 0; tMs < 320; tMs += 40) {
+          const snap = await readMarkerMetrics(swipePage);
+          assert.equal(isMarkerInsideNav(snap), true, `文件→转换松手 ${tMs}ms 二次越界：` + JSON.stringify(snap));
+          await swipePage.waitForTimeout(40);
+        }
+      } finally {
+        await swipePage.close();
+      }
+
+      // ④ prefers-reduced-motion: reduce 下首末两端均无缩放形变且不越界
+      const rmPage = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, reducedMotion: 'reduce' });
+      try {
+        await rmPage.addInitScript(() => {
+          window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android', Plugins: {} };
+        });
+        await rmPage.goto(server.base + '/index.html');
+        await dispatchTouch(rmPage, '#content', 'touchstart', 60, 300);
+        await dispatchTouch(rmPage, '#content', 'touchmove', 240, 300);
+        const rmLeft = await readMarkerMetrics(rmPage);
+        assert.equal(isMarkerInsideNav(rmLeft), true, 'reduced-motion 首端越界：' + JSON.stringify(rmLeft));
+        assert.equal(rmLeft.scaleX, 1, 'reduced-motion 下仍施加了 scaleX：' + rmLeft.scaleX);
+        assert.equal(rmLeft.scaleY, 1, 'reduced-motion 下仍施加了 scaleY：' + rmLeft.scaleY);
+        await dispatchTouch(rmPage, '#content', 'touchend', 240, 300);
+
+        await rmPage.click('#tab-settings');
+        await dispatchTouch(rmPage, '#content', 'touchstart', 300, 300);
+        await dispatchTouch(rmPage, '#content', 'touchmove', 120, 300);
+        const rmRight = await readMarkerMetrics(rmPage);
+        assert.equal(isMarkerInsideNav(rmRight), true, 'reduced-motion 末端越界：' + JSON.stringify(rmRight));
+        assert.equal(rmRight.scaleX, 1, 'reduced-motion 末端仍施加了 scaleX：' + rmRight.scaleX);
+        assert.equal(rmRight.scaleY, 1, 'reduced-motion 末端仍施加了 scaleY：' + rmRight.scaleY);
+        await dispatchTouch(rmPage, '#content', 'touchend', 120, 300);
+      } finally {
+        await rmPage.close();
+      }
+
+      // ⑤ 负例：去掉钳制后首末两端各测一次必红
+      assert.equal(isMarkerInsideNav({ innerLeft: 21, innerRight: 339, mLeft: 5, mRight: 110 }), false, '负例未红：首端越界未被拦住');
+      assert.equal(isMarkerInsideNav({ innerLeft: 21, innerRight: 339, mLeft: 250, mRight: 355 }), false, '负例未红：末端越界未被拦住');
+    });
+
+    await t.test('090-A6 焦点与键盘：开表进首项 / Esc 与 back 归还触发按钮且 preventScroll', async () => {
+      await page.click('#tab-convert');
+      await page.waitForTimeout(80);
+      const trigger = page.locator('#results .result-row .row-menu-btn').first();
+      await trigger.click();
+      await page.waitForTimeout(60);
+      const focusedFirst = await page.evaluate(() => {
+        const firstBtn = document.querySelector('#actionSheet .sheet-list button');
+        return document.activeElement === firstBtn;
+      });
+      assert.equal(focusedFirst, true, '打开 Sheet 时焦点未进入首个可点项');
+
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#actionSheet').isVisible(), false, 'Esc 未关闭 Sheet');
+      const restoredEsc = await trigger.evaluate((el) => document.activeElement === el);
+      assert.equal(restoredEsc, true, 'Esc 关闭后焦点未归还触发按钮');
+
+      await trigger.click();
+      await page.waitForTimeout(60);
+      await page.evaluate(() => window.__doc2md.back());
+      const restoredBack = await trigger.evaluate((el) => document.activeElement === el);
+      assert.equal(restoredBack, true, 'back() 关闭后焦点未归还触发按钮');
     });
   } finally {
     try { await browser?.close(); } finally { await server.close(); }

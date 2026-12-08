@@ -461,20 +461,60 @@ let nextRowId = 1;
 let openRowMenu = null;
 let batchCopyPending = false;
 let batchSavePending = false;
+const actionSheet = $('#actionSheet');
+const actionSheetBackdrop = $('#actionSheetBackdrop');
+const actionSheetPanel = $('#actionSheetPanel');
+const actionSheetTitle = $('#actionSheetTitle');
+const actionSheetList = $('#actionSheetList');
+const SHEET_DISMISS_PX = 72;
+const SHEET_DISMISS_V = 0.55;
+let sheetSettleTimer = null;
+let sheetDrag = null;
 
+function clearSheetSettleTimer() {
+  if (!sheetSettleTimer) return;
+  clearTimeout(sheetSettleTimer);
+  sheetSettleTimer = null;
+}
+function scheduleSheetSettled() {
+  clearSheetSettleTimer();
+  if (!actionSheet || !actionSheetPanel) return;
+  const finish = () => {
+    clearSheetSettleTimer();
+    if (openRowMenu && actionSheet.classList.contains('open') && !actionSheet.classList.contains('dragging')) {
+      actionSheet.classList.add('settled');
+    }
+  };
+  actionSheetPanel.addEventListener('transitionend', (e) => {
+    if (e.target === actionSheetPanel && e.propertyName === 'transform') finish();
+  }, { once: true });
+  sheetSettleTimer = setTimeout(finish, 280);
+}
 function selectedRows() {
   return resultRows.filter((r) => r.selected);
 }
 function selectedSuccessRows() {
   return resultRows.filter((r) => r.selected && r.success);
 }
-function closeRowMenu() {
+function resetSheetVisualState() {
+  if (actionSheetPanel) actionSheetPanel.style.transform = '';
+  if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = '';
+}
+/** 唯一关闭与焦点归还入口（卡 090 重构：统一 Esc / 遮罩 / 下滑 / back / 重复点击触发器五处路径）。 */
+function closeRowMenu(restoreFocus = false) {
   if (!openRowMenu) return;
-  openRowMenu.menu.hidden = true;
-  openRowMenu.menu.classList.remove('open-up');
-  openRowMenu.row.el.classList.remove('menu-open');
-  openRowMenu.btn.setAttribute('aria-expanded', 'false');
+  const { btn } = openRowMenu;
+  clearSheetSettleTimer();
+  sheetDrag = null;
+  if (actionSheet) {
+    actionSheet.hidden = true;
+    actionSheet.classList.remove('open', 'settled', 'dragging');
+  }
+  resetSheetVisualState();
+  if (actionSheetList) actionSheetList.replaceChildren();
+  btn.setAttribute('aria-expanded', 'false');
   openRowMenu = null;
+  if (restoreFocus && btn.isConnected) btn.focus({ preventScroll: true });
 }
 function syncBatchActions() {
   const hasSelectedSuccess = selectedSuccessRows().length > 0;
@@ -659,14 +699,12 @@ function initResultsControls() {
   batchCopy.addEventListener('click', () => { copySelected().catch(() => {}); });
   batchSave.addEventListener('click', () => { saveSelected().catch(() => {}); });
   batchClose.addEventListener('click', clearSelection);
+  initActionSheet();
   document.addEventListener('click', (e) => {
-    if (openRowMenu && !e.target.closest('.row-menu') && !e.target.closest('.row-menu-btn')) closeRowMenu();
+    if (openRowMenu && !e.target.closest('.sheet') && !e.target.closest('.row-menu-btn')) closeRowMenu();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !openRowMenu) return;
-    const { btn } = openRowMenu;
-    closeRowMenu();
-    btn.focus();
+    if (e.key === 'Escape' && openRowMenu) closeRowMenu(true);
   });
 }
 /* ── 卡 042（`R9-5`）：导出的「缺图」从静默 → 有信号 ────────────────────────────────
@@ -1196,13 +1234,9 @@ async function actOnSavedMarkdown(row, action) {
   reportMarkdownAction(res, verb, name);
 }
 
-/** 结果行共用菜单，只有成功结果提供 Markdown 操作。 */
-function buildRowMenu(row) {
-  const menu = document.createElement('div');
-  menu.className = 'row-menu';
-  menu.id = 'row-menu-' + row.id;
-  menu.setAttribute('role', 'menu');
-  menu.hidden = true;
+/** 结果行共用菜单项（卡 090 迁入全局单例 #actionSheet，数据与文案零改动）。 */
+function buildRowMenuItems(row) {
+  const nodes = [];
   const add = (label, fn, cls) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1214,13 +1248,13 @@ function buildRowMenu(row) {
       closeRowMenu();
       fn(btn);
     });
-    menu.appendChild(btn);
+    nodes.push(btn);
   };
   const addSep = () => {
     const sep = document.createElement('div');
-    sep.className = 'row-menu-sep';
+    sep.className = 'sheet-sep';
     sep.setAttribute('role', 'separator');
-    menu.appendChild(sep);
+    nodes.push(sep);
   };
   if (row.success) {
     add('查看 Markdown', () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, row.menuBtn));
@@ -1251,27 +1285,79 @@ function buildRowMenu(row) {
     add('复制错误', () => { copyResultError(row); });
   }
   addSep();
-  add('移除', () => removeResultRow(row), 'row-menu-danger');
-  return menu;
+  add('移除', () => removeResultRow(row), 'sheet-danger');
+  return nodes;
 }
-function positionRowMenu(row) {
-  const cardRect = row.el.getBoundingClientRect();
-  const menuH = row.menu.getBoundingClientRect().height;
-  const bottomLimit = window.innerHeight - 90;
-  const shouldOpenUp = cardRect.bottom + menuH + 8 > bottomLimit && cardRect.top - menuH - 8 >= 64;
-  row.menu.classList.toggle('open-up', shouldOpenUp);
+function onSheetTouchStart(e) {
+  if (!openRowMenu || e.touches.length !== 1 || !actionSheetPanel) return;
+  if (actionSheetPanel.scrollTop > 0) return;
+  const t = e.touches[0];
+  sheetDrag = { id: t.identifier, y0: t.clientY, dy: 0, t0: performance.now(), active: false };
+}
+function applySheetDragOffset(dy) {
+  clearSheetSettleTimer();
+  sheetDrag.active = true;
+  sheetDrag.dy = dy;
+  actionSheet.classList.remove('settled');
+  actionSheet.classList.add('dragging');
+  actionSheetPanel.style.transform = 'translateY(' + dy + 'px)';
+  if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = String(Math.max(0.15, 1 - dy / 320));
+}
+function onSheetTouchMove(e) {
+  if (!sheetDrag || !openRowMenu) return;
+  const t = [...e.touches].find((p) => p.identifier === sheetDrag.id);
+  if (!t) return;
+  const dy = t.clientY - sheetDrag.y0;
+  if (dy <= 0) {
+    if (sheetDrag.active) {
+      sheetDrag.dy = 0;
+      actionSheetPanel.style.transform = 'translateY(0)';
+    }
+    return;
+  }
+  if (dy > 6 || sheetDrag.active) applySheetDragOffset(dy);
+}
+function onSheetTouchEnd() {
+  const d = sheetDrag;
+  sheetDrag = null;
+  if (!d || !d.active || !openRowMenu || !actionSheet || !actionSheetPanel) return;
+  actionSheet.classList.remove('dragging');
+  const vy = d.dy / Math.max(1, performance.now() - d.t0);
+  if (d.dy >= SHEET_DISMISS_PX || (vy >= SHEET_DISMISS_V && d.dy > 24)) {
+    closeRowMenu(true);
+    return;
+  }
+  resetSheetVisualState();
+  scheduleSheetSettled();
+}
+function initActionSheet() {
+  if (!actionSheet || !actionSheetPanel || !actionSheetBackdrop) return;
+  actionSheetBackdrop.addEventListener('click', () => closeRowMenu(true));
+  actionSheetPanel.addEventListener('touchstart', onSheetTouchStart, { passive: true });
+  actionSheetPanel.addEventListener('touchmove', onSheetTouchMove, { passive: true });
+  actionSheetPanel.addEventListener('touchend', onSheetTouchEnd, { passive: true });
+  actionSheetPanel.addEventListener('touchcancel', onSheetTouchEnd, { passive: true });
 }
 function toggleRowMenu(row) {
-  if (openRowMenu && openRowMenu.row === row) { closeRowMenu(); return; }
+  if (!actionSheet || !actionSheetPanel || !actionSheetList) return;
+  if (openRowMenu && openRowMenu.row === row) { closeRowMenu(true); return; }
   closeRowMenu();
-  row.el.classList.add('menu-open');
-  row.menu.classList.remove('open-up');
-  row.menu.hidden = false;
-  positionRowMenu(row);
+  if (actionSheetTitle) actionSheetTitle.textContent = row.file.name;
+  actionSheetList.replaceChildren(...buildRowMenuItems(row));
+  resetSheetVisualState();
+  actionSheet.classList.remove('open', 'settled', 'dragging');
+  actionSheet.hidden = false;
   row.menuBtn.setAttribute('aria-expanded', 'true');
-  openRowMenu = { row: row, menu: row.menu, btn: row.menuBtn };
-  const first = row.menu.querySelector('button');
-  if (first) first.focus();
+  openRowMenu = { row: row, menu: actionSheet, btn: row.menuBtn };
+  if (prefersReducedMotion()) {
+    actionSheet.classList.add('open', 'settled');
+  } else {
+    actionSheetPanel.getBoundingClientRect();
+    actionSheet.classList.add('open');
+    scheduleSheetSettled();
+  }
+  const first = actionSheetList.querySelector('button');
+  if (first) first.focus({ preventScroll: true });
 }
 function durationText(ms) {
   const n = Number(ms) || 0;
@@ -1346,18 +1432,16 @@ function wireResultRow(row, card, head) {
   menuBtn.type = 'button';
   menuBtn.className = 'row-menu-btn';
   menuBtn.textContent = '⋮';
-  menuBtn.setAttribute('aria-haspopup', 'menu');
+  menuBtn.setAttribute('aria-haspopup', 'dialog');
   menuBtn.setAttribute('aria-expanded', 'false');
-  menuBtn.setAttribute('aria-controls', 'row-menu-' + row.id);
+  menuBtn.setAttribute('aria-controls', 'actionSheet');
   menuBtn.setAttribute('aria-label', '更多操作：' + row.file.name);
   menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(row); });
   head.appendChild(menuBtn);
   row.menuBtn = menuBtn;
-  row.menu = buildRowMenu(row);
-  card.appendChild(row.menu);
   if (!row.success) return;
   card.addEventListener('click', (e) => {
-    if (e.target.closest('button,input,textarea,.row-menu')) return;
+    if (e.target.closest('button,input,textarea')) return;
     openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, card);
   });
 }
@@ -1482,21 +1566,54 @@ function panelOf(tab) {
   const id = tab.getAttribute('aria-controls');
   return id ? document.getElementById(id) : null;
 }
-/** 卡 068 · A5：单枚胶囊横移 —— 宽度与位移按当前 Tab 实测（不依赖固定等分）。
- *  卡 070 · R3：拖拽期由 swipe 代码直接写 transform（.dragging 关过渡）。 */
-function updateNavMarker(target, instant = false) {
-  const marker = document.getElementById('navMarker');
-  if (!navEl || !marker || !target) return;
-  const bar = navEl.getBoundingClientRect();
-  const tab = target.getBoundingClientRect();
-  if (!bar.width || !tab.width) return;
-  const left = tab.left - bar.left + 2;
+let markerSettleTimer = null;
+function clearMarkerSettling(marker) {
+  if (markerSettleTimer) {
+    clearTimeout(markerSettleTimer);
+    markerSettleTimer = null;
+  }
+  marker.classList.remove('settling');
+  marker.style.transformOrigin = '';
+}
+function startMarkerSettling(marker) {
+  if (markerSettleTimer) {
+    clearTimeout(markerSettleTimer);
+    markerSettleTimer = null;
+  }
+  marker.classList.add('settling');
+  const onEnd = (e) => {
+    if (e.target === marker && e.propertyName === 'transform') {
+      marker.removeEventListener('transitionend', onEnd);
+      clearMarkerSettling(marker);
+    }
+  };
+  marker.addEventListener('transitionend', onEnd);
+  markerSettleTimer = setTimeout(() => {
+    marker.removeEventListener('transitionend', onEnd);
+    clearMarkerSettling(marker);
+  }, 280);
+}
+function prepareMarkerTransition(marker, instant, settling) {
   if (instant) {
+    clearMarkerSettling(marker);
     marker.classList.add('instant');
     marker.getBoundingClientRect(); // 冲刷样式：本帧就落在新位置，不播过渡
+    return;
   }
-  marker.style.width = (tab.width - 4) + 'px';
-  marker.style.transform = 'translateX(' + left + 'px)';
+  if (settling) startMarkerSettling(marker);
+  else clearMarkerSettling(marker);
+}
+/** 卡 068 · A5：单枚胶囊横移 —— 宽度与位移按当前 Tab 实测（不依赖固定等分）。
+ *  卡 070 · R3：拖拽期由 swipe 代码直接写 transform（.dragging 关过渡）。
+ *  卡 090 · A5（B118）：滑动松手临时挂 .settling（无过冲），保留点击切 Tab 原有弹簧曲线不动。 */
+function updateNavMarker(target, instant = false, settling = false) {
+  const marker = document.getElementById('navMarker');
+  if (!navEl || !marker || !target) return;
+  const rect = markerRectOf(target);
+  if (!rect.width) return;
+  prepareMarkerTransition(marker, instant, settling);
+  marker.style.width = rect.width + 'px';
+  marker.style.transform = 'translateX(' + rect.left + 'px)';
   if (instant) requestAnimationFrame(() => marker.classList.remove('instant'));
 }
 /** 退场层的内联锁定字段（切回时要清干净，避免污染下一次布局） */
@@ -1636,13 +1753,13 @@ function syncTabButtons(target, opts = {}) {
     !targetPanel.classList.contains('leaving') && toLeave.length === 0;
   for (const { panel, snap } of toLeave) leavePanel(panel, reduce, snap);
   if (!home) for (const panel of toEnter) enterPanel(panel, reduce, remainingLeaveDelay(reduce));
-  updateNavMarker(target, Boolean(opts.instantMarker));
+  updateNavMarker(target, Boolean(opts.instantMarker), Boolean(opts.settlingMarker));
 }
 
 /** 卡 060：进「文件」页才刷新历史（读盘 + 核验 uri）；离开时退出搜索并清关键词（A8）。 */
 function afterTabChange(active) {
   if (active === 'files') refreshFilesPanel().catch(() => {});
-  if (active !== 'convert' && isAndroidRuntime()) closeRowMenu();
+  if (active !== 'convert') closeRowMenu();
   /* 搜索入口的显隐跟着 Tab 走（文件页常显 / 转换页有结果才给） */
   paintSearchButton(filesEls());
 }
@@ -1803,14 +1920,16 @@ function swipeBlocked(target) {
   if (!target || typeof target.closest !== 'function') return true;
   if (!mdViewer || !mdViewer.hidden) return true;
   if (!searchPage.hidden) return true;
-  if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .dialog, .row-menu, .navbar')) return true;
+  if (actionSheet && !actionSheet.hidden) return true;
+  if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .dialog, .sheet, .navbar')) return true;
   if (document.querySelector('.dialog:not([hidden]), dialog[open]')) return true;
   return hasHorizontalScroller(target);
 }
 function markerRectOf(tab) {
   const bar = navEl.getBoundingClientRect();
+  const borderL = parseFloat(getComputedStyle(navEl).borderLeftWidth) || 0;
   const r = tab.getBoundingClientRect();
-  return { left: r.left - bar.left + 2, width: r.width - 4 };
+  return { left: r.left - bar.left - borderL + 2, width: r.width - 4 };
 }
 function swipeTargetFor(dx) {
   const tabs = tabButtons();
@@ -1821,21 +1940,70 @@ function swipeTargetFor(dx) {
   const target = Math.max(0, Math.min(tabs.length - 1, idx + dir));
   return { tabs, current, idx, target, dir };
 }
+const MARKER_EDGE_PAD = 2;
+const MARKER_RUBBER_RATIO = 0.15;
+const MARKER_JELLY_DIST = 60;
+const MARKER_MAX_SQUISH = 0.14;
+const MARKER_MAX_STRETCH = 0.07;
+
+function navInnerBounds(width) {
+  const minX = MARKER_EDGE_PAD;
+  const maxX = Math.max(minX, navEl.clientWidth - width - MARKER_EDGE_PAD);
+  return { minX, maxX };
+}
+function swipeRawGeometry(t, dx) {
+  const from = markerRectOf(t.current);
+  const to = markerRectOf(t.tabs[t.target]);
+  const edge = t.target === t.idx;
+  const raw = Math.abs(dx) / (window.innerWidth * 0.4);
+  const p = raw <= 1 ? raw * 1.08 : Math.min(1.15, 1.08 + (raw - 1) * 0.35);
+  const width = edge ? from.width : from.width + (to.width - from.width) * Math.min(1, p);
+  const rawX = edge ? from.left : from.left + (to.left - from.left) * p;
+  return { edge, width, rawX };
+}
+function markerHitSide(t, geom, firstLeft, lastLeft) {
+  if (geom.edge) return t.dir < 0 ? -1 : 1;
+  if (geom.rawX < firstLeft) return -1;
+  if (geom.rawX > lastLeft) return 1;
+  return 0;
+}
+function clampMarkerEdge(t, dx, geom) {
+  const firstLeft = markerRectOf(t.tabs[0]).left;
+  const lastLeft = markerRectOf(t.tabs[t.tabs.length - 1]).left;
+  const { minX, maxX } = navInnerBounds(geom.width);
+  const side = markerHitSide(t, geom, firstLeft, lastLeft);
+  if (!side) return { x: Math.max(minX, Math.min(maxX, geom.rawX)), overPx: 0, origin: '' };
+  const pastEdge = Math.max(0, Math.abs(dx) - window.innerWidth * 0.35);
+  if (side < 0) {
+    const overPx = geom.edge ? Math.abs(dx) : Math.max(firstLeft - geom.rawX, pastEdge);
+    const shift = Math.min(firstLeft - minX, overPx * MARKER_RUBBER_RATIO);
+    return { x: Math.max(minX, firstLeft - shift), overPx, origin: 'left center' };
+  }
+  const overPx = geom.edge ? Math.abs(dx) : Math.max(geom.rawX - lastLeft, pastEdge);
+  const shift = Math.min(maxX - lastLeft, overPx * MARKER_RUBBER_RATIO);
+  return { x: Math.min(maxX, lastLeft + shift), overPx, origin: 'right center' };
+}
+function markerJellyFor(overPx, reduce) {
+  if (reduce || overPx <= 0) return { sx: 1, sy: 1 };
+  const ratio = Math.min(1, overPx / MARKER_JELLY_DIST);
+  return {
+    sx: +(1 - MARKER_MAX_SQUISH * ratio).toFixed(4),
+    sy: +(1 + MARKER_MAX_STRETCH * ratio).toFixed(4),
+  };
+}
 function followSwipe(dx) {
   const marker = document.getElementById('navMarker');
   const t = swipeTargetFor(dx);
   if (!marker || !t || !navEl) return;
-  const from = markerRectOf(t.current);
-  const to = markerRectOf(t.tabs[t.target]);
-  const edge = t.target === t.idx;
-  /* 40% 视口宽时预留 8% 回弹；两段连续，继续拖按 0.35 阻尼、封顶 15%。
-   * 边界点也越过目标，避免按住时恰好落定、松手后零过冲。 */
-  const raw = Math.abs(dx) / (window.innerWidth * 0.4);
-  const p = raw <= 1 ? raw * 1.08 : Math.min(1.15, 1.08 + (raw - 1) * 0.35);
-  const k = edge ? Math.min(0.25, p * 0.25) : p;
+  const geom = swipeRawGeometry(t, dx);
+  const clamped = clampMarkerEdge(t, dx, geom);
+  const { sx, sy } = markerJellyFor(clamped.overPx, prefersReducedMotion());
+  clearMarkerSettling(marker);
   marker.classList.add('dragging');
-  marker.style.width = (from.width + (to.width - from.width) * k) + 'px';
-  marker.style.transform = 'translateX(' + (from.left + (to.left - from.left) * k) + 'px)';
+  marker.style.transformOrigin = clamped.origin;
+  marker.style.width = geom.width + 'px';
+  const scale = sx !== 1 || sy !== 1 ? ' scaleX(' + sx + ') scaleY(' + sy + ')' : '';
+  marker.style.transform = 'translateX(' + clamped.x + 'px)' + scale;
 }
 function onSwipeStart(e) {
   /* 新手势 ⇒ 上一条滑动的点击抑制立即失效：滑完立刻点 Tab 不能被吞 */
@@ -1899,7 +2067,7 @@ function stopFollowSwipe() {
   if (!marker || !marker.classList.contains('dragging')) return;
   marker.classList.remove('dragging');
   const current = activeTabButton();
-  if (current) updateNavMarker(current);
+  if (current) updateNavMarker(current, false, true);
 }
 function onSwipeMove(e) {
   const s = swipeState;
@@ -1969,10 +2137,10 @@ function endSwipe(allowCommit, endEvent) {
   const t = swipeCommitTarget(dx, dy, allowCommit);
   if (t && t.target !== t.idx && swipeShouldCommit(dx, swipeVelocity(s, now))) {
     finishSwipeMarker(dx);
-    activateTab(t.tabs[t.target].dataset.tab);
+    activateTab(t.tabs[t.target].dataset.tab, { settlingMarker: true });
     return;
   }
-  updateNavMarker(current);
+  updateNavMarker(current, false, true);
 }
 function onSwipeEnd(e) {
   /* 另一指先抬起时继续跟踪原触点，不能把两指间距误当成横移。 */
@@ -2976,18 +3144,13 @@ function initHistoryUI() {
   refreshFilesPanel().catch(() => {});
 }
 
-function closeRowMenuForBack() {
-  const { btn } = openRowMenu;
-  closeRowMenu();
-  btn.focus({ preventScroll: true });
-}
-
-// 按屏幕叠放顺序复用现有关闭入口。每次返回只执行命中的第一项。
+// 按屏幕叠放顺序复用现有关闭入口：Top Layer(errorDialog) > z:70(clearDialog/actionSheet) > z:60(mdViewer) > z:50(searchPage) > Tab。
+// 每次返回只执行命中的第一项。
 const BACK_LAYERS = [
   [() => $('#resultErrorDialog')?.open, () => $('#resultErrorDialog').close()],
   [() => $('#clearDialog:not([hidden])'), closeClearDialog],
+  [() => openRowMenu, () => closeRowMenu(true)],
   [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
-  [() => openRowMenu, closeRowMenuForBack],
   [() => !searchPage.hidden, closeSearchPage],
   [() => activeTabName !== 'convert', () => activateTab('convert')],
 ];
