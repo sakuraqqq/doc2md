@@ -10857,6 +10857,8 @@ test('卡 088 质感地基与 Token 统一', async (t) => {
           const cs = getComputedStyle(document.querySelector('#actionSheet .sheet-panel'));
           return { tl: cs.borderTopLeftRadius, tr: cs.borderTopRightRadius, bl: cs.borderBottomLeftRadius, br: cs.borderBottomRightRadius };
         });
+        assert.equal(sheetRadii.tl, '16px', `${theme} Sheet 顶左角应为 16px：${sheetRadii.tl}`);
+        assert.equal(sheetRadii.tr, '16px', `${theme} Sheet 顶右角应为 16px：${sheetRadii.tr}`);
         assert.equal(sheetRadii.bl, '0px', `${theme} Sheet 底左角应贴底为 0px：${sheetRadii.bl}`);
         assert.equal(sheetRadii.br, '0px', `${theme} Sheet 底右角应贴底为 0px：${sheetRadii.br}`);
         await page.keyboard.press('Escape');

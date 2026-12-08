@@ -481,7 +481,9 @@ function scheduleSheetSettled() {
   if (!actionSheet || !actionSheetPanel) return;
   const finish = () => {
     clearSheetSettleTimer();
-    if (openRowMenu && actionSheet.classList.contains('open')) actionSheet.classList.add('settled');
+    if (openRowMenu && actionSheet.classList.contains('open') && !actionSheet.classList.contains('dragging')) {
+      actionSheet.classList.add('settled');
+    }
   };
   actionSheetPanel.addEventListener('transitionend', (e) => {
     if (e.target === actionSheetPanel && e.propertyName === 'transform') finish();
@@ -1293,6 +1295,7 @@ function onSheetTouchStart(e) {
   sheetDrag = { id: t.identifier, y0: t.clientY, dy: 0, t0: performance.now(), active: false };
 }
 function applySheetDragOffset(dy) {
+  clearSheetSettleTimer();
   sheetDrag.active = true;
   sheetDrag.dy = dy;
   actionSheet.classList.remove('settled');
@@ -1578,9 +1581,17 @@ function startMarkerSettling(marker) {
     markerSettleTimer = null;
   }
   marker.classList.add('settling');
-  const done = () => clearMarkerSettling(marker);
-  marker.addEventListener('transitionend', done, { once: true });
-  markerSettleTimer = setTimeout(done, 280);
+  const onEnd = (e) => {
+    if (e.target === marker && e.propertyName === 'transform') {
+      marker.removeEventListener('transitionend', onEnd);
+      clearMarkerSettling(marker);
+    }
+  };
+  marker.addEventListener('transitionend', onEnd);
+  markerSettleTimer = setTimeout(() => {
+    marker.removeEventListener('transitionend', onEnd);
+    clearMarkerSettling(marker);
+  }, 280);
 }
 function prepareMarkerTransition(marker, instant, settling) {
   if (instant) {
