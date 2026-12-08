@@ -1051,6 +1051,8 @@
     font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 10px; cursor: pointer;
   }
   .sheet-list button:hover, .sheet-list button:focus-visible { background: var(--surface); }
+  .sheet-list button:focus { outline: none; }
+  .sheet-list button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
   [data-theme="light"] .sheet-list button:hover,
   [data-theme="light"] .sheet-list button:focus-visible { background: var(--icon-bg); }
   .sheet-list button.sheet-danger { color: var(--danger-ink); }
