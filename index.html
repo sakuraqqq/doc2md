@@ -490,13 +490,6 @@
   .result-row-sub .ok { color: var(--primary); }
   .result-row-sub .err { color: var(--warm-ink); }
   .row-preview { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12.5px; padding: 6px; cursor: pointer; }
-  .result-row.menu-open { z-index: 30; }
-  .row-menu { position: absolute; right: 6px; top: calc(100% + 4px); z-index: 20; min-width: 220px; background: var(--icon-bg); border: 1px solid var(--border); border-radius: var(--float-radius); box-shadow: 0 8px 24px rgba(0,0,0,.35); padding: 6px; }
-  .row-menu.open-up { top: auto; bottom: calc(100% + 4px); }
-  .row-menu button { display: block; width: 100%; min-height: 44px; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 8px; cursor: pointer; }
-  .row-menu button:hover { background: var(--surface); }
-  .row-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
-  .row-menu button.row-menu-danger { color: var(--warm-ink); }
   mark.search-hit { background: color-mix(in srgb, var(--primary) 28%, transparent); color: var(--ink); border-radius: 3px; padding: 0 2px; }
   .batch-bar { padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
   .batch-info { display: flex; align-items: center; gap: 8px; font-size: 13px; }
@@ -707,9 +700,6 @@
   /* 方案 H 的另一半：选中行的描边保持中性（红只在「勾」那一处细线；
    * 选中提示由勾 + 「已选择 N 个」+ 批量条承担，避免整行 2px 朱砂框与勾抢同一块红） */
   [data-theme="light"] .result-row.selected { border-color: var(--border); box-shadow: none; }
-  [data-theme="light"] .row-menu { background: var(--surface); border-color: var(--border); box-shadow: 0 8px 24px rgba(60, 45, 30, .16); }
-  [data-theme="light"] .row-menu button { min-height: 44px; font-size: 14px; }
-  [data-theme="light"] .row-menu button:hover { background: var(--icon-bg); }
   [data-theme="light"] .batch-bar { background: var(--surface); border-color: var(--border); box-shadow: 0 8px 24px rgba(60, 45, 30, .16); }
   [data-theme="light"] .batch-sub { font-size: 11px; }
   [data-theme="light"] .batch-close { width: 44px; height: 44px; font-size: 20px; color: var(--muted); }
@@ -1009,7 +999,62 @@
   .results-list .result-row.failed::before {
     background: linear-gradient(90deg, transparent, rgb(226 114 122 / .5), transparent);
   }
-  .row-menu { top: calc(100% + 4px); right: 8px; border-color: var(--card-border); background: rgb(22 29 42); }
+
+  /* ── 卡 090 · A1/A3（B116 ①）：全局单例底部操作表（z-index:70 与 .dialog 同层；
+   * 滑入仅用 CSS transition: transform，落定后挂 .settled 清除 transform:none 防包含块残留；面板内无 fixed 后代）── */
+  .sheet {
+    position: fixed; inset: 0; z-index: 70;
+    display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .sheet-backdrop {
+    position: absolute; inset: 0;
+    background: rgba(0, 0, 0, .45);
+    opacity: 0; transition: opacity 200ms ease;
+  }
+  .sheet.open .sheet-backdrop { opacity: 1; }
+  .sheet-panel {
+    position: relative; width: 100%; max-width: 560px; margin: 0 auto;
+    background: rgb(22 29 42);
+    border: 1px solid var(--card-border); border-bottom: 0;
+    border-radius: var(--float-radius) var(--float-radius) 0 0;
+    padding: 8px 12px calc(12px + var(--safe-bottom));
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, .4);
+    max-height: 78vh; overflow-y: auto; overscroll-behavior: contain;
+    transform: translateY(100%);
+    transition: transform 240ms var(--ease-standard);
+  }
+  .sheet.open .sheet-panel { transform: translateY(0); }
+  .sheet.settled .sheet-panel { transform: none; transition: none; }
+  .sheet.dragging .sheet-panel,
+  .sheet.dragging .sheet-backdrop { transition: none; }
+  [data-theme="light"] .sheet-panel {
+    background: #ffffff; border-color: var(--border);
+    box-shadow: 0 -8px 28px rgba(34, 61, 98, .16);
+  }
+  .sheet-handle-bar {
+    display: flex; justify-content: center; padding: 4px 0 8px;
+    touch-action: none; cursor: grab;
+  }
+  .sheet-handle {
+    width: 36px; height: 4px; border-radius: var(--radius-pill);
+    background: var(--border);
+  }
+  .sheet-head {
+    padding: 0 12px 8px; font-size: 12px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sheet-head:empty { display: none; }
+  .sheet-list { display: flex; flex-direction: column; gap: 2px; }
+  .sheet-list button {
+    display: flex; align-items: center; width: 100%; min-height: 44px;
+    text-align: left; border: 0; background: transparent; color: var(--ink);
+    font: inherit; font-size: 14px; padding: 10px 12px; border-radius: 10px; cursor: pointer;
+  }
+  .sheet-list button:hover, .sheet-list button:focus-visible { background: var(--surface); }
+  [data-theme="light"] .sheet-list button:hover,
+  [data-theme="light"] .sheet-list button:focus-visible { background: var(--icon-bg); }
+  .sheet-list button.sheet-danger { color: var(--danger-ink); }
+  .sheet-sep { height: 1px; margin: 6px 6px; background: var(--soft-border); }
 
   /* ── 文件列表（390 下普通行 ≥64；长名/失效可撑高）── */
   .files-list { gap: var(--card-gap); }
@@ -1092,6 +1137,8 @@
   .nav-marker { position: absolute; z-index: 0; top: 9px; left: 0; width: 0; height: 44px; border-radius: 999px;
     background: var(--icon-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 10%, transparent);
     transition: transform 280ms cubic-bezier(.3, 1.45, .3, 1), width 180ms var(--ease-standard); pointer-events: none; }
+  /* 卡 090 · A5（B118）：滑动松手临时挂无过冲曲线，落定后摘除；保留点击切 Tab 原有弹簧曲线不动 */
+  .nav-marker.settling { transition: transform 240ms cubic-bezier(.2, 0, 0, 1), width 180ms var(--ease-standard); }
   .nav-marker.dragging, .nav-marker.instant { transition: none; }
   [data-theme="light"] .nav-marker { background: #e0eaf7; box-shadow: inset 0 0 0 1px #adc4e34d; }
   .navitem { z-index: 1; flex-direction: row; gap: 7px; height: 44px; min-height: 44px; padding: 0 6px; font-size: 12px; border-radius: 18px; }
@@ -1537,6 +1584,16 @@
       <button class="btn" type="button" id="clearCancel">取消</button>
       <button class="btn danger" type="button" id="clearConfirm">清除</button>
     </div>
+  </div>
+</div>
+
+<!-- 卡 090 · B116 ①：全局单例底部操作表（与 .dialog 同层 z-index:70；外层 dialog + 内层 menu） -->
+<div class="sheet" id="actionSheet" role="dialog" aria-modal="true" aria-labelledby="actionSheetTitle" hidden>
+  <div class="sheet-backdrop" id="actionSheetBackdrop"></div>
+  <div class="sheet-panel" id="actionSheetPanel">
+    <div class="sheet-handle-bar"><span class="sheet-handle" aria-hidden="true"></span></div>
+    <div class="sheet-head" id="actionSheetTitle"></div>
+    <div class="sheet-list" id="actionSheetList" role="menu"></div>
   </div>
 </div>
 
@@ -4309,6 +4366,32 @@ ${xlsxRowsToMd(kept)}`);
   var openRowMenu = null;
   var batchCopyPending = false;
   var batchSavePending = false;
+  var actionSheet = $("#actionSheet");
+  var actionSheetBackdrop = $("#actionSheetBackdrop");
+  var actionSheetPanel = $("#actionSheetPanel");
+  var actionSheetTitle = $("#actionSheetTitle");
+  var actionSheetList = $("#actionSheetList");
+  var SHEET_DISMISS_PX = 72;
+  var SHEET_DISMISS_V = 0.55;
+  var sheetSettleTimer = null;
+  var sheetDrag = null;
+  function clearSheetSettleTimer() {
+    if (!sheetSettleTimer) return;
+    clearTimeout(sheetSettleTimer);
+    sheetSettleTimer = null;
+  }
+  function scheduleSheetSettled() {
+    clearSheetSettleTimer();
+    if (!actionSheet || !actionSheetPanel) return;
+    const finish = () => {
+      clearSheetSettleTimer();
+      if (openRowMenu && actionSheet.classList.contains("open")) actionSheet.classList.add("settled");
+    };
+    actionSheetPanel.addEventListener("transitionend", (e) => {
+      if (e.target === actionSheetPanel && e.propertyName === "transform") finish();
+    }, { once: true });
+    sheetSettleTimer = setTimeout(finish, 280);
+  }
   function selectedRows() {
     return resultRows.filter((r) => r.selected);
   }
@@ -4317,9 +4400,15 @@ ${xlsxRowsToMd(kept)}`);
   }
   function closeRowMenu() {
     if (!openRowMenu) return;
-    openRowMenu.menu.hidden = true;
-    openRowMenu.menu.classList.remove("open-up");
-    openRowMenu.row.el.classList.remove("menu-open");
+    clearSheetSettleTimer();
+    sheetDrag = null;
+    if (actionSheet) {
+      actionSheet.hidden = true;
+      actionSheet.classList.remove("open", "settled", "dragging");
+    }
+    if (actionSheetPanel) actionSheetPanel.style.transform = "";
+    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+    if (actionSheetList) actionSheetList.replaceChildren();
     openRowMenu.btn.setAttribute("aria-expanded", "false");
     openRowMenu = null;
   }
@@ -4498,14 +4587,15 @@ ${xlsxRowsToMd(kept)}`);
       });
     });
     batchClose.addEventListener("click", clearSelection);
+    initActionSheet();
     document.addEventListener("click", (e) => {
-      if (openRowMenu && !e.target.closest(".row-menu") && !e.target.closest(".row-menu-btn")) closeRowMenu();
+      if (openRowMenu && !e.target.closest(".sheet") && !e.target.closest(".row-menu-btn")) closeRowMenu();
     });
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || !openRowMenu) return;
       const { btn } = openRowMenu;
       closeRowMenu();
-      btn.focus();
+      btn.focus({ preventScroll: true });
     });
   }
   var ASSET_FAIL_TEXT = {
@@ -4970,12 +5060,8 @@ ${xlsxRowsToMd(kept)}`);
     }
     reportMarkdownAction(res, verb, name);
   }
-  function buildRowMenu(row) {
-    const menu = document.createElement("div");
-    menu.className = "row-menu";
-    menu.id = "row-menu-" + row.id;
-    menu.setAttribute("role", "menu");
-    menu.hidden = true;
+  function buildRowMenuItems(row) {
+    const nodes = [];
     const add = (label, fn, cls) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -4987,13 +5073,13 @@ ${xlsxRowsToMd(kept)}`);
         closeRowMenu();
         fn(btn);
       });
-      menu.appendChild(btn);
+      nodes.push(btn);
     };
     const addSep = () => {
       const sep = document.createElement("div");
-      sep.className = "row-menu-sep";
+      sep.className = "sheet-sep";
       sep.setAttribute("role", "separator");
-      menu.appendChild(sep);
+      nodes.push(sep);
     };
     if (row.success) {
       add("\u67E5\u770B Markdown", () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, row.menuBtn));
@@ -5026,30 +5112,92 @@ ${xlsxRowsToMd(kept)}`);
       });
     }
     addSep();
-    add("\u79FB\u9664", () => removeResultRow(row), "row-menu-danger");
-    return menu;
+    add("\u79FB\u9664", () => removeResultRow(row), "sheet-danger");
+    return nodes;
   }
-  function positionRowMenu(row) {
-    const cardRect = row.el.getBoundingClientRect();
-    const menuH = row.menu.getBoundingClientRect().height;
-    const bottomLimit = window.innerHeight - 90;
-    const shouldOpenUp = cardRect.bottom + menuH + 8 > bottomLimit && cardRect.top - menuH - 8 >= 64;
-    row.menu.classList.toggle("open-up", shouldOpenUp);
+  function onSheetTouchStart(e) {
+    if (!openRowMenu || e.touches.length !== 1 || !actionSheetPanel) return;
+    if (actionSheetPanel.scrollTop > 0) return;
+    const t = e.touches[0];
+    sheetDrag = { id: t.identifier, y0: t.clientY, dy: 0, t0: performance.now(), active: false };
+  }
+  function applySheetDragOffset(dy) {
+    sheetDrag.active = true;
+    sheetDrag.dy = dy;
+    actionSheet.classList.remove("settled");
+    actionSheet.classList.add("dragging");
+    actionSheetPanel.style.transform = "translateY(" + dy + "px)";
+    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = String(Math.max(0.15, 1 - dy / 320));
+  }
+  function onSheetTouchMove(e) {
+    if (!sheetDrag || !openRowMenu) return;
+    const t = [...e.touches].find((p) => p.identifier === sheetDrag.id);
+    if (!t) return;
+    const dy = t.clientY - sheetDrag.y0;
+    if (dy <= 0) {
+      if (sheetDrag.active) {
+        sheetDrag.dy = 0;
+        actionSheetPanel.style.transform = "translateY(0)";
+      }
+      return;
+    }
+    if (dy > 6 || sheetDrag.active) applySheetDragOffset(dy);
+  }
+  function onSheetTouchEnd() {
+    const d = sheetDrag;
+    sheetDrag = null;
+    if (!d || !d.active || !openRowMenu || !actionSheet || !actionSheetPanel) return;
+    actionSheet.classList.remove("dragging");
+    const vy = d.dy / Math.max(1, performance.now() - d.t0);
+    if (d.dy >= SHEET_DISMISS_PX || vy >= SHEET_DISMISS_V && d.dy > 24) {
+      const { btn } = openRowMenu;
+      closeRowMenu();
+      btn.focus({ preventScroll: true });
+      return;
+    }
+    actionSheetPanel.style.transform = "";
+    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+    scheduleSheetSettled();
+  }
+  function initActionSheet() {
+    if (!actionSheet || !actionSheetPanel || !actionSheetBackdrop) return;
+    actionSheetBackdrop.addEventListener("click", () => {
+      if (!openRowMenu) return;
+      const { btn } = openRowMenu;
+      closeRowMenu();
+      btn.focus({ preventScroll: true });
+    });
+    actionSheetPanel.addEventListener("touchstart", onSheetTouchStart, { passive: true });
+    actionSheetPanel.addEventListener("touchmove", onSheetTouchMove, { passive: true });
+    actionSheetPanel.addEventListener("touchend", onSheetTouchEnd, { passive: true });
+    actionSheetPanel.addEventListener("touchcancel", onSheetTouchEnd, { passive: true });
   }
   function toggleRowMenu(row) {
+    if (!actionSheet || !actionSheetPanel || !actionSheetList) return;
     if (openRowMenu && openRowMenu.row === row) {
+      const { btn } = openRowMenu;
       closeRowMenu();
+      btn.focus({ preventScroll: true });
       return;
     }
     closeRowMenu();
-    row.el.classList.add("menu-open");
-    row.menu.classList.remove("open-up");
-    row.menu.hidden = false;
-    positionRowMenu(row);
+    if (actionSheetTitle) actionSheetTitle.textContent = row.file.name;
+    actionSheetList.replaceChildren(...buildRowMenuItems(row));
+    actionSheetPanel.style.transform = "";
+    if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = "";
+    actionSheet.classList.remove("open", "settled", "dragging");
+    actionSheet.hidden = false;
     row.menuBtn.setAttribute("aria-expanded", "true");
-    openRowMenu = { row, menu: row.menu, btn: row.menuBtn };
-    const first = row.menu.querySelector("button");
-    if (first) first.focus();
+    openRowMenu = { row, menu: actionSheet, btn: row.menuBtn };
+    if (prefersReducedMotion()) {
+      actionSheet.classList.add("open", "settled");
+    } else {
+      actionSheetPanel.getBoundingClientRect();
+      actionSheet.classList.add("open");
+      scheduleSheetSettled();
+    }
+    const first = actionSheetList.querySelector("button");
+    if (first) first.focus({ preventScroll: true });
   }
   function durationText(ms) {
     const n = Number(ms) || 0;
@@ -5122,9 +5270,9 @@ ${xlsxRowsToMd(kept)}`);
     menuBtn.type = "button";
     menuBtn.className = "row-menu-btn";
     menuBtn.textContent = "\u22EE";
-    menuBtn.setAttribute("aria-haspopup", "menu");
+    menuBtn.setAttribute("aria-haspopup", "dialog");
     menuBtn.setAttribute("aria-expanded", "false");
-    menuBtn.setAttribute("aria-controls", "row-menu-" + row.id);
+    menuBtn.setAttribute("aria-controls", "actionSheet");
     menuBtn.setAttribute("aria-label", "\u66F4\u591A\u64CD\u4F5C\uFF1A" + row.file.name);
     menuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -5132,11 +5280,9 @@ ${xlsxRowsToMd(kept)}`);
     });
     head.appendChild(menuBtn);
     row.menuBtn = menuBtn;
-    row.menu = buildRowMenu(row);
-    card.appendChild(row.menu);
     if (!row.success) return;
     card.addEventListener("click", (e) => {
-      if (e.target.closest("button,input,textarea,.row-menu")) return;
+      if (e.target.closest("button,input,textarea")) return;
       openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, card);
     });
   }
@@ -5240,19 +5386,43 @@ ${xlsxRowsToMd(kept)}`);
     const id = tab.getAttribute("aria-controls");
     return id ? document.getElementById(id) : null;
   }
-  function updateNavMarker(target, instant = false) {
-    const marker = document.getElementById("navMarker");
-    if (!navEl || !marker || !target) return;
-    const bar = navEl.getBoundingClientRect();
-    const tab = target.getBoundingClientRect();
-    if (!bar.width || !tab.width) return;
-    const left = tab.left - bar.left + 2;
+  var markerSettleTimer = null;
+  function clearMarkerSettling(marker) {
+    if (markerSettleTimer) {
+      clearTimeout(markerSettleTimer);
+      markerSettleTimer = null;
+    }
+    marker.classList.remove("settling");
+    marker.style.transformOrigin = "";
+  }
+  function startMarkerSettling(marker) {
+    if (markerSettleTimer) {
+      clearTimeout(markerSettleTimer);
+      markerSettleTimer = null;
+    }
+    marker.classList.add("settling");
+    const done = () => clearMarkerSettling(marker);
+    marker.addEventListener("transitionend", done, { once: true });
+    markerSettleTimer = setTimeout(done, 280);
+  }
+  function prepareMarkerTransition(marker, instant, settling) {
     if (instant) {
+      clearMarkerSettling(marker);
       marker.classList.add("instant");
       marker.getBoundingClientRect();
+      return;
     }
-    marker.style.width = tab.width - 4 + "px";
-    marker.style.transform = "translateX(" + left + "px)";
+    if (settling) startMarkerSettling(marker);
+    else clearMarkerSettling(marker);
+  }
+  function updateNavMarker(target, instant = false, settling = false) {
+    const marker = document.getElementById("navMarker");
+    if (!navEl || !marker || !target) return;
+    const rect = markerRectOf(target);
+    if (!rect.width) return;
+    prepareMarkerTransition(marker, instant, settling);
+    marker.style.width = rect.width + "px";
+    marker.style.transform = "translateX(" + rect.left + "px)";
     if (instant) requestAnimationFrame(() => marker.classList.remove("instant"));
   }
   var PANEL_LEAVE_KEYS = ["position", "top", "right", "bottom", "left", "width", "height", "display", "overflow", "margin", "zIndex", "transform", "opacity"];
@@ -5371,12 +5541,12 @@ ${xlsxRowsToMd(kept)}`);
     const home = targetPanel && targetPanel.classList.contains("active") && !targetPanel.hidden && !targetPanel.classList.contains("leaving") && toLeave.length === 0;
     for (const { panel, snap } of toLeave) leavePanel(panel, reduce, snap);
     if (!home) for (const panel of toEnter) enterPanel(panel, reduce, remainingLeaveDelay(reduce));
-    updateNavMarker(target, Boolean(opts.instantMarker));
+    updateNavMarker(target, Boolean(opts.instantMarker), Boolean(opts.settlingMarker));
   }
   function afterTabChange(active) {
     if (active === "files") refreshFilesPanel().catch(() => {
     });
-    if (active !== "convert" && isAndroidRuntime()) closeRowMenu();
+    if (active !== "convert") closeRowMenu();
     paintSearchButton(filesEls());
   }
   function activateTab(name, opts = {}) {
@@ -5526,14 +5696,16 @@ ${xlsxRowsToMd(kept)}`);
     if (!target || typeof target.closest !== "function") return true;
     if (!mdViewer || !mdViewer.hidden) return true;
     if (!searchPage.hidden) return true;
-    if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .dialog, .row-menu, .navbar')) return true;
+    if (actionSheet && !actionSheet.hidden) return true;
+    if (target.closest('input, textarea, select, [contenteditable="true"], .md-viewer, .dialog, .sheet, .navbar')) return true;
     if (document.querySelector(".dialog:not([hidden]), dialog[open]")) return true;
     return hasHorizontalScroller(target);
   }
   function markerRectOf(tab) {
     const bar = navEl.getBoundingClientRect();
+    const borderL = parseFloat(getComputedStyle(navEl).borderLeftWidth) || 0;
     const r = tab.getBoundingClientRect();
-    return { left: r.left - bar.left + 2, width: r.width - 4 };
+    return { left: r.left - bar.left - borderL + 2, width: r.width - 4 };
   }
   function swipeTargetFor(dx) {
     const tabs = tabButtons();
@@ -5544,19 +5716,69 @@ ${xlsxRowsToMd(kept)}`);
     const target = Math.max(0, Math.min(tabs.length - 1, idx + dir));
     return { tabs, current, idx, target, dir };
   }
-  function followSwipe(dx) {
-    const marker = document.getElementById("navMarker");
-    const t = swipeTargetFor(dx);
-    if (!marker || !t || !navEl) return;
+  var MARKER_EDGE_PAD = 2;
+  var MARKER_RUBBER_RATIO = 0.15;
+  var MARKER_JELLY_DIST = 60;
+  var MARKER_MAX_SQUISH = 0.14;
+  var MARKER_MAX_STRETCH = 0.07;
+  function navInnerBounds(width) {
+    const minX = MARKER_EDGE_PAD;
+    const maxX = Math.max(minX, navEl.clientWidth - width - MARKER_EDGE_PAD);
+    return { minX, maxX };
+  }
+  function swipeRawGeometry(t, dx) {
     const from = markerRectOf(t.current);
     const to = markerRectOf(t.tabs[t.target]);
     const edge = t.target === t.idx;
     const raw = Math.abs(dx) / (window.innerWidth * 0.4);
     const p = raw <= 1 ? raw * 1.08 : Math.min(1.15, 1.08 + (raw - 1) * 0.35);
-    const k = edge ? Math.min(0.25, p * 0.25) : p;
+    const width = edge ? from.width : from.width + (to.width - from.width) * Math.min(1, p);
+    const rawX = edge ? from.left : from.left + (to.left - from.left) * p;
+    return { edge, width, rawX };
+  }
+  function markerHitSide(t, geom, firstLeft, lastLeft) {
+    if (geom.edge) return t.dir < 0 ? -1 : 1;
+    if (geom.rawX < firstLeft) return -1;
+    if (geom.rawX > lastLeft) return 1;
+    return 0;
+  }
+  function clampMarkerEdge(t, dx, geom) {
+    const firstLeft = markerRectOf(t.tabs[0]).left;
+    const lastLeft = markerRectOf(t.tabs[t.tabs.length - 1]).left;
+    const { minX, maxX } = navInnerBounds(geom.width);
+    const side = markerHitSide(t, geom, firstLeft, lastLeft);
+    if (!side) return { x: Math.max(minX, Math.min(maxX, geom.rawX)), overPx: 0, origin: "" };
+    const pastEdge = Math.max(0, Math.abs(dx) - window.innerWidth * 0.35);
+    if (side < 0) {
+      const overPx2 = geom.edge ? Math.abs(dx) : Math.max(firstLeft - geom.rawX, pastEdge);
+      const shift2 = Math.min(firstLeft - minX, overPx2 * MARKER_RUBBER_RATIO);
+      return { x: Math.max(minX, firstLeft - shift2), overPx: overPx2, origin: "left center" };
+    }
+    const overPx = geom.edge ? Math.abs(dx) : Math.max(geom.rawX - lastLeft, pastEdge);
+    const shift = Math.min(maxX - lastLeft, overPx * MARKER_RUBBER_RATIO);
+    return { x: Math.min(maxX, lastLeft + shift), overPx, origin: "right center" };
+  }
+  function markerJellyFor(overPx, reduce) {
+    if (reduce || overPx <= 0) return { sx: 1, sy: 1 };
+    const ratio = Math.min(1, overPx / MARKER_JELLY_DIST);
+    return {
+      sx: +(1 - MARKER_MAX_SQUISH * ratio).toFixed(4),
+      sy: +(1 + MARKER_MAX_STRETCH * ratio).toFixed(4)
+    };
+  }
+  function followSwipe(dx) {
+    const marker = document.getElementById("navMarker");
+    const t = swipeTargetFor(dx);
+    if (!marker || !t || !navEl) return;
+    const geom = swipeRawGeometry(t, dx);
+    const clamped = clampMarkerEdge(t, dx, geom);
+    const { sx, sy } = markerJellyFor(clamped.overPx, prefersReducedMotion());
+    clearMarkerSettling(marker);
     marker.classList.add("dragging");
-    marker.style.width = from.width + (to.width - from.width) * k + "px";
-    marker.style.transform = "translateX(" + (from.left + (to.left - from.left) * k) + "px)";
+    marker.style.transformOrigin = clamped.origin;
+    marker.style.width = geom.width + "px";
+    const scale = sx !== 1 || sy !== 1 ? " scaleX(" + sx + ") scaleY(" + sy + ")" : "";
+    marker.style.transform = "translateX(" + clamped.x + "px)" + scale;
   }
   function onSwipeStart(e) {
     swipeSuppressUntil = 0;
@@ -5623,7 +5845,7 @@ ${xlsxRowsToMd(kept)}`);
     if (!marker || !marker.classList.contains("dragging")) return;
     marker.classList.remove("dragging");
     const current = activeTabButton();
-    if (current) updateNavMarker(current);
+    if (current) updateNavMarker(current, false, true);
   }
   function onSwipeMove(e) {
     const s = swipeState;
@@ -5695,10 +5917,10 @@ ${xlsxRowsToMd(kept)}`);
     const t = swipeCommitTarget(dx, dy, allowCommit);
     if (t && t.target !== t.idx && swipeShouldCommit(dx, swipeVelocity(s, now))) {
       finishSwipeMarker(dx);
-      activateTab(t.tabs[t.target].dataset.tab);
+      activateTab(t.tabs[t.target].dataset.tab, { settlingMarker: true });
       return;
     }
-    updateNavMarker(current);
+    updateNavMarker(current, false, true);
   }
   function onSwipeEnd(e) {
     if (!swipeState || !swipeFinalPoint(e, swipeState)) return;
@@ -6590,8 +6812,8 @@ ${xlsxRowsToMd(kept)}`);
   var BACK_LAYERS = [
     [() => $("#resultErrorDialog")?.open, () => $("#resultErrorDialog").close()],
     [() => $("#clearDialog:not([hidden])"), closeClearDialog],
-    [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
     [() => openRowMenu, closeRowMenuForBack],
+    [() => mdViewer && !mdViewer.hidden, closeMarkdownViewer],
     [() => !searchPage.hidden, closeSearchPage],
     [() => activeTabName !== "convert", () => activateTab("convert")]
   ];
