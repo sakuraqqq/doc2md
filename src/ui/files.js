@@ -13,7 +13,7 @@ import {
 } from '../history-store.js';
 import { $, batchBar, hintEl, resultsPanel, searchBackground, searchClear, searchCount, searchEmpty, searchInput, searchList, searchPage, searchResults, searchStatus } from './dom.js';
 import { fmtSize, renderHighlightedText } from './fmt.js';
-import { DOWNLOAD_DIR_PATH, nativePluginObject } from './native.js';
+import { DOWNLOAD_DIR_PATH, nativePluginObject, triggerHaptic } from './native.js';
 import { nativeNotice, setStatus } from './notice.js';
 import { ROW_ENTER_BUDGET_MS, closeRowMenu, markRowEnter, resultRows, updateResultsChrome } from './results.js';
 import { state as uiState } from './state.js';
@@ -167,6 +167,7 @@ function removeRecord(rec) {
         return;
       }
       setStatus('已移除记录（文件未删除）');
+      triggerHaptic();
       refreshFilesPanel().catch(() => {});
     })
     .catch(() => setStatus('移除记录失败', true));
@@ -515,6 +516,7 @@ function confirmClear() {
       filesCleared = true;
       closeClearDialog();
       setStatus('历史记录已清除（已下载的文件未删除）');
+      triggerHaptic();
       refreshFilesPanel().catch(() => {});
     })
     .catch(() => setStatus('清除失败', true));

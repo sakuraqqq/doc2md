@@ -1,7 +1,7 @@
 /* src/ui/save.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { buildDiagLog, diag } from './diag.js';
 import { anchorDownload, fmtSize } from './fmt.js';
-import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, NATIVE_SAVED, baseName, isNativeRuntime, nativeBinaryPlugin, nativeSavePlugin } from './native.js';
+import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, NATIVE_SAVED, baseName, isNativeRuntime, nativeBinaryPlugin, nativeSavePlugin, triggerHaptic } from './native.js';
 import { nativeNotice, renderNotice, setStatus, showToast } from './notice.js';
 import { state as uiState } from './state.js';
 
@@ -18,6 +18,7 @@ export async function exportDiagLog() {
     const res = await plugin.saveText({ filename: name, text, mime: 'text/plain;charset=utf-8' });
     diag('export', 'native');
     nativeNotice('已导出诊断日志：' + ((res && res.filename) || name));
+    triggerHaptic();
     return 'native';
   }
   diag('export', 'anchor');
@@ -26,7 +27,12 @@ export async function exportDiagLog() {
 }
 /** 保存**文本**产物（.md）：原生可用走原生，否则 `<a download>`；返回 `'native' | 'anchor'`（供契约断言） */
 export async function saveTextArtifact(text, fileName, mime = MARKDOWN_MIME) {
-  return persistMarkdown(text, fileName, mime);
+  return saveSingleMarkdown(text, fileName, mime);
+}
+async function saveSingleMarkdown(text, fileName, mime, row) {
+  const how = await persistMarkdown(text, fileName, mime, row);
+  if (how !== 'blocked') triggerHaptic();
+  return how;
 }
 async function persistMarkdown(text, fileName, mime, row) {
   const base = baseName(fileName);
@@ -65,7 +71,7 @@ export function downloadMd(text, fileName) {
   return downloadMarkdown(text, fileName);
 }
 export function downloadMarkdown(text, fileName, row) {
-  return persistMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
+  return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
 }
 /* ── 卡 044：一次点击「全部保存」（多文件结果） ──────────────────────────────────
  * 范围（卡面写死）：**只覆盖「逐个保存 .md 产物」这条路径** —— 循环复用 `persistMarkdown`；
@@ -88,6 +94,7 @@ export async function saveAllArtifacts(items) {
       failed += 1; // 单件失败不拖累其余（与 R9-1「逐文件隔离」同口径）
     }
   }
+  if (ok > 0) triggerHaptic();
   const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : '浏览器下载目录';
   const note = uiState.recordSkipNote;
   uiState.recordSkipNote = '';
@@ -160,6 +167,7 @@ async function saveZipNative(plugin, bytes, filename) {
     const res = await plugin.endBinary({ commit: true });
     started = false; // 已正常收尾 ⇒ 不再回滚
     nativeNotice(NATIVE_SAVED + ((res && res.filename) || filename));
+    triggerHaptic();
     // 卡 060 / A3：zip 记录在 endBinary commit 之后写（kind=zip；失败不影响文件已保存这一事实）。
     // F1：等历史提交完再返回（批量保存不并发覆盖）。
     await uiState.recordHistory(res, 'zip');

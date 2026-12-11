@@ -20,6 +20,31 @@ export function nativeSavePlugin() {
   const p = nativePluginObject();
   return p && typeof p.saveText === 'function' ? p : null;
 }
+/** 卡 093（B121）：原生触觉反馈插件；不可用返回 null。判据 = 插件对象存在且 `haptic` 是函数。 */
+const HAPTIC_KEY = 'doc2md-haptic';
+export function nativeHapticPlugin() {
+  const p = nativePluginObject();
+  return p && typeof p.haptic === 'function' ? p : null;
+}
+export function isHapticEnabled() {
+  try { return localStorage.getItem(HAPTIC_KEY) !== '0'; } catch { return true; }
+}
+export function setHapticEnabled(on) {
+  const enabled = Boolean(on);
+  try { localStorage.setItem(HAPTIC_KEY, enabled ? '1' : '0'); } catch { /* 隐私模式下忽略 */ }
+  return enabled;
+}
+/** 轻触觉（fire-and-forget）：应用内开关关闭时直接返回、不调用原生；失败静默不阻断主流程（A3/A4/A6）。 */
+export function triggerHaptic() {
+  if (!isHapticEnabled()) return;
+  const plugin = nativeHapticPlugin();
+  if (!plugin) return;
+  try {
+    Promise.resolve(plugin.haptic()).catch(() => {});
+  } catch {
+    // 失败静默，不阻断主流程（A4）
+  }
+}
 /** 原生**二进制**写入插件（卡 055）；不可用返回 null。判据 = 分块三方法**都是函数**
  * （「有 saveText 就算能写二进制」是错口径：老 APK 只有文本写入 ⇒ 必须回落「明说 + 指路」）。 */
 export function nativeBinaryPlugin() {

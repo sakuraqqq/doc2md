@@ -17,6 +17,8 @@ import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
+import android.view.HapticFeedbackConstants;
+import android.webkit.WebView;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -176,6 +178,54 @@ public class Doc2mdNativePlugin extends Plugin {
         JSObject ret = readSystemTheme();
         Log.i("Doc2mdTheme", "getSystemTheme " + ret.toString());
         call.resolve(ret);
+    }
+
+    // 卡 093（B121）：走 WebView.performHapticFeedback(KEYBOARD_TAP) —— 零权限、遵守系统触摸反馈开关。
+    @PluginMethod
+    public void haptic(PluginCall call) {
+        final int effect = HapticFeedbackConstants.KEYBOARD_TAP;
+        final String effectName = "KEYBOARD_TAP(" + effect + ")";
+        final Activity act = getActivity();
+        final WebView webView = (bridge == null) ? null : bridge.getWebView();
+        if (act == null || webView == null) {
+            String msg = "effect=" + effectName + " enabled=false performed=false reason=null_view";
+            Log.i("Doc2mdHaptic", msg);
+            raceLog("HAPTIC " + msg);
+            JSObject ret = new JSObject();
+            ret.put("performed", false);
+            ret.put("enabled", false);
+            ret.put("effect", "KEYBOARD_TAP");
+            call.resolve(ret);
+            return;
+        }
+        try {
+            act.runOnUiThread(() -> {
+                boolean enabled = false;
+                boolean performed = false;
+                try {
+                    enabled = webView.isHapticFeedbackEnabled();
+                    performed = webView.performHapticFeedback(effect);
+                } catch (Throwable t) {
+                    Log.w("Doc2mdHaptic", "effect=" + effectName + " error=" + t);
+                    raceLog("HAPTIC effect=" + effectName + " error=" + t);
+                }
+                String msg = "effect=" + effectName + " enabled=" + enabled + " performed=" + performed;
+                Log.i("Doc2mdHaptic", msg);
+                raceLog("HAPTIC " + msg);
+                JSObject ret = new JSObject();
+                ret.put("performed", performed);
+                ret.put("enabled", enabled);
+                ret.put("effect", "KEYBOARD_TAP");
+                call.resolve(ret);
+            });
+        } catch (Throwable t) {
+            Log.w("Doc2mdHaptic", "effect=" + effectName + " dispatch_error=" + t);
+            JSObject ret = new JSObject();
+            ret.put("performed", false);
+            ret.put("enabled", false);
+            ret.put("effect", "KEYBOARD_TAP");
+            call.resolve(ret);
+        }
     }
 
     // A2 环节：用 SAF（ACTION_OPEN_DOCUMENT）选文件，返回 content:// URI + 显示名 + 字节数。

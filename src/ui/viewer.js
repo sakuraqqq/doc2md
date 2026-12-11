@@ -2,7 +2,7 @@
 import { mountPreview } from '../markdown-preview.js';
 import { mdViewer, mdViewerBody, mdViewerClose, mdViewerCopy, mdViewerDownload, mdViewerExt, mdViewerName, mdViewerPreview, mdViewerRaw, searchInput, searchPage } from './dom.js';
 import { anchorDownload, clearCopiedFlash, flashCopied, fmtSize, truncatePreview } from './fmt.js';
-import { NATIVE_SAVED, nativePluginObject, nativeSavePlugin } from './native.js';
+import { NATIVE_SAVED, nativePluginObject, nativeSavePlugin, triggerHaptic } from './native.js';
 import { copyText, nativeNotice, setStatus, showToast } from './notice.js';
 import { state as uiState } from './state.js';
 
@@ -164,11 +164,15 @@ function saveExternalText(name, text) {
   if (plugin) {
     plugin
       .saveText({ filename: name, text: text, mime: 'text/plain;charset=utf-8' })
-      .then((res) => nativeNotice(NATIVE_SAVED + ((res && res.filename) || name)))
+      .then((res) => {
+        nativeNotice(NATIVE_SAVED + ((res && res.filename) || name));
+        triggerHaptic();
+      })
       .catch((e) => setStatus('保存失败：' + (e && e.message ? e.message : e), true));
     return;
   }
   anchorDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
+  triggerHaptic();
 }
 /** 外部打开的入口（原生调用与 window.__doc2md.openExternal 测试缝共用）。 */
 const MAX_PREVIEW_CHARS = 4 * 1024 * 1024;
@@ -238,6 +242,7 @@ function copyExternalOriginalNative() {
         return;
       }
       flashCopied(mdViewerCopy);
+      triggerHaptic();
       setStatus(res.verified
         ? '已复制原文（' + res.chars + ' 字符，回读校验通过）'
         : '复制后回读不一致 —— 请用「下载原文」复核', !res.verified, res.verified ? 'check' : '');
@@ -271,6 +276,7 @@ function handleSavedOriginal(res) {
     return;
   }
   nativeNotice('已保存原文：' + ((res && res.filename) || '') + '（' + fmtSize(bytes) + '，字节数校验通过）');
+  triggerHaptic();
 }
 function saveNativeOriginal() {
   const plugin = nativePluginObject();

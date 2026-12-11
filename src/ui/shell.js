@@ -2,7 +2,7 @@
 import { diagBoot } from './diag.js';
 import { $, mdViewer, searchPage } from './dom.js';
 import { closeClearDialog, closeSearchPage, filesEls, initHistoryUI, paintSearchButton, paintSearchSummary, paintSessionResult, recordHistory, refreshFilesPanel, saveSummary, searchRecordButton, shareMimeOf, showingResultSearch } from './files.js';
-import { DOWNLOAD_DIR_PATH } from './native.js';
+import { DOWNLOAD_DIR_PATH, isHapticEnabled, setHapticEnabled } from './native.js';
 import { setStatus } from './notice.js';
 import { closeRowMenu, initResultsControls } from './results.js';
 import { initRipple } from './ripple.js';
@@ -33,8 +33,19 @@ function paintSaveLocation() {
   const el = document.getElementById('saveLocationVal');
   if (el) el.textContent = DOWNLOAD_DIR_PATH;
 }
+function initHapticSwitch() {
+  const sw = document.getElementById('hapticSwitch');
+  if (!sw) return;
+  sw.setAttribute('aria-checked', String(isHapticEnabled()));
+  sw.addEventListener('click', () => {
+    const next = !isHapticEnabled();
+    setHapticEnabled(next);
+    sw.setAttribute('aria-checked', String(next));
+  });
+}
 function initShell() {
   paintSaveLocation();
+  initHapticSwitch();
   initTabs();
   initSwipe();
   initRipple();

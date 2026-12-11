@@ -2,7 +2,7 @@
 import { diag } from './diag.js';
 import { $, actionSheet, actionSheetBackdrop, actionSheetList, actionSheetPanel, actionSheetTitle, batchBar, batchClose, batchCopy, batchCount, batchSave, batchSpacer, fileInput, hintEl, pickBtn, pickerTitle, resultsCount, resultsEl, resultsPanel, searchInput, selectAllBtn, selectAllEl, selectedCountEl } from './dom.js';
 import { makeEl, metaText, prefersReducedMotion, renderHighlightedText, truncatePreview } from './fmt.js';
-import { DOWNLOAD_DIR_DISPLAY, isAndroidRuntime, nativePluginObject } from './native.js';
+import { DOWNLOAD_DIR_DISPLAY, isAndroidRuntime, nativePluginObject, triggerHaptic } from './native.js';
 import { copyText, nativeNotice, renderNotice, setStatus, showToast } from './notice.js';
 import { downloadEmbeddedMarkdown, downloadMarkdown, downloadZip, saveAllArtifacts } from './save.js';
 import { state as uiState } from './state.js';
@@ -143,16 +143,25 @@ export function updateResultsChrome() {
   syncBatchBar();
 }
 function setRowSelected(row, on, defer) {
+  const changed = row.selected !== on;
   row.selected = on;
   row.checkbox.checked = on;
   row.el.classList.toggle('selected', on);
-  if (!defer) updateResultsChrome();
+  if (!defer) {
+    updateResultsChrome();
+    if (changed) triggerHaptic();
+  }
 }
 function toggleAllVisible(on) {
+  let changed = false;
   for (const row of resultRows) {
-    if (row.success && !row.el.hidden) setRowSelected(row, on, true);
+    if (row.success && !row.el.hidden) {
+      if (row.selected !== on) changed = true;
+      setRowSelected(row, on, true);
+    }
   }
   updateResultsChrome();
+  if (changed) triggerHaptic();
 }
 function clearSelection() {
   for (const row of resultRows) setRowSelected(row, false, true);
@@ -204,6 +213,7 @@ function revealResultsTail() {
 export function renderBatchSave() {
   revealResultsTail();
   updateResultsChrome();
+  triggerHaptic();
 }
 export function initResultsControls() {
   fileInput.addEventListener('change', beginResultBatch, true);
@@ -250,6 +260,7 @@ function removeResultRow(row) {
   resultRows.splice(index, 1);
   row.el.remove();
   updateResultsChrome();
+  triggerHaptic();
   const next = resultRows.slice(index).find((item) => !item.el.hidden) ||
     resultRows.findLast((item) => !item.el.hidden);
   (next?.menuBtn || pickBtn).focus({ preventScroll: true });
