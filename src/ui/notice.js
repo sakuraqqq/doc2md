@@ -3,6 +3,7 @@ import { setPreflightHook } from '../convert.js';
 import { diag } from './diag.js';
 import { searchPage, searchStatus, statusEl } from './dom.js';
 import { flashCopied } from './fmt.js';
+import { triggerHaptic } from './native.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICON_SHAPES = {
@@ -190,6 +191,7 @@ export async function copyText(text, btn) {
     ta.remove();
     if (!ok) throw new Error('复制失败：剪贴板不可用');
   }
+  triggerHaptic();
   if (!btn) return;
   // 卡 081：顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，
   // 所以走图标态反馈：复制图标 → 对勾，约 1.5s 后自动还原（2026-12-03 真机要求）。

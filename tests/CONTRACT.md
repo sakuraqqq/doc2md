@@ -1657,3 +1657,13 @@ line2
 | 091-A2 | `html, body` 的 `overscroll-behavior === 'contain'`。 |
 | 091-A3 | `#pickBtn` / `.btn` / `.row-link` 按压过渡时长 ≤120ms；`.sheet-panel` / `.sheet-backdrop` / `.dialog` / `.md-viewer` 过渡曲线统一 `var(--ease-standard)`；正常模式真按下 `#pickBtn` 有缩放微反馈，`prefers-reduced-motion: reduce` 下 `transform === 'none'`；负例验证 `@keyframes` 含 `transform` 必红且源码零命中。 |
 | 091-A4 | 设置 Tab 齿轮 `viewBox="0 0 24 24"`、`21×21` 渲染、`stroke-width: 1.7`、`.navitem` 44px 热区不变；`path.getBBox()` 四边 + `stroke/2` 落在 `[0, 24]` 内（旧路径 `4c62764` 负例必红）；`THIRD-PARTY-NOTICES.md` 存在且登记 Lucide / ISC / `settings`。 |
+
+### 卡 093 触觉反馈（`B121` · `performHapticFeedback(KEYBOARD_TAP)`）
+
+参照系 360×800 CSS px，覆盖 A3-应用（设置页「处理」组 `#hapticSwitch` 默认开、`role="switch"`、44px 热区、深浅可见、关闭后 JS 侧不调用 `Doc2mdNative.haptic` 且持久化）、A4（插件缺失或 `haptic` 抛错/缺 `performed` 时静默不阻断主流程）与 A6b（批量保存 / 全选防连震，单次操作 ≤1 次）；既有断言零改动。
+
+| 编号 | 断言 |
+|---|---|
+| 093-A3 | 设置页「处理」组存在 `button.switch#hapticSwitch`，`role="switch"`，默认 `aria-checked="true"`，深/浅主题均可见且热区 ≥44px；点击切换状态并在刷新后持久化。 |
+| 093-A3/A6b | 开关关闭时，转换、全选、批量保存等操作均不调用 `Doc2mdNative.haptic`（调用次数 = 0）；重开后，一次批量转换结束 = 1 次、全选 5 行 = 1 次、3 文件批量保存 = 1 次、危险移除结果卡 = 1 次（防连震）。 |
+| 093-A4 | `Doc2mdNative.haptic` 缺失、抛错或返回缺少 `performed` 时，转换/保存/选择照常成功，无错误 toast、无 `pageerror`、无 `console.error`。 |

@@ -12267,3 +12267,198 @@ test('卡 091 WebView 去浏览器味与图标终校', async (t) => {
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+/* ── 卡 093：触觉反馈（B121 · performHapticFeedback(KEYBOARD_TAP) · 四类关键节点 + 设置页开关）──
+ * 覆盖 A3-应用（开关默认态 aria-checked=true、44px 热区、关闭后 JS 侧不调用 haptic）、
+ * A4（插件缺失或 haptic 抛错/缺 performed 时静默不阻断）、A6b（批量保存 / 全选防连震，单次操作 ≤1 次）。 */
+test('卡 093 触觉反馈（设置页开关、关闭不调用、插件缺失静默与防连震）', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html');
+
+    await t.test('093-A3 设置页触觉反馈开关默认开、role=switch、44px 热区且深浅主题可见', async () => {
+      await page.click('#tab-settings');
+      await page.waitForTimeout(80);
+      const readSwitch = async (theme) => {
+        await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
+        return page.evaluate(() => {
+          const sw = document.getElementById('hapticSwitch');
+          if (!sw) return { exists: false };
+          const r = sw.getBoundingClientRect();
+          const sect = sw.closest('.sect');
+          const title = sect?.querySelector('.sect-title')?.textContent?.trim() || '';
+          const cs = getComputedStyle(sw);
+          return {
+            exists: true,
+            tag: sw.tagName,
+            role: sw.getAttribute('role'),
+            checked: sw.getAttribute('aria-checked'),
+            h: +r.height.toFixed(1),
+            w: +r.width.toFixed(1),
+            visible: cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0,
+            sectTitle: title,
+          };
+        });
+      };
+      const dark = await readSwitch('dark');
+      const light = await readSwitch('light');
+      assert.equal(dark.exists, true, '设置页缺少 #hapticSwitch');
+      assert.equal(dark.tag, 'BUTTON', '#hapticSwitch 应为 button.switch');
+      assert.equal(dark.role, 'switch', '#hapticSwitch 缺 role="switch"');
+      assert.equal(dark.checked, 'true', '#hapticSwitch 默认 aria-checked 应为 "true"');
+      assert.equal(dark.sectTitle, '处理', '#hapticSwitch 应位于设置页「处理」组');
+      assert.ok(dark.h >= 44 && light.h >= 44, `#hapticSwitch 热区不足 44px：dark=${dark.h} light=${light.h}`);
+      assert.equal(dark.visible && light.visible, true, '#hapticSwitch 在深/浅主题下均应可见');
+
+      await page.click('#hapticSwitch');
+      assert.equal(await page.getAttribute('#hapticSwitch', 'aria-checked'), 'false', '点击开关后应切换为 false');
+      await page.reload();
+      await page.click('#tab-settings');
+      assert.equal(await page.getAttribute('#hapticSwitch', 'aria-checked'), 'false', '关闭状态刷新后未持久化');
+      await page.click('#hapticSwitch');
+      assert.equal(await page.getAttribute('#hapticSwitch', 'aria-checked'), 'true', '再次点击应恢复为 true');
+    });
+
+    await t.test('093-A3/A6b 关掉开关不调用 haptic；开启后四类节点触发且批量保存/全选防连震', async () => {
+      const p = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+      try {
+        await p.addInitScript(() => {
+          window.__hapticCalls = 0;
+          window.Capacitor = {
+            getPlatform: () => 'android',
+            Plugins: {
+              Doc2mdNative: {
+                haptic: async () => {
+                  window.__hapticCalls += 1;
+                  return { performed: true };
+                },
+                saveText: async (opts) => ({
+                  uri: 'content://mock/doc2md/' + encodeURIComponent(opts.filename),
+                  bytes: (opts.text || '').length,
+                  filename: opts.filename,
+                }),
+              },
+            },
+          };
+        });
+        await p.goto(server.base + '/index.html');
+        const count = () => p.evaluate(() => window.__hapticCalls);
+        const resetCount = () => p.evaluate(() => { window.__hapticCalls = 0; });
+
+        // 1) 关掉开关 ⇒ 任何操作均不得调用 haptic
+        await p.click('#tab-settings');
+        await p.click('#hapticSwitch');
+        assert.equal(await p.getAttribute('#hapticSwitch', 'aria-checked'), 'false');
+        await p.click('#tab-convert');
+        await resetCount();
+        await p.setInputFiles('#fileInput', [
+          { name: 'h1.txt', mimeType: 'text/plain', buffer: Buffer.from('one') },
+          { name: 'h2.txt', mimeType: 'text/plain', buffer: Buffer.from('two') },
+          { name: 'h3.txt', mimeType: 'text/plain', buffer: Buffer.from('three') },
+        ]);
+        await p.waitForFunction(() => document.querySelectorAll('#results .result-row').length >= 3, null, { timeout: 10000 });
+        await p.click('#selectAllBtn');
+        await p.evaluate(() => window.__doc2md.__saveAllArtifacts([
+          { text: 'a', fileName: 'a.txt' },
+          { text: 'b', fileName: 'b.txt' },
+          { text: 'c', fileName: 'c.txt' },
+        ]));
+        assert.equal(await count(), 0, '开关关闭时 JS 侧不应调用 Doc2mdNative.haptic');
+
+        // 2) 退出选择态（恢复 .navbar），重开开关 ⇒ 批量转换 2 件 = 1 次、全选 5 行 = 1 次、批量保存 3 件 = 1 次、移除 1 卡 = 1 次
+        await p.click('#batchClose');
+        await p.click('#tab-settings');
+        await p.click('#hapticSwitch');
+        assert.equal(await p.getAttribute('#hapticSwitch', 'aria-checked'), 'true');
+        await p.click('#tab-convert');
+
+        await resetCount();
+        await p.setInputFiles('#fileInput', [
+          { name: 'h4.txt', mimeType: 'text/plain', buffer: Buffer.from('four') },
+          { name: 'h5.txt', mimeType: 'text/plain', buffer: Buffer.from('five') },
+        ]);
+        await p.waitForFunction(() => document.querySelectorAll('#results .result-row').length >= 5, null, { timeout: 10000 });
+        assert.equal(await count(), 1, '一次批量转换结束应只触发 1 次 haptic');
+
+        await resetCount();
+        await p.click('#selectAllBtn');
+        assert.equal(await count(), 1, '全选 5 行应只触发 1 次 haptic（A6b 防连震）');
+
+        await resetCount();
+        await p.evaluate(() => window.__doc2md.__saveAllArtifacts([
+          { text: 'a', fileName: 'a.txt' },
+          { text: 'b', fileName: 'b.txt' },
+          { text: 'c', fileName: 'c.txt' },
+        ]));
+        assert.equal(await count(), 1, '3 文件批量保存应只触发 1 次 haptic（A6b 防连震）');
+
+        await resetCount();
+        await p.locator('#results .result-row .row-menu-btn').first().click();
+        await p.locator('#actionSheetList .sheet-danger').click();
+        assert.equal(await count(), 1, '危险移除结果卡应触发 1 次 haptic');
+      } finally {
+        await p.close();
+      }
+    });
+
+    await t.test('093-A4 插件缺失或 haptic 抛错/缺 performed 时静默不阻断主流程', async () => {
+      const p = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+      const pageErrors = [];
+      const consoleErrors = [];
+      p.on('pageerror', (e) => pageErrors.push(String(e)));
+      p.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+      try {
+        await p.addInitScript(() => {
+          window.Capacitor = {
+            getPlatform: () => 'android',
+            Plugins: {
+              Doc2mdNative: {
+                // 故意缺少 haptic 方法
+                saveText: async (opts) => ({
+                  uri: 'content://mock/doc2md/' + encodeURIComponent(opts.filename),
+                  bytes: (opts.text || '').length,
+                  filename: opts.filename,
+                }),
+              },
+            },
+          };
+        });
+        await p.goto(server.base + '/index.html');
+        await p.setInputFiles('#fileInput', [
+          { name: 'safe.txt', mimeType: 'text/plain', buffer: Buffer.from('hello haptic') },
+        ]);
+        await p.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 1, null, { timeout: 10000 });
+        const saved1 = await p.evaluate(() => window.__doc2md.__saveTextArtifact('hello', 'safe.txt'));
+        assert.equal(saved1, 'native', '插件缺少 haptic 时单件保存应照常成功');
+
+        // 注入会抛错的 haptic 与缺少 performed 字段的 haptic
+        await p.evaluate(() => {
+          window.Capacitor.Plugins.Doc2mdNative.haptic = async () => { throw new Error('haptic boom'); };
+        });
+        const saved2 = await p.evaluate(() => window.__doc2md.__saveTextArtifact('hello2', 'safe2.txt'));
+        assert.equal(saved2, 'native', 'haptic 抛错时单件保存应照常成功');
+
+        await p.evaluate(() => {
+          window.Capacitor.Plugins.Doc2mdNative.haptic = async () => ({});
+        });
+        await p.locator('#results .result-row .row-select').first().click();
+        await p.waitForTimeout(50);
+
+        const toastErr = await p.evaluate(() => {
+          const el = document.getElementById('toast');
+          return el && el.style.display !== 'none' && /失败|错误|boom/i.test(el.textContent || '');
+        });
+        assert.equal(toastErr, false, 'haptic 异常不应触发错误 toast');
+        assert.deepEqual(pageErrors, [], 'haptic 缺失/抛错不应产生未捕获异常：' + JSON.stringify(pageErrors));
+        assert.deepEqual(consoleErrors, [], 'haptic 缺失/抛错不应产生 console.error：' + JSON.stringify(consoleErrors));
+      } finally {
+        await p.close();
+      }
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});

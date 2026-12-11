@@ -1468,6 +1468,11 @@
           <span class="row-val mono" id="saveLocationVal"></span>
         </div>
         <div class="row">
+          <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M4 8.5v7M20 8.5v7"/></svg></span>
+          <span class="row-main"><span class="row-name">触觉反馈</span><span class="row-sub">关键操作轻震提示；遵循系统触摸反馈开关</span></span>
+          <button class="switch" id="hapticSwitch" type="button" role="switch" aria-checked="true" aria-label="触觉反馈"></button>
+        </div>
+        <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span>
           <span class="row-main"><span class="row-name">隐私与离线</span><span class="row-sub">全部在本机完成，不上传文件</span></span>
           <span class="row-val">零外发</span>
@@ -3235,6 +3240,36 @@ ${xlsxRowsToMd(kept)}`);
     const p = nativePluginObject();
     return p && typeof p.saveText === "function" ? p : null;
   }
+  var HAPTIC_KEY = "doc2md-haptic";
+  function nativeHapticPlugin() {
+    const p = nativePluginObject();
+    return p && typeof p.haptic === "function" ? p : null;
+  }
+  function isHapticEnabled() {
+    try {
+      return localStorage.getItem(HAPTIC_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  }
+  function setHapticEnabled(on) {
+    const enabled = Boolean(on);
+    try {
+      localStorage.setItem(HAPTIC_KEY, enabled ? "1" : "0");
+    } catch {
+    }
+    return enabled;
+  }
+  function triggerHaptic() {
+    if (!isHapticEnabled()) return;
+    const plugin = nativeHapticPlugin();
+    if (!plugin) return;
+    try {
+      Promise.resolve(plugin.haptic()).catch(() => {
+      });
+    } catch {
+    }
+  }
   function nativeBinaryPlugin() {
     const p = nativePluginObject();
     const usable = p && typeof p.beginBinary === "function" && typeof p.appendBinary === "function" && typeof p.endBinary === "function";
@@ -4003,6 +4038,7 @@ ${xlsxRowsToMd(kept)}`);
       ta.remove();
       if (!ok) throw new Error("\u590D\u5236\u5931\u8D25\uFF1A\u526A\u8D34\u677F\u4E0D\u53EF\u7528");
     }
+    triggerHaptic();
     if (!btn) return;
     if (!btn.textContent.trim()) {
       flashCopied(btn);
@@ -4047,6 +4083,7 @@ ${xlsxRowsToMd(kept)}`);
       const res = await plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" });
       diag("export", "native");
       nativeNotice("\u5DF2\u5BFC\u51FA\u8BCA\u65AD\u65E5\u5FD7\uFF1A" + (res && res.filename || name));
+      triggerHaptic();
       return "native";
     }
     diag("export", "anchor");
@@ -4054,7 +4091,12 @@ ${xlsxRowsToMd(kept)}`);
     return "anchor";
   }
   async function saveTextArtifact(text, fileName, mime = MARKDOWN_MIME) {
-    return persistMarkdown(text, fileName, mime);
+    return saveSingleMarkdown(text, fileName, mime);
+  }
+  async function saveSingleMarkdown(text, fileName, mime, row) {
+    const how = await persistMarkdown(text, fileName, mime, row);
+    if (how !== "blocked") triggerHaptic();
+    return how;
   }
   async function persistMarkdown(text, fileName, mime, row) {
     const base = baseName(fileName);
@@ -4083,7 +4125,7 @@ ${xlsxRowsToMd(kept)}`);
     if (isNativeRuntime()) showToast(msg, true);
   }
   function downloadMarkdown(text, fileName, row) {
-    return persistMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
+    return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
   }
   async function saveAllArtifacts(items) {
     const list = items || [];
@@ -4098,6 +4140,7 @@ ${xlsxRowsToMd(kept)}`);
         failed += 1;
       }
     }
+    if (ok > 0) triggerHaptic();
     const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : "\u6D4F\u89C8\u5668\u4E0B\u8F7D\u76EE\u5F55";
     const note = state2.recordSkipNote;
     state2.recordSkipNote = "";
@@ -4146,6 +4189,7 @@ ${xlsxRowsToMd(kept)}`);
       const res = await plugin.endBinary({ commit: true });
       started = false;
       nativeNotice(NATIVE_SAVED + (res && res.filename || filename));
+      triggerHaptic();
       await state2.recordHistory(res, "zip");
       return "native";
     } catch (e) {
@@ -4809,10 +4853,14 @@ ${xlsxRowsToMd(kept)}`);
   function saveExternalText(name, text) {
     const plugin = nativeSavePlugin();
     if (plugin) {
-      plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" }).then((res) => nativeNotice(NATIVE_SAVED + (res && res.filename || name))).catch((e) => setStatus("\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e && e.message ? e.message : e), true));
+      plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" }).then((res) => {
+        nativeNotice(NATIVE_SAVED + (res && res.filename || name));
+        triggerHaptic();
+      }).catch((e) => setStatus("\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e && e.message ? e.message : e), true));
       return;
     }
     anchorDownload(new Blob([text], { type: "text/plain;charset=utf-8" }), name);
+    triggerHaptic();
   }
   var MAX_PREVIEW_CHARS = 4 * 1024 * 1024;
   var lastExternalSeq = 0;
@@ -4882,6 +4930,7 @@ ${xlsxRowsToMd(kept)}`);
         return;
       }
       flashCopied(mdViewerCopy);
+      triggerHaptic();
       setStatus(res.verified ? "\u5DF2\u590D\u5236\u539F\u6587\uFF08" + res.chars + " \u5B57\u7B26\uFF0C\u56DE\u8BFB\u6821\u9A8C\u901A\u8FC7\uFF09" : "\u590D\u5236\u540E\u56DE\u8BFB\u4E0D\u4E00\u81F4 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u590D\u6838", !res.verified, res.verified ? "check" : "");
     }).catch(() => setStatus("\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true));
     return true;
@@ -4908,6 +4957,7 @@ ${xlsxRowsToMd(kept)}`);
       return;
     }
     nativeNotice("\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A" + (res && res.filename || "") + "\uFF08" + fmtSize2(bytes) + "\uFF0C\u5B57\u8282\u6570\u6821\u9A8C\u901A\u8FC7\uFF09");
+    triggerHaptic();
   }
   function saveNativeOriginal() {
     const plugin = nativePluginObject();
@@ -5077,16 +5127,25 @@ ${xlsxRowsToMd(kept)}`);
     syncBatchBar();
   }
   function setRowSelected(row, on, defer) {
+    const changed = row.selected !== on;
     row.selected = on;
     row.checkbox.checked = on;
     row.el.classList.toggle("selected", on);
-    if (!defer) updateResultsChrome();
+    if (!defer) {
+      updateResultsChrome();
+      if (changed) triggerHaptic();
+    }
   }
   function toggleAllVisible(on) {
+    let changed = false;
     for (const row of resultRows) {
-      if (row.success && !row.el.hidden) setRowSelected(row, on, true);
+      if (row.success && !row.el.hidden) {
+        if (row.selected !== on) changed = true;
+        setRowSelected(row, on, true);
+      }
     }
     updateResultsChrome();
+    if (changed) triggerHaptic();
   }
   function clearSelection() {
     for (const row of resultRows) setRowSelected(row, false, true);
@@ -5134,6 +5193,7 @@ ${xlsxRowsToMd(kept)}`);
   function renderBatchSave() {
     revealResultsTail();
     updateResultsChrome();
+    triggerHaptic();
   }
   function initResultsControls() {
     fileInput.addEventListener("change", beginResultBatch, true);
@@ -5185,6 +5245,7 @@ ${xlsxRowsToMd(kept)}`);
     resultRows.splice(index, 1);
     row.el.remove();
     updateResultsChrome();
+    triggerHaptic();
     const next = resultRows.slice(index).find((item) => !item.el.hidden) || resultRows.findLast((item) => !item.el.hidden);
     (next?.menuBtn || pickBtn).focus({ preventScroll: true });
   }
@@ -5642,6 +5703,7 @@ ${xlsxRowsToMd(kept)}`);
         return;
       }
       setStatus("\u5DF2\u79FB\u9664\u8BB0\u5F55\uFF08\u6587\u4EF6\u672A\u5220\u9664\uFF09");
+      triggerHaptic();
       refreshFilesPanel().catch(() => {
       });
     }).catch(() => setStatus("\u79FB\u9664\u8BB0\u5F55\u5931\u8D25", true));
@@ -5975,6 +6037,7 @@ ${xlsxRowsToMd(kept)}`);
       filesCleared = true;
       closeClearDialog();
       setStatus("\u5386\u53F2\u8BB0\u5F55\u5DF2\u6E05\u9664\uFF08\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u672A\u5220\u9664\uFF09");
+      triggerHaptic();
       refreshFilesPanel().catch(() => {
       });
     }).catch(() => setStatus("\u6E05\u9664\u5931\u8D25", true));
@@ -6887,8 +6950,19 @@ ${xlsxRowsToMd(kept)}`);
     const el = document.getElementById("saveLocationVal");
     if (el) el.textContent = DOWNLOAD_DIR_PATH;
   }
+  function initHapticSwitch() {
+    const sw = document.getElementById("hapticSwitch");
+    if (!sw) return;
+    sw.setAttribute("aria-checked", String(isHapticEnabled()));
+    sw.addEventListener("click", () => {
+      const next = !isHapticEnabled();
+      setHapticEnabled(next);
+      sw.setAttribute("aria-checked", String(next));
+    });
+  }
   function initShell() {
     paintSaveLocation();
+    initHapticSwitch();
     initTabs();
     initSwipe();
     initRipple();
