@@ -106,6 +106,11 @@ git push --dry-run origin v0.1.1
 > #       ⇒ 连"仓库里/旁边有密钥库"这件事都不暴露；路径与口令一律**不要**粘进聊天 / 文档 / 回执 / 提交
 > #    ⚠️⭐ **前置（2026-10-09 实测）**：`JAVA_HOME` 必须是 **JDK ≥ 21**（本机默认 `jdk-17` ⇒ 报「无效的源发行版：21」✗），
 > #       且**先 `.\gradlew.bat --stop`** 再构建（旧 daemon 会带着旧 JDK 继续跑 ✗）
+> # ①.5 ⭐ **构建前置（2026-12-12 加，v0.2.2 事故）**：确认 **没有** 本地 OCR 试验残留 ——
+> #      `android/app/src/main/jniLibs/` 与 `android/app/src/main/assets/ocr/` 必须**不存在**。
+> #      它们虽在 `.gitignore` 里，**Gradle 照样打进 APK** ⇒ v0.2.2 首次释出的包因此多了 45 MB（66,091,772 B）。
+> #      检查：`Test-Path android/app/src/main/jniLibs` / `Test-Path android/app/src/main/assets/ocr` 都应为 False；
+> #      非空则先移出源树（归档到私档）再构建，构建后用 `apk-artifact-check` 复核。
 > # ② 构建：cd android && ./gradlew assembleRelease      （Windows：.\gradlew.bat assembleRelease）
 > #    ⭐ 建议连 debug 一起构建（`assembleRelease assembleDebug`）⇒ 版本守卫的**默认落点**（debug 合并 manifest）也是新的 ✓
 > # ③ 验签（有密钥时）：<SDK>\build-tools\<ver>\apksigner.bat verify --verbose <apk>

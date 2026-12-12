@@ -42,10 +42,9 @@ Service Worker 本版改成**原子预缓存**：新脚本把外壳装进独立�
 | `index.html` | **402,344 B** | `7957BB14B7DE2C3B1195A9EE41C97ACECEA9060EA6E28C84C36AA2FEF9231680` |
 | `manifest.json` | 730 B | `D5B46A975B60640318252A39D4C83D2766A62E9A3E907E182945C7C89B858E98` |
 | `sw.js` | 4,936 B | `8F05C97C0E84DBA8DFFF64E93023F7E01D59BE59BE4BA96FF6E0D9BAA1E89DDF` |
-| `app-debug.apk`（构建期对照，非发布件） | 68,753,244 B | `09D0C1E263375875EF16892BA501DD8405790C69C6EBCDF8FDD6D38993096495` |
+| `app-release.apk` | **20,359,048 B** | `32EEFD071F3F2333A020217A09147453F72255190D5AAA6D2DBC28AEA559ADC9` |
 
-> `app-release.apk` 由维护者在发布终端构建，字节与 SHA256 在 `docs/RELEASE.md` 的 v0.2.2 节回填。
-> 两道守卫：`apk-version-check`（0.2.2 / 202 > 201）· `apk-artifact-check`（包内 `assets/public/index.html` 与仓库逐字节同源）本机 debug 构建已 PASS。
+> 两道守卫：`apk-version-check`（0.2.2 / 202 > 201）· `apk-artifact-check`（包内 `assets/public/index.html` 与仓库逐字节同源）均 PASS。
 
 ## 观察期
 
