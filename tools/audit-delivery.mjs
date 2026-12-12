@@ -59,13 +59,6 @@ const ALLOWLIST = [
       'CVE-2024-4367 仅在 isEvalSupported=true（pdf.js 默认）时可触发；本仓 src/pdf.js 显式 false（契约 H13 守卫）。官方 Workaround 即此配置。随 pdfjs-dist 大版本升级（需重打包 vendor）一并消除。',
     since: '2026-09-16',
   },
-  {
-    id: 'GHSA-hrxw-jjj6-2g2j',
-    pkg: 'dompurify',
-    reason:
-      'db#1251537 仅在启用 SAFE_FOR_TEMPLATES 且净化结果交由二次模板引擎解析时触发；本仓 src/markdown-preview.js 未启用 SAFE_FOR_TEMPLATES 且无二次模板解析。2026-12-05 拍板临时豁免放行卡 087（PR #112），后续单开依赖升级卡处理。',
-    since: '2026-12-05',
-  },
 ];
 
 const BLOCKING = new Set(['high', 'critical']);

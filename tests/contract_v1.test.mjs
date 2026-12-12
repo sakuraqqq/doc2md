@@ -1750,8 +1750,8 @@ test('契约组 H：corePath 同源 / 零外域 fetchable URL / SW v4 分段缓�
   const precacheBlock = sw.match(/const PRECACHE = \[([\s\S]*?)\];/);
   assert.ok(precacheBlock, 'sw.js 未定义 PRECACHE 数组');
   const precache = [...precacheBlock[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  await t.test('H3 sw.js CACHE_NAME = doc2md-sw-v5（卡 058：PRECACHE 增加渲染两库，版本必须 bump）', () => {
-    assert.match(sw, /const CACHE_NAME = 'doc2md-sw-v5'/, 'CACHE_NAME 非 v5——SW 缓存策略与 PRECACHE 清单版本不匹配');
+  await t.test('H3 sw.js CACHE_NAME = doc2md-sw-v6（卡 096：dompurify vendor 变更 ⇒ bump；仍校验与 PRECACHE 清单一致）', () => {
+    assert.match(sw, /const CACHE_NAME = 'doc2md-sw-v6'/, 'CACHE_NAME 非 v6——SW 缓存策略与 PRECACHE 清单版本不匹配');
   });
   await t.test('H4 PRECACHE 不含 OCR 大资源（tesseract core wasm ×2 + langs 语言包 ×2）', () => {
     const big = precache.filter((u) => /tesseract-core-.*\.wasm\.js|langs\/.*\.traineddata/.test(u));
@@ -13250,6 +13250,142 @@ test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）',
         await page.waitForTimeout(80);
         const afterH = await page.evaluate(() => document.documentElement.scrollHeight);
         assert.equal(afterH, beforeH.scrollH, `键盘收起后 scrollHeight 未复原：${afterH} ≠ ${beforeH.scrollH}`);
+      } finally {
+        await page.close();
+      }
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+test('卡 096：dompurify 升级收口（B109 · 消除 GHSA-hrxw-jjj6-2g2j 并删豁免 + 24 例等价性台）', async (t) => {
+  await t.test('096-A1/A2/A3 版本 ≥ 3.5.0、vendor 逐字节指纹、Apache-2.0 许可与台账同步', () => {
+    const pkg = JSON.parse(fs.readFileSync(nodePath.join(ROOT, 'package.json'), 'utf8'));
+    assert.equal(pkg.devDependencies?.dompurify, '3.5.1', 'package.json dompurify 版本应为 3.5.1');
+
+    const minBuf = fs.readFileSync(nodePath.join(ROOT, 'vendor', 'dompurify.min.js'));
+    const minSha = crypto.createHash('sha256').update(minBuf).digest('hex').toUpperCase();
+    assert.equal(minBuf.length, 31296, `vendor/dompurify.min.js 字节应为 31296，实得 ${minBuf.length}`);
+    assert.equal(
+      minSha,
+      'A13BE6D8A4A810F42894A3112B219D642E403146100AFEE22D923A0AE9476D64',
+      'vendor/dompurify.min.js SHA-256 与 3.5.1 tarball dist/purify.min.js 不一致'
+    );
+    assert.match(minBuf.subarray(0, 200).toString('utf8'), /DOMPurify 3\.5\.1/, 'vendor/dompurify.min.js 头部未自述 3.5.1');
+
+    const lic = fs.readFileSync(nodePath.join(ROOT, 'vendor', 'dompurify.LICENSE'), 'utf8');
+    assert.match(lic, /Apache License[\s\S]*Version 2\.0/, 'vendor/dompurify.LICENSE 须为 Apache-2.0 全文');
+
+    const manifest = JSON.parse(fs.readFileSync(nodePath.join(ROOT, 'tools', 'vendor-manifest.json'), 'utf8'));
+    const entry = manifest.assets.find((a) => a.file === 'vendor/dompurify.min.js');
+    assert.ok(entry, 'tools/vendor-manifest.json 缺少 vendor/dompurify.min.js');
+    assert.equal(entry.version, '3.5.1');
+    assert.equal(entry.size, 31296);
+    assert.equal(entry.sha256, minSha);
+
+    const licensesMd = fs.readFileSync(nodePath.join(ROOT, 'docs', 'licenses.md'), 'utf8');
+    assert.ok(licensesMd.includes('dompurify-3.5.1.tgz'), 'docs/licenses.md 缺少 dompurify-3.5.1.tgz 一手证据');
+  });
+
+  await t.test('096-A6 audit-delivery.mjs ALLOWLIST 已删除 GHSA-hrxw-jjj6-2g2j 豁免', () => {
+    const auditSrc = fs.readFileSync(nodePath.join(ROOT, 'tools', 'audit-delivery.mjs'), 'utf8');
+    assert.equal(
+      auditSrc.includes('GHSA-hrxw-jjj6-2g2j'),
+      false,
+      'tools/audit-delivery.mjs 仍残留 GHSA-hrxw-jjj6-2g2j 豁免条目（未消除）'
+    );
+  });
+
+  const { chromium } = await import('playwright');
+  const server = await startServer(ROOT);
+  const browser = await launchBrowser(chromium);
+  try {
+    await t.test('096-A5 等价性台（24 例 = Z7-2 8 条 XSS + 16 条现网语料）与 3.4.17 逐字节零漂移', async () => {
+      const cases = [
+        ['xss-01-script', XSS_CORPUS[0][1], 'e3b0c44298fc1c14', 'e3b0c44298fc1c14'],
+        ['xss-02-img-onerror', XSS_CORPUS[1][1], 'a3d7511778eeed39', 'b18520071849622a'],
+        ['xss-03-js-link', XSS_CORPUS[2][1], '46783e3111196c8f', '46783e3111196c8f'],
+        ['xss-04-iframe', XSS_CORPUS[3][1], 'e3b0c44298fc1c14', 'e3b0c44298fc1c14'],
+        ['xss-05-svg-onload', XSS_CORPUS[4][1], 'f87324480b6f162c', 'f87324480b6f162c'],
+        ['xss-06-data-html-link', XSS_CORPUS[5][1], '46783e3111196c8f', '46783e3111196c8f'],
+        ['xss-07-style-inject', XSS_CORPUS[6][1], 'e3b0c44298fc1c14', 'e3b0c44298fc1c14'],
+        ['xss-08-event-case', XSS_CORPUS[7][1], 'a3d7511778eeed39', 'b18520071849622a'],
+        ['md-09-headings', '# 一级标题\n\n## 二级标题\n\n### 三级标题\n\n正文段落。', '353a8b81f70a82fc', '353a8b81f70a82fc'],
+        ['md-10-inline-format', '**加粗** *斜体* ~~删除线~~ `inline code`', '82d27c650d757b0f', '82d27c650d757b0f'],
+        ['md-11-gfm-table', '| 列1 | 列2 | 列3 |\n| :--- | :---: | ---: |\n| **A** | `B` | 123 |\n| C | D | 456 |', 'c24b7c238b6ebbac', 'c24b7c238b6ebbac'],
+        ['md-12-fenced-code', '```js\nconst html = "<script>alert(1)</script>";\nconsole.log(1 < 2 && 3 > 1);\n```', '7dbe5d4ce21b82df', '7dbe5d4ce21b82df'],
+        ['md-13-lists-tasks', '- 无序 1\n  - 嵌套 1.1\n- [x] 已完成\n- [ ] 待办\n\n1. 有序 1\n2. 有序 2', 'e5f9ab9f2b62e89b', 'e5f9ab9f2b62e89b'],
+        ['md-14-blockquote-hr', '> 一级引用\n>\n> > 二级引用\n\n---\n\n结束段落', '8d959866999eb7ac', '8d959866999eb7ac'],
+        ['md-15-links', '[外链](https://example.com/a?x=1&y=2) · [锚点](#sec) · [邮件](mailto:test@example.com)', 'c7355aa892f546c4', 'c7355aa892f546c4'],
+        ['md-16-data-img', `![pixel](${PNG_1PX})`, '85b08a0d0aacd92c', '85b08a0d0aacd92c'],
+        ['md-17-remote-img', '![外链图](https://example.com/a.png)\n\n![相对图](assets/a.png)', '029046a3da60bc16', 'eb30b781108a3e99'],
+        ['md-18-safe-html', '<details><summary>展开</summary><p>内容 H<sub>2</sub>O x<sup>2</sup> <kbd>Ctrl</kbd><br>换行</p></details>', '6d8792f3f8e96228', '6d8792f3f8e96228'],
+        ['md-19-media-carriers', `<img alt="a" src="${PNG_1PX}" srcset="https://evil.example/1.png 1x"><picture><source srcset="https://evil.example/2.png"><img src="x"></picture><video poster="https://evil.example/3.png" src="https://evil.example/v.mp4"></video><audio src="https://evil.example/a.mp3"></audio>`, 'b492ab67f30b4570', 'fa93e23ed5694ab1'],
+        ['md-20-forbidden-tags', '<object data="x"></object><embed src="x"><form><input type="text" value="a"></form><link rel="stylesheet" href="x"><meta charset="utf-8"><math><mi>x</mi></math>', '9679e0804b436acd', '051e13a5705b618a'],
+        ['md-21-forbid-attrs', '<p style="color:red" data-foo="bar" class="keep">带属性段落</p>', '97e3ae4b6be110b8', '97e3ae4b6be110b8'],
+        ['md-22-edges', '纯文本不含尖括号 & 实体 &lt;div&gt; "引号"', '3d6dfe0963585520', '3d6dfe0963585520'],
+        ['md-23-scheme-input', '[vb](vbscript:msgbox(1)) [mix](JaVaScRiPt:alert(1)) <input type="image" src="https://evil.example/i.png">', 'a4104af639751b89', 'cbb8dfe40730f897'],
+        ['md-24-template-literal', '模板语法保留：{{foo}} · ${bar} · <% baz %>', 'e430e9dc8523f8c4', 'e430e9dc8523f8c4'],
+      ];
+      const page = await browser.newPage();
+      try {
+        await page.goto(server.base + '/index.html', { waitUntil: 'load' });
+        const out = await page.evaluate((inputCases) => {
+          const cfg = {
+            FORBID_TAGS: [
+              'script', 'style', 'iframe', 'object', 'embed', 'form', 'link', 'meta',
+              'svg', 'math', 'video', 'audio', 'source', 'track', 'picture',
+            ],
+            FORBID_ATTR: ['style'],
+            ALLOW_DATA_ATTR: false,
+            USE_PROFILES: { html: true },
+            ADD_TAGS: ['input'],
+          };
+          const results = inputCases.map(([name, md]) => {
+            const raw = window.marked.parse(md);
+            const direct = window.DOMPurify.sanitize(raw, cfg);
+            const d = document.createElement('div');
+            document.body.append(d);
+            window.__doc2md.mountPreview(d, md);
+            const preview = d.innerHTML;
+            d.remove();
+            return { name, direct, preview };
+          });
+          return { version: window.DOMPurify.version, results };
+        }, cases.map(([n, m]) => [n, m]));
+
+        assert.equal(out.version, '3.5.1', `浏览器运行时 DOMPurify.version 应为 3.5.1，实得 ${out.version}`);
+        const sha16 = (s) => crypto.createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 16);
+        for (let i = 0; i < cases.length; i++) {
+          const [name, , expDirect, expPreview] = cases[i];
+          const got = out.results[i];
+          assert.equal(sha16(got.direct), expDirect, `${name} purifyDirect 较 3.4.17 发生漂移`);
+          assert.equal(sha16(got.preview), expPreview, `${name} previewHtml 较 3.4.17 发生漂移`);
+          if (name.startsWith('xss-')) assertNoDangerous(got.preview);
+        }
+        assert.ok(out.results[23].preview.includes('{{foo}}'), '默认配置不应启用 SAFE_FOR_TEMPLATES');
+      } finally {
+        await page.close();
+      }
+    });
+
+    await t.test('096-GHSA-PoC 嵌套 <form> 模板逃逸在 3.5.1 下不再重组 {{...}}', async () => {
+      const page = await browser.newPage();
+      try {
+        await page.goto(server.base + '/index.html', { waitUntil: 'load' });
+        const reparsed = await page.evaluate(() => {
+          const poc = "<form><div>{</form><form>{constructor.constructor('alert(1)')()}</form>}";
+          const clean = window.DOMPurify.sanitize(poc, { SAFE_FOR_TEMPLATES: true });
+          const d = document.createElement('div');
+          d.innerHTML = clean;
+          return { clean, text: d.textContent };
+        });
+        assert.equal(
+          reparsed.text.includes('{{'),
+          false,
+          `GHSA-hrxw-jjj6-2g2j PoC 二次解析后仍含 '{{'：${JSON.stringify(reparsed)}`
+        );
       } finally {
         await page.close();
       }

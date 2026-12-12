@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-12T07:15:41.544Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-12T15:54:06.174Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -86,7 +86,7 @@
 | src/ui/tabs.js | syncTabButtons | 192 | 8 | 8 |
 | src/ui/theme.js | refreshNativeTheme | 43 | 8 | 8 |
 | tools/apk-version-check.mjs | runCli | 223 | 8 | 8 |
-| tools/audit-delivery.mjs | main | 244 | 8 | 8 |
+| tools/audit-delivery.mjs | main | 237 | 8 | 8 |
 | src/convert.js | convert | 108 | 8 | 7 |
 | src/convert.js | runConverter | 234 | 8 | 7 |
 | src/history-store.js | relTime | 155 | 8 | 7 |
@@ -161,8 +161,8 @@
 | src/ui/viewer.js | copyExternalOriginalNative | 234 | 7 | 6 |
 | src/xlsx.js | skipRPhBlock | 368 | 7 | 6 |
 | src/xlsx.js | formatNumericLiteral | 603 | 7 | 6 |
-| tools/audit-delivery.mjs | viaItem | 159 | 7 | 6 |
-| tools/audit-delivery.mjs | bulkItem | 187 | 7 | 6 |
+| tools/audit-delivery.mjs | viaItem | 152 | 7 | 6 |
+| tools/audit-delivery.mjs | bulkItem | 180 | 7 | 6 |
 | tools/baseline-check.mjs | loadActual | 133 | 7 | 6 |
 | tools/baseline-check.mjs | checkReleased | 221 | 7 | 6 |
 | tools/baseline-check.mjs | checkOnline | 257 | 7 | 6 |
@@ -193,7 +193,7 @@
 | src/pdf.js | lineText | 241 | 6 | 8 |
 | src/pdf.js | textQualityRatio | 367 | 6 | 8 |
 | src/ui/results.js | toggleAllVisible | 155 | 6 | 8 |
-| tools/audit-delivery.mjs | judged | 198 | 6 | 8 |
+| tools/audit-delivery.mjs | judged | 191 | 6 | 8 |
 | src/history-store.js | __setBackend | 290 | 6 | 7 |
 | src/markdown-preview.js | collectRefDefinitions | 348 | 6 | 7 |
 | src/pdf.js | groupRunsIntoLines | 214 | 6 | 7 |
@@ -213,7 +213,7 @@
 | src/xlsx.js | xlsxWorkbookMap | 172 | 6 | 6 |
 | src/xlsx.js | rowColCount | 812 | 6 | 6 |
 | tools/android-permission-audit.mjs | printDiff | 92 | 6 | 6 |
-| tools/audit-delivery.mjs | report | 229 | 6 | 6 |
+| tools/audit-delivery.mjs | report | 222 | 6 | 6 |
 | tools/check-pages-allowlist.mjs | main | 69 | 6 | 6 |
 | tools/ci-step-guard-check.mjs | checkSteps | 120 | 6 | 6 |
 | tools/gen-icons.mjs | onTextLine | 67 | 6 | 6 |
@@ -259,7 +259,7 @@
 | src/xlsx.js | extractInlineText | 418 | 6 | 5 |
 | tools/android-permission-audit.mjs | runCli | 105 | 6 | 5 |
 | tools/apk-version-check.mjs | readProductVersion | 86 | 6 | 5 |
-| tools/audit-delivery.mjs | versionErrors | 122 | 6 | 5 |
+| tools/audit-delivery.mjs | versionErrors | 115 | 6 | 5 |
 | tools/baseline-check.mjs | checkMeasuredNode | 158 | 6 | 5 |
 | tools/baseline-check.mjs | compareArtifact | 212 | 6 | 5 |
 | tools/baseline-check.mjs | reconcileTap | 363 | 6 | 5 |
@@ -297,7 +297,7 @@
 | src/xlsx.js | readDeclaredArea | 837 | 5 | 6 |
 | src/xlsx.js | probeSheetArea | 857 | 5 | 6 |
 | src/xlsx.js | xlsxConvert | 953 | 5 | 6 |
-| tools/audit-delivery.mjs | deliveryVersions | 77 | 5 | 6 |
+| tools/audit-delivery.mjs | deliveryVersions | 70 | 5 | 6 |
 | tools/baseline-check.mjs | parseTapSummary | 328 | 5 | 6 |
 | tools/privacy-gate.mjs | scanPatch | 321 | 5 | 6 |
 | src/app.js | processOne | 92 | 5 | 5 |
@@ -420,8 +420,8 @@
 | src/xlsx.js | parseRelsMap | 151 | 4 | 4 |
 | src/xlsx.js | parseNumFmtCodes | 522 | 4 | 4 |
 | tools/apk-artifact-check.mjs | firstDiff | 51 | 4 | 4 |
-| tools/audit-delivery.mjs | itemsFromAuditJson | 170 | 4 | 4 |
-| tools/audit-delivery.mjs | itemsFromBulk | 179 | 4 | 4 |
+| tools/audit-delivery.mjs | itemsFromAuditJson | 163 | 4 | 4 |
+| tools/audit-delivery.mjs | itemsFromBulk | 172 | 4 | 4 |
 | tools/build.mjs | syncEntry | 107 | 4 | 4 |
 | tools/gen-handoff-baseline.mjs | thousands | 54 | 4 | 4 |
 | tools/gen-handoff-baseline.mjs | scanBlockForExcludedFields | 176 | 4 | 4 |
@@ -504,7 +504,7 @@
 | tools/android-permission-audit.mjs | printAutoMerged | 99 | 4 | 3 |
 | tools/apk-version-check.mjs | versionCodeFrom | 65 | 4 | 3 |
 | tools/apk-version-check.mjs | checkArtifactVersionCode | 104 | 4 | 3 |
-| tools/audit-delivery.mjs | viaItems | 141 | 4 | 3 |
+| tools/audit-delivery.mjs | viaItems | 134 | 4 | 3 |
 | tools/baseline-check.mjs | attempt | 135 | 4 | 3 |
 | tools/baseline-check.mjs | divergedFromReleased | 234 | 4 | 3 |
 | tools/baseline-check.mjs | checkOnlineSource | 240 | 4 | 3 |
@@ -657,10 +657,10 @@
 | tools/android-permission-audit.mjs | readFlag | 86 | 3 | 2 |
 | tools/apk-version-check.mjs | parseManifestVersion | 76 | 3 | 2 |
 | tools/apk-version-check.mjs | readFlag | 224 | 3 | 2 |
-| tools/audit-delivery.mjs | checkVendorManifest | 90 | 3 | 2 |
-| tools/audit-delivery.mjs | sizeErrors | 113 | 3 | 2 |
-| tools/audit-delivery.mjs | versionNotes | 134 | 3 | 2 |
-| tools/audit-delivery.mjs | fetchAdvisories | 214 | 3 | 2 |
+| tools/audit-delivery.mjs | checkVendorManifest | 83 | 3 | 2 |
+| tools/audit-delivery.mjs | sizeErrors | 106 | 3 | 2 |
+| tools/audit-delivery.mjs | versionNotes | 127 | 3 | 2 |
+| tools/audit-delivery.mjs | fetchAdvisories | 207 | 3 | 2 |
 | tools/baseline-check.mjs | statOf | 111 | 3 | 2 |
 | tools/baseline-check.mjs | (anonymous) | 295 | 3 | 2 |
 | tools/baseline-check.mjs | argValue | 466 | 3 | 2 |
@@ -836,13 +836,13 @@
 | tools/apk-version-check.mjs | attr | 77 | 2 | 1 |
 | tools/apk-version-check.mjs | (anonymous) | 158 | 2 | 1 |
 | tools/apk-version-check.mjs | rel | 196 | 2 | 1 |
-| tools/audit-delivery.mjs | low | 72 | 2 | 1 |
-| tools/audit-delivery.mjs | licensesText | 102 | 2 | 1 |
-| tools/audit-delivery.mjs | checkOneAsset | 107 | 2 | 1 |
-| tools/audit-delivery.mjs | (anonymous) | 143 | 2 | 1 |
-| tools/audit-delivery.mjs | (anonymous) | 207 | 2 | 1 |
-| tools/audit-delivery.mjs | refTag | 227 | 2 | 1 |
-| tools/audit-delivery.mjs | (anonymous) | 273 | 2 | 1 |
+| tools/audit-delivery.mjs | low | 65 | 2 | 1 |
+| tools/audit-delivery.mjs | licensesText | 95 | 2 | 1 |
+| tools/audit-delivery.mjs | checkOneAsset | 100 | 2 | 1 |
+| tools/audit-delivery.mjs | (anonymous) | 136 | 2 | 1 |
+| tools/audit-delivery.mjs | (anonymous) | 200 | 2 | 1 |
+| tools/audit-delivery.mjs | refTag | 220 | 2 | 1 |
+| tools/audit-delivery.mjs | (anonymous) | 266 | 2 | 1 |
 | tools/baseline-check.mjs | nonEmpty | 45 | 2 | 1 |
 | tools/baseline-check.mjs | revExists | 74 | 2 | 1 |
 | tools/baseline-check.mjs | (anonymous) | 201 | 2 | 1 |
@@ -1233,10 +1233,10 @@
 | tools/apk-version-check.mjs | (anonymous) | 156 | 1 | 0 |
 | tools/apk-version-check.mjs | (anonymous) | 157 | 1 | 0 |
 | tools/apk-version-check.mjs | (anonymous) | 159 | 1 | 0 |
-| tools/audit-delivery.mjs | sha256 | 73 | 1 | 0 |
-| tools/audit-delivery.mjs | (anonymous) | 156 | 1 | 0 |
-| tools/audit-delivery.mjs | (anonymous) | 230 | 1 | 0 |
-| tools/audit-delivery.mjs | (anonymous) | 272 | 1 | 0 |
+| tools/audit-delivery.mjs | sha256 | 66 | 1 | 0 |
+| tools/audit-delivery.mjs | (anonymous) | 149 | 1 | 0 |
+| tools/audit-delivery.mjs | (anonymous) | 223 | 1 | 0 |
+| tools/audit-delivery.mjs | (anonymous) | 265 | 1 | 0 |
 | tools/baseline-check.mjs | gitToBuffer | 49 | 1 | 0 |
 | tools/baseline-check.mjs | artifactOf | 68 | 1 | 0 |
 | tools/baseline-check.mjs | (anonymous) | 148 | 1 | 0 |

@@ -96,11 +96,11 @@
       "file": "vendor/dompurify.min.js",
       "pkg": "dompurify",
       "license": "Apache-2.0",
-      "size": 29828,
-      "sha256": "CD37898F9782ADF54820C413191B5691803F0F137C799D6EDCFD38523B4C2C31",
-      "version": "3.4.17",
-      "versionSource": "vendor 文件内自述 + lock 一致",
-      "lockVersion": "3.4.17"
+      "size": 31296,
+      "sha256": "A13BE6D8A4A810F42894A3112B219D642E403146100AFEE22D923A0AE9476D64",
+      "version": "3.5.1",
+      "versionSource": "vendor 文件内自述 + npm tarball 逐字节一致 + lock 一致",
+      "lockVersion": "3.5.1"
     }
   ],
   "cmaps": {
