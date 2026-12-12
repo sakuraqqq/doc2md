@@ -1,18 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 卡 057 · 返工 R1（2026-10-18 对抗测试 F1/P0）：
-     旧版把 drawable-v24/ic_launcher_foreground.xml 的第 2 条 pathData 当成了 silhouette ——
-     那一份是 **Android Studio 默认模板（Android 机器人）**，于是 monochrome 与 Splash 都成了机器人。
-     ✅ 本版按 **折面 M** 的单色剪影重画：108dp 画布，内容 x∈[30,78] / y∈[32,76]（66dp 安全区内）。
-     折面在双色时是明暗分界线，单色剪影里就是 M 轮廓；右侧竖笔顶边斜切（62,32 → 78,42）保留折面感。 -->
+<!-- 卡 095 / B069：与 v9 纯白 M 前景同源的单色剪影（108dp 画布，x∈[32,76] / y∈[30,78]，严格在 66dp 安全圆内）。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportHeight="108"
-    android:viewportWidth="108">
+    android:viewportWidth="108"
+    android:viewportHeight="108">
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="nonZero"
-        android:pathData="M30,76 V32 H46 L54,58 L62,32 L78,42 V76 H67 V54 L56,72 H52 L41,54 V76 Z"
-        android:strokeColor="#00000000"
-        android:strokeWidth="1" />
+        android:pathData="M32,30 H45.8 L54,50.19 L62.2,30 H76 V78 H62.2 V57.11 L59.2,63 H48.8 L45.8,57.11 V78 H32 Z" />
 </vector>

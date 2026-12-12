@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@mipmap/ic_launcher_background"/>
+    <background android:drawable="@color/ic_launcher_background"/>
     <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-    <!-- 卡 057 / A6：Android 13+ 主题图标（monochrome）—— 单色 silhouette，⛔ 不复用彩色渐变前景 -->
+    <!-- 卡 095 / B069：纯色 #2F5EA8 背景改由 @color 提供；monochrome 与前景 M 同源单色剪影 -->
     <monochrome android:drawable="@drawable/ic_launcher_monochrome"/>
 </adaptive-icon>

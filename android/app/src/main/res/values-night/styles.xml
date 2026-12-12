@@ -16,9 +16,11 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <!-- 卡 095 / B063+B064：深色 Splash 走 drawable-night-nodpi/ic_splash_mark.png（1152×1152 原生 288dp@xxxhdpi 纯白 on #0F1115，实测 18.90:1；
+         不用 night VectorDrawable —— vivo Android 16 StartingWindow 会对夜色矢量执行强制 RGB 反色成纯黑，真机实测改原生 288dp PNG 后精确渲染 #FFFFFF）。 -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#0F1115</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>
         <item name="postSplashScreenTheme">@style/AppTheme</item>
     </style>
 </resources>
