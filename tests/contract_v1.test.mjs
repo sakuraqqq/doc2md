@@ -6790,17 +6790,17 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
           }
         };
 
-        /* 卡 095（2026-12-12 维护者拍板过户）：资产升级为 v9-b069 纯蓝底 + 纯白 M，
-         * Splash 切换为 288dp 双主题专用矢量 @drawable/ic_splash_mark（消除 108dp 栅格 2.67× 放大）；
-         * 等强度保留全量 SHA256 字节锁 + 规范化 pathData 锁 + 防机器人模板检查（旧 v6 指纹换回必红见 095-A10）。 */
+        /* 卡 095 A11（2026-12-12 维护者拍板）：图标五档前景与 monochrome 回滚至 v8（078 冻结指纹 + pathData），
+         * Z6-11 仅过户 Splash 一条为 288dp 双主题专用 @drawable/ic_splash_mark（浅色矢量 + 深色 1152×1152 PNG，
+         * 消除 108dp 栅格 2.67× 放大并规避 vivo StartingWindow 矢量反色）；保留全量字节锁与防机器人模板检查。 */
         const monoFile = 'drawable/ic_launcher_monochrome.xml';
-        const monoBytes = checkBytes(monoFile, '4f3754bfd5b0470ec2a98a4728038c6adf3b5e6cad33b2347ae66da0674a30c4');
+        const monoBytes = checkBytes(monoFile, '6da7a1d97f38917636136cd3dd084a03cdc4bf8fcfec30f2e2b87b80feb933db');
         const foregroundHashes = {
-          mdpi: '7fa47ddc60dab9db5052477878fd610c4230bc5a7f029ddbc4a7da4a61c77117',
-          hdpi: '54d79e4a067092410354e258668a6a06dea280c217da7a386258e77ac22e418b',
-          xhdpi: 'f25a7be28b6c0485ae2cf73bd1181a2a78ff460e4ad875839e1b29da39204646',
-          xxhdpi: '50ba3416b416a0174f9c1b512dc8ce2854ca9a65e21e326aa118474fa8f1116c',
-          xxxhdpi: 'c67e5e5cf28af11c5be7b41771cce29b8252d79043f5b8bb75960065cd6cd12b',
+          mdpi: '2260af9c62a87bbec078184dc3e3c431ab951cf2a4bff6df2009e1e9e4a3821e',
+          hdpi: 'b69d736fe30d2cb8014733f3e0e1e21341048ee2a15813f9690dc29f1a6fceee',
+          xhdpi: 'fc213469bd1f98c2192092bceef106949eb01c7277056cc3e559c38da2087ff3',
+          xxhdpi: '7690ed315ff75d22e0853a530f806f05cabf8c8d672563783a831e52fd85fcbc',
+          xxxhdpi: 'e8e7e54fb2916ebfd6d967976684426e5bd7f98220e513d209c73e3a900840a4',
         };
         for (const [density, expected] of Object.entries(foregroundHashes)) {
           checkBytes(`mipmap-${density}/ic_launcher_foreground.png`, expected);
@@ -6822,7 +6822,7 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
           diagnose(() => assert.ok(pd.length > 20 && pd.length < 400, 'monochrome pathData 长度异常（' + pd.length + '；机器人那条是 642 字符）'));
           diagnose(() => assert.equal(
             pd.trim().replace(/\s+/g, ' '),
-            'M32,30 H45.8 L54,50.19 L62.2,30 H76 V78 H62.2 V57.11 L59.2,63 H48.8 L45.8,57.11 V78 H32 Z',
+            'M30,76 V32 H46 L54,58 L62,32 L78,42 V76 H67 V54 L56,72 H52 L41,54 V76 Z',
             'monochrome 规范化 pathData 与冻结值不同'
           ));
         }
@@ -12919,22 +12919,26 @@ test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）',
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   };
 
-  await t.test('095-A1/A2/A3/A10 B069 纯色蓝底图标、双主题 288dp Splash 矢量对比度与换回旧资产必红负例', () => {
-    // A1: 背景纯色 #2F5EA8 由 @color/ic_launcher_background 提供，旧 5 档渐变 background PNG 已移除
+  await t.test('095-A11/A2/A3/A10 图标回滚 v8（078 冻结基线）、双主题 288dp Splash 对比度、A10 负例与 A0 守卫', () => {
+    // A11: 桌面图标回滚至 v8（078 冻结基线），恢复 5 档背景 PNG、@mipmap/ic_launcher_background 引用与 #FFFFFF 原值
     const bgColorXml = fs.readFileSync(nodePath.join(RES, 'values', 'ic_launcher_background.xml'), 'utf8');
     const bgHex = (bgColorXml.match(/name="ic_launcher_background">([^<]+)</) || [])[1]?.trim();
-    assert.equal(bgHex?.toUpperCase(), '#2F5EA8', 'ic_launcher_background 必须为纯色 #2F5EA8');
+    assert.equal(bgHex?.toUpperCase(), '#FFFFFF', 'values/ic_launcher_background.xml 须恢复原值 #FFFFFF');
     for (const xmlName of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
       const adaptive = fs.readFileSync(nodePath.join(RES, 'mipmap-anydpi-v26', xmlName), 'utf8');
-      assert.match(adaptive, /<background\s+android:drawable="@color\/ic_launcher_background"/, `${xmlName} 背景须指向 @color/ic_launcher_background`);
+      assert.match(adaptive, /<background\s+android:drawable="@mipmap\/ic_launcher_background"/, `${xmlName} 背景须恢复指向 @mipmap/ic_launcher_background`);
       assert.match(adaptive, /<foreground\s+android:drawable="@mipmap\/ic_launcher_foreground"/, `${xmlName} 前景须指向 @mipmap/ic_launcher_foreground`);
       assert.match(adaptive, /<monochrome\s+android:drawable="@drawable\/ic_launcher_monochrome"/, `${xmlName} 单色须指向 @drawable/ic_launcher_monochrome`);
     }
     for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
-      assert.equal(fs.existsSync(nodePath.join(RES, `mipmap-${d}`, 'ic_launcher_background.png')), false, `旧渐变背景 mipmap-${d}/ic_launcher_background.png 应已清理`);
+      assert.equal(fs.existsSync(nodePath.join(RES, `mipmap-${d}`, 'ic_launcher_background.png')), true, `v8 背景 mipmap-${d}/ic_launcher_background.png 须恢复存在`);
     }
-    const iconContrast = wcagContrast('#FFFFFF', bgHex);
-    assert.ok(iconContrast >= 4.5, `图标纯白 on ${bgHex} 对比度不足 4.5:1（实测 ${iconContrast.toFixed(2)}:1）`);
+    const curXxx = sha256(nodePath.join(RES, 'mipmap-xxxhdpi', 'ic_launcher_foreground.png'));
+    const curMono = sha256(nodePath.join(RES, 'drawable', 'ic_launcher_monochrome.xml'));
+    assert.equal(curXxx, 'e8e7e54fb2916ebfd6d967976684426e5bd7f98220e513d209c73e3a900840a4', 'A11：xxxhdpi 前景须匹配 v8（078 冻结指纹）');
+    assert.equal(curMono, '6da7a1d97f38917636136cd3dd084a03cdc4bf8fcfec30f2e2b87b80feb933db', 'A11：monochrome 须匹配 v8（078 冻结指纹）');
+    assert.notEqual(curXxx, 'c67e5e5cf28af11c5be7b41771cce29b8252d79043f5b8bb75960065cd6cd12b', 'A11：xxxhdpi 前景不可残留 v9 候选指纹');
+    assert.notEqual(curMono, '4f3754bfd5b0470ec2a98a4728038c6adf3b5e6cad33b2347ae66da0674a30c4', 'A11：monochrome 不可残留 v9 候选指纹');
 
     // A2/A3: 浅色 288dp 矢量 (#2F5EA8 on #FFFFFF ≥3:1) + 深色原生 288dp@xxxhdpi PNG (1152×1152 #FFFFFF on #0F1115 ≥4.5:1，规避 vivo StartingWindow 矢量反色)
     const lightStyles = fs.readFileSync(nodePath.join(RES, 'values', 'styles.xml'), 'utf8');
@@ -12956,11 +12960,7 @@ test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）',
     assert.ok(lightContrast >= 3.0, `浅色 Splash 对比度不足 3:1（${splashLightFill} on ${lightBg} = ${lightContrast.toFixed(2)}:1）`);
     assert.ok(darkContrast >= 4.5, `深色 Splash 对比度不足 4.5:1（#FFFFFF on ${darkBg} = ${darkContrast.toFixed(2)}:1）`);
 
-    // A10 负例：换回旧 v6 资产指纹或旧 Splash 引用必与新冻结口径不符
-    const curXxx = sha256(nodePath.join(RES, 'mipmap-xxxhdpi', 'ic_launcher_foreground.png'));
-    const curMono = sha256(nodePath.join(RES, 'drawable', 'ic_launcher_monochrome.xml'));
-    assert.notEqual(curXxx, 'e8e7e54fb2916ebfd6d967976684426e5bd7f98220e513d209c73e3a900840a4', 'A10 负例：xxxhdpi 前景不可退回旧 v6 指纹');
-    assert.notEqual(curMono, '6da7a1d97f38917636136cd3dd084a03cdc4bf8fcfec30f2e2b87b80feb933db', 'A10 负例：monochrome 不可退回旧 057 指纹');
+    // A10 负例：Splash 不可退回旧 108dp 栅格引用
     assert.equal(/@mipmap\/ic_launcher_foreground</.test(lightStyles), false, 'A10 负例：浅色 Splash 不可退回 108dp 栅格');
     assert.equal(/@mipmap\/ic_launcher_foreground</.test(darkStyles), false, 'A10 负例：深色 Splash 不可退回 108dp 栅格');
 
