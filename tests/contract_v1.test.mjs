@@ -12462,3 +12462,433 @@ test('卡 093 触觉反馈（设置页开关、关闭不调用、插件缺失静
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+/* ── 卡 094：触屏质感三修 + 字号/字体适配（B122 + B123）──
+ * 参照系 360×800 与 320×640；覆盖 A1（11 条 :hover 全进 @media (hover: hover) and (pointer: fine)，
+ * 合写 3 条全部拆开 + 负例）、A2（touch-action: manipulation + 双击 .md-preview 不缩放 + CDP 双指可用 + 负例）、
+ * A3（.scrim 在 CTA 顶边 −12px 处像素差 ≤ 2/255 + --cta-bg-dark 实底 + 089-A7 兼容）、
+ * A4（α ORI ≥9px 保留文字 + .results-count 去 --mono 保 tabular-nums）、
+ * A5/A6（1.0×/1.5×/2.0× 三档与宽字体下 7 探针 clipX/clipY=false + 负例）、A7（320 CSS px 无横滚）。 */
+test('卡 094 触屏质感三修与字号/字体适配', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+
+  const parseHoverGuard = (cssText) => {
+    const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, '');
+    const out = { inside: [], outside: [], topSelectors: [] };
+    const walk = (text, inHoverMedia) => {
+      let i = 0;
+      while (i < text.length) {
+        const open = text.indexOf('{', i);
+        if (open < 0) break;
+        const header = text.slice(i, open).trim();
+        let depth = 1;
+        let j = open + 1;
+        while (j < text.length && depth > 0) {
+          if (text[j] === '{') depth += 1;
+          else if (text[j] === '}') depth -= 1;
+          j += 1;
+        }
+        const body = text.slice(open + 1, j - 1);
+        if (/^@media\b/i.test(header)) {
+          const isGuard = /\(\s*hover\s*:\s*hover\s*\)/.test(header) && /\(\s*pointer\s*:\s*fine\s*\)/.test(header);
+          walk(body, inHoverMedia || isGuard);
+        } else if (/^@supports\b/i.test(header)) {
+          walk(body, inHoverMedia);
+        } else if (!/^@(keyframes|font-face)\b/i.test(header)) {
+          for (const sel of header.split(',').map((s) => s.trim()).filter(Boolean)) {
+            if (!inHoverMedia) out.topSelectors.push(sel);
+            if (/:hover\b/.test(sel)) {
+              if (inHoverMedia) out.inside.push(sel);
+              else out.outside.push(sel);
+            }
+          }
+        }
+        i = j;
+      }
+    };
+    walk(clean, false);
+    return out;
+  };
+
+  const maxRgbDiff = async (page, pngA, pngB) => {
+    const b64A = pngA.toString('base64');
+    const b64B = pngB.toString('base64');
+    return page.evaluate(async ([a, b]) => {
+      const decode = async (s) => {
+        const bin = atob(s);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+        const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const cv = new OffscreenCanvas(bmp.width, bmp.height);
+        const ctx = cv.getContext('2d');
+        ctx.drawImage(bmp, 0, 0);
+        return ctx.getImageData(0, 0, bmp.width, bmp.height).data;
+      };
+      const da = await decode(a);
+      const db = await decode(b);
+      let maxD = 0;
+      for (let i = 0; i < da.length; i += 4) {
+        for (let c = 0; c < 3; c += 1) {
+          const d = Math.abs(da[i + c] - db[i + c]);
+          if (d > maxD) maxD = d;
+        }
+      }
+      return maxD;
+    }, [b64A, b64B]);
+  };
+
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+
+    const ensureMultiResults = async (p) => {
+      if ((await p.locator('#results .result-row').count()) >= 10) return;
+      const files = Array.from({ length: 10 }, (_, idx) => ({
+        name: `touch-scale-doc-${String(idx + 1).padStart(2, '0')}.txt`,
+        mimeType: 'text/plain',
+        buffer: Buffer.from(`# Doc ${idx + 1}\n\nParagraph text for double-tap and reflow test ${idx + 1}.\n` + (idx === 0 ? 'x'.repeat(120000) : '')),
+      }));
+      await p.setInputFiles('#fileInput', files);
+      await p.locator('#results .result-row').nth(9).waitFor({ state: 'visible', timeout: 15000 });
+    };
+
+    await t.test('094-A1 11 条 :hover 全进 @media (hover: hover) and (pointer: fine)，合写 3 条拆出块外 + 负例', async () => {
+      const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
+      const style = tpl.slice(tpl.indexOf('<style>') + 7, tpl.indexOf('</style>'));
+      const res = parseHoverGuard(style);
+      assert.equal(res.inside.length, 11, `媒体查询内 :hover 应为 11 条，实测 ${res.inside.length}：${JSON.stringify(res.inside)}`);
+      assert.equal(res.outside.length, 0, `媒体查询外仍存在裸 :hover：${JSON.stringify(res.outside)}`);
+      assert.ok(res.topSelectors.includes('#dropzone.over'), '拖放态 #dropzone.over 未独立留在块外');
+      assert.ok(res.topSelectors.includes('.sheet-list button:focus-visible'), '深色 .sheet-list button:focus-visible 未独立留在块外');
+      assert.ok(res.topSelectors.includes('[data-theme="light"] .sheet-list button:focus-visible'), '浅色 .sheet-list button:focus-visible 未独立留在块外');
+
+      // 负例：把任一条 :hover 移出媒体查询 ⇒ 断言必红
+      const bad = parseHoverGuard(style + '\n.btn:hover { border-color: red; }\n');
+      assert.ok(bad.outside.length > 0, '负例未红：移出媒体查询的 :hover 未被检出');
+    });
+
+    await t.test('094-A2 双击 .md-preview 不缩放 + 保留双指缩放 + touch-action: manipulation + viewport 负例', async () => {
+      const checkViewportAllowsZoom = (content) => {
+        const s = String(content || '').toLowerCase();
+        if (/user-scalable\s*=\s*(no|0)\b/.test(s)) return false;
+        const m = /maximum-scale\s*=\s*([0-9.]+)/.exec(s);
+        if (m && parseFloat(m[1]) <= 1) return false;
+        return true;
+      };
+      const vpContent = await page.evaluate(() => document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '');
+      assert.equal(checkViewportAllowsZoom(vpContent), true, 'viewport 禁止了缩放：' + vpContent);
+      assert.equal(checkViewportAllowsZoom('width=device-width, initial-scale=1.0, user-scalable=no'), false, '负例未红：user-scalable=no 未被拦截');
+      assert.equal(checkViewportAllowsZoom('width=device-width, initial-scale=1.0, maximum-scale=1'), false, '负例未红：maximum-scale=1 未被拦截');
+
+      await ensureMultiResults(page);
+      await page.locator('#results .result-row .row-preview').first().click();
+      await page.waitForSelector('#mdViewer .md-preview');
+      try {
+        const ta = await page.evaluate(() => {
+          const read = (sel) => {
+            const el = document.querySelector(sel);
+            return el ? getComputedStyle(el).touchAction : 'MISSING';
+          };
+          return {
+            content: read('.content'),
+            tabpanel: read('.tabpanel'),
+            preview: read('#mdViewer .md-preview'),
+            pickBtn: read('#pickBtn'),
+            navitem: read('.navitem'),
+            sheetHandle: read('.sheet-handle-bar'),
+          };
+        });
+        for (const k of ['content', 'tabpanel', 'preview', 'pickBtn', 'navitem']) {
+          assert.equal(ta[k], 'manipulation', `${k} touch-action 应为 manipulation，实测 ${ta[k]}`);
+        }
+        assert.equal(ta.sheetHandle, 'none', '.sheet-handle-bar 应保持 touch-action: none：' + ta.sheetHandle);
+
+        // 双击 .md-preview 后 visualViewport.scale === 1
+        const box = await page.locator('#mdViewer .md-preview').boundingBox();
+        await page.mouse.dblclick(box.x + box.width / 2, box.y + Math.min(40, box.height / 2));
+        await page.waitForTimeout(150);
+        const scaleAfterDbl = await page.evaluate(() => window.visualViewport ? window.visualViewport.scale : 1);
+        assert.equal(scaleAfterDbl, 1, '双击 .md-preview 后发生缩放：scale=' + scaleAfterDbl);
+
+        // 双指缩放仍可用（CDP Emulation.setPageScaleFactor）
+        const cdp = await page.context().newCDPSession(page);
+        try {
+          await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.5 });
+          const zoomedScale = await page.evaluate(() => window.visualViewport ? window.visualViewport.scale : 1);
+          assert.ok(zoomedScale >= 1.4, '双指缩放被阻断：scale=' + zoomedScale);
+        } finally {
+          await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+          await cdp.detach();
+        }
+
+        // 原文态（只读 textarea）：双击聚焦后不得出现 UA 默认 outline（如 auto 1px）与编辑光标，同时保留选字与不缩放
+        await page.click('#mdViewerRaw');
+        await page.waitForSelector('#mdViewer .md-viewer-raw');
+        const rawBox = await page.locator('#mdViewer .md-viewer-raw').boundingBox();
+        await page.mouse.dblclick(rawBox.x + rawBox.width / 2, rawBox.y + Math.min(40, rawBox.height / 2));
+        await page.waitForTimeout(150);
+        const rawAfter = await page.evaluate(() => {
+          const ta = document.querySelector('#mdViewer .md-viewer-raw');
+          ta.focus();
+          const cs = getComputedStyle(ta);
+          return {
+            focused: document.activeElement === ta,
+            outlineStyle: cs.outlineStyle,
+            outlineWidth: cs.outlineWidth,
+            caretColor: cs.caretColor,
+            touchAction: cs.touchAction,
+            userSelect: cs.userSelect,
+            scale: window.visualViewport ? window.visualViewport.scale : 1,
+          };
+        });
+        assert.equal(rawAfter.focused, true, '原文区聚焦检查未生效');
+        assert.equal(rawAfter.outlineStyle, 'none', '原文区双击聚焦后出现默认 outline：' + JSON.stringify(rawAfter));
+        assert.equal(rawAfter.outlineWidth, '0px', '原文区聚焦 outline 宽度不为 0px：' + JSON.stringify(rawAfter));
+        assert.equal(rawAfter.caretColor, 'rgba(0, 0, 0, 0)', '只读原文区聚焦后仍显示输入光标：' + JSON.stringify(rawAfter));
+        assert.equal(rawAfter.touchAction, 'manipulation', '原文区 touch-action 应为 manipulation：' + rawAfter.touchAction);
+        assert.equal(rawAfter.userSelect, 'text', '原文区应保留 user-select: text：' + rawAfter.userSelect);
+        assert.equal(rawAfter.scale, 1, '双击原文区后发生缩放：scale=' + rawAfter.scale);
+      } finally {
+        await page.evaluate(() => document.getElementById('mdViewerClose')?.click());
+      }
+    });
+
+    await t.test('094-A3 底部 CTA 不压卡（按钮顶边 −12px 像素差 ≤ 2/255 + 实底 CTA + 089-A7 穿透）', async () => {
+      await ensureMultiResults(page);
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
+        await page.waitForTimeout(80);
+        // 滚动使结果卡正好穿过 CTA 按钮顶边 −12px 区域
+        const geom = await page.evaluate(() => {
+          window.scrollTo(0, 120);
+          const btn = document.querySelector('#dropzone .pick-btn').getBoundingClientRect();
+          const scrim = document.querySelector('.scrim');
+          const cs = getComputedStyle(scrim);
+          const ctaBg = getComputedStyle(document.documentElement).getPropertyValue('--cta-bg-dark').trim();
+          return {
+            ctaTop: btn.top,
+            scrimPos: cs.position,
+            scrimPe: cs.pointerEvents,
+            scrimZ: parseInt(cs.zIndex, 10),
+            ctaBg,
+          };
+        });
+        assert.equal(geom.scrimPos, 'fixed', `${theme} .scrim 必须保持 fixed`);
+        assert.equal(geom.scrimPe, 'none', `${theme} .scrim 必须保持 pointer-events: none`);
+        assert.ok(geom.scrimZ > 0 && geom.scrimZ < 9, `${theme} .scrim z-index 越界：${geom.scrimZ}`);
+        if (theme === 'dark') {
+          assert.equal(/\/\s*0?\.[0-9]+\s*\)/.test(geom.ctaBg), false, '深色 CTA 渐变应为实底（alpha=1）：' + geom.ctaBg);
+        }
+
+        const clip = { x: 24, y: Math.max(0, Math.round(geom.ctaTop - 12)), width: 312, height: 4 };
+        const shotWithCards = await page.screenshot({ clip, animations: 'disabled' });
+        await page.evaluate(() => { document.getElementById('results').style.visibility = 'hidden'; });
+        const shotNoCards = await page.screenshot({ clip, animations: 'disabled' });
+        await page.evaluate(() => {
+          document.getElementById('results').style.visibility = '';
+          document.querySelector('.scrim').style.display = 'none';
+        });
+        const shotNoScrim = await page.screenshot({ clip, animations: 'disabled' });
+        await page.evaluate(() => { document.querySelector('.scrim').style.display = ''; });
+
+        const diffWithScrim = await maxRgbDiff(page, shotWithCards, shotNoCards);
+        const diffWithoutScrim = await maxRgbDiff(page, shotNoScrim, shotNoCards);
+        assert.ok(diffWithScrim <= 2, `${theme} CTA 顶边 −12px 处仍有卡片透出：maxDiff=${diffWithScrim}/255`);
+        assert.ok(diffWithoutScrim > 2, `${theme} 负例未红：隐藏 .scrim 后该带未检测到卡片像素（maxDiff=${diffWithoutScrim}）`);
+      }
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; window.scrollTo(0, 0); });
+    });
+
+    await t.test('094-A4 两处小观感（α ORI ≥9px 且保文案 + .results-count 去 --mono 保 tabular-nums）', async () => {
+      await ensureMultiResults(page);
+      const m = await page.evaluate(() => {
+        const ori = document.querySelector('.sextant .sx-lock text');
+        const cnt = document.querySelector('.results-count');
+        const oriCs = ori ? getComputedStyle(ori) : null;
+        const cntCs = cnt ? getComputedStyle(cnt) : null;
+        return {
+          oriText: ori?.textContent?.trim() || '',
+          oriSize: oriCs ? parseFloat(oriCs.fontSize) : 0,
+          cntFamily: cntCs?.fontFamily || '',
+          cntFvn: cntCs?.fontVariantNumeric || '',
+        };
+      });
+      assert.equal(m.oriText, 'α ORI', 'α ORI 文案不可丢失：' + m.oriText);
+      assert.ok(m.oriSize >= 9, `α ORI 渲染字号应 ≥9px，实测 ${m.oriSize}px`);
+      assert.equal(/mono|consolas|menlo|cascadia/i.test(m.cntFamily), false, `.results-count 不应使用等宽字体：${m.cntFamily}`);
+      assert.ok(/tabular-nums/.test(m.cntFvn), `.results-count 应保留 tabular-nums：${m.cntFvn}`);
+    });
+
+    await t.test('094-A5/A6 字号三档（1.0×/1.5×/2.0×）与宽字体下 7 探针不裁 + 1.0× 几何不变 + 负例', async () => {
+      await ensureMultiResults(page);
+
+      const applyFontScale = async (scale, extraStyle = '') => {
+        await page.evaluate(({ s, extra }) => {
+          let tag = document.getElementById('__test094Scale');
+          if (tag) tag.remove();
+          if (s === 1 && !extra) return;
+          const sels = [
+            'body', '.appbar h1', '.navitem', '.navitem .nav-label',
+            '.results-head h2', '.results-count', '.result-row .name', '.result-row .meta', '.row-preview',
+            '#dropzone .pick-btn', '#panel-settings .sect-title', '#panel-settings .row-name',
+            '#panel-settings .row-sub', '#panel-settings .row-val', '.seg-btn', '.row-action',
+          ];
+          const base = new Map();
+          for (const sel of sels) {
+            const el = document.querySelector(sel);
+            if (el) base.set(sel, parseFloat(getComputedStyle(el).fontSize));
+          }
+          tag = document.createElement('style');
+          tag.id = '__test094Scale';
+          const rules = [...base.entries()].map(([sel, px]) => `${sel} { font-size: ${(px * s).toFixed(2)}px !important; }`);
+          if (extra) rules.push(extra);
+          tag.textContent = rules.join('\n');
+          document.head.appendChild(tag);
+        }, { s: scale, extra: extraStyle });
+        await page.waitForTimeout(80);
+      };
+
+      const probeClip = async () => {
+        await page.click('#tab-convert');
+        await page.waitForTimeout(60);
+        const conv = await page.evaluate(() => {
+          const check = (sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return { missing: true, clipX: true, clipY: true };
+            const r = el.getBoundingClientRect();
+            return {
+              w: +r.width.toFixed(1), h: +r.height.toFixed(1),
+              sw: el.scrollWidth, cw: el.clientWidth,
+              sh: el.scrollHeight, ch: el.clientHeight,
+              clipX: el.scrollWidth > el.clientWidth + 1,
+              clipY: el.scrollHeight > el.clientHeight + 1,
+            };
+          };
+          return {
+            navLabel: check('.navitem .nav-label'),
+            appbarTitle: check('.appbar h1'),
+            meta: check('#results .result-row .meta'),
+            preview: check('#results .result-row .row-preview'),
+          };
+        });
+        await page.click('#tab-settings');
+        await page.waitForTimeout(60);
+        const sett = await page.evaluate(() => {
+          const check = (sel) => {
+            const el = document.querySelector(sel);
+            if (!el) return { missing: true, clipX: true, clipY: true };
+            const r = el.getBoundingClientRect();
+            return {
+              w: +r.width.toFixed(1), h: +r.height.toFixed(1),
+              sw: el.scrollWidth, cw: el.clientWidth,
+              sh: el.scrollHeight, ch: el.clientHeight,
+              clipX: el.scrollWidth > el.clientWidth + 1,
+              clipY: el.scrollHeight > el.clientHeight + 1,
+            };
+          };
+          const rows = [...document.querySelectorAll('#panel-settings .row')];
+          const worstRow = rows.reduce((acc, el) => {
+            const clipX = el.scrollWidth > el.clientWidth + 1;
+            const clipY = el.scrollHeight > el.clientHeight + 1;
+            const rn = el.querySelector('.row-name');
+            const rnw = rn ? rn.getBoundingClientRect().width : 999;
+            return {
+              clipX: acc.clipX || clipX,
+              clipY: acc.clipY || clipY,
+              minRowNameW: Math.min(acc.minRowNameW, +rnw.toFixed(1)),
+              maxOverflowX: Math.max(acc.maxOverflowX, el.scrollWidth - el.clientWidth),
+            };
+          }, { clipX: false, clipY: false, minRowNameW: 999, maxOverflowX: 0 });
+          const segBtns = [...document.querySelectorAll('#panel-settings .seg-btn')];
+          const worstSeg = segBtns.reduce((acc, el) => ({
+            clipX: acc.clipX || el.scrollWidth > el.clientWidth + 1,
+            clipY: acc.clipY || el.scrollHeight > el.clientHeight + 1,
+            h: Math.max(acc.h, +el.getBoundingClientRect().height.toFixed(1)),
+          }), { clipX: false, clipY: false, h: 0 });
+          return {
+            rowName: check('#panel-settings .row-name'),
+            seg: worstSeg,
+            row: worstRow,
+          };
+        });
+        return { ...conv, ...sett };
+      };
+
+      try {
+        for (const scale of [1.0, 1.5, 2.0]) {
+          await applyFontScale(scale);
+          const p = await probeClip();
+          for (const [k, v] of Object.entries(p)) {
+            assert.equal(v.clipX, false, `font_scale=${scale} ${k} 发生横向裁切：${JSON.stringify(v)}`);
+            assert.equal(v.clipY, false, `font_scale=${scale} ${k} 发生纵向裁切：${JSON.stringify(v)}`);
+          }
+          assert.ok(p.row.minRowNameW >= 40, `font_scale=${scale} .row-name 列宽塌缩：${JSON.stringify(p.row)}`);
+          if (scale === 1.0) {
+            assert.equal(Math.round(p.seg.h), 48, `1.0× .seg-btn 高度应保持 48px：${p.seg.h}`);
+          }
+        }
+
+        // A6 宽字体模拟（使字符渲染宽度增加 ≥15%，验证 .meta 与 .seg-btn 不裁）
+        await applyFontScale(1.0);
+        const widthRatio = await page.evaluate(() => {
+          const measure = (ls) => {
+            const span = document.createElement('span');
+            span.textContent = '文转MD 1234';
+            span.style.cssText = `position:fixed;visibility:hidden;font-size:16px;letter-spacing:${ls};white-space:nowrap;`;
+            document.body.appendChild(span);
+            const w = span.getBoundingClientRect().width;
+            span.remove();
+            return w;
+          };
+          return measure('0.18em') / measure('0px');
+        });
+        assert.ok(widthRatio >= 1.1, '宽字体触发条件不足 +10%：ratio=' + widthRatio.toFixed(3));
+        await applyFontScale(1.0, 'body, .result-row .meta, .seg-btn, #panel-settings .row-val { letter-spacing: 0.18em !important; }');
+        const wideProbe = await probeClip();
+        assert.equal(wideProbe.meta.clipX, false, '宽字体下 .meta 横向裁切：' + JSON.stringify(wideProbe.meta));
+        assert.equal(wideProbe.seg.clipX, false, '宽字体下 .seg-btn 横向裁切：' + JSON.stringify(wideProbe.seg));
+        assert.equal(wideProbe.seg.clipY, false, '宽字体下 .seg-btn 纵向裁切：' + JSON.stringify(wideProbe.seg));
+
+        // 负例：把 .meta 改回旧态（white-space: nowrap; flex: 0 0 auto; min-width: auto）+ 1.5× ⇒ 必红
+        await applyFontScale(1.0);
+        await applyFontScale(1.5, '.result-row .meta { white-space: nowrap !important; min-width: auto !important; overflow: hidden !important; }');
+        const negProbe = await probeClip();
+        assert.equal(negProbe.meta.clipX, true, '负例未红：.meta 退回 nowrap + min-width:auto 在 1.5× 下未检出 clipX：' + JSON.stringify(negProbe.meta));
+      } finally {
+        await applyFontScale(1.0);
+        await page.click('#tab-convert');
+      }
+    });
+
+    await t.test('094-A7 320 CSS px Reflow（WCAG 2.2 SC 1.4.10，全页无横向二维滚动）', async () => {
+      const p320 = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true, colorScheme: 'dark' });
+      try {
+        await p320.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+        const checkNoHScroll = async (label) => {
+          const sw = await p320.evaluate(() => document.documentElement.scrollWidth);
+          assert.ok(sw <= 320, `320px 视口 [${label}] 出现横向滚动：scrollWidth=${sw} > 320`);
+        };
+        await checkNoHScroll('转换-空态');
+        await ensureMultiResults(p320);
+        await checkNoHScroll('转换-结果态');
+        await p320.click('#tab-files');
+        await p320.waitForTimeout(80);
+        await checkNoHScroll('文件页');
+        await p320.click('#tab-settings');
+        await p320.waitForTimeout(80);
+        await checkNoHScroll('设置页');
+        await p320.click('#tab-convert');
+        await p320.locator('#results .result-row .row-preview').first().click();
+        await p320.waitForSelector('#mdViewer .md-preview');
+        await checkNoHScroll('阅读器');
+        await p320.click('#mdViewerClose');
+      } finally {
+        await p320.close();
+      }
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
