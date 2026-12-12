@@ -344,7 +344,11 @@
   - tag 侧 CI：`tests` run **48979085765 success**；`deploy-pages` run **48979085799 success**（2026-12-12 13:20:30 GMT 部署完成）
   - main 侧 CI：`tests` run **48978910075 success**
   - 线上回读：`verify-release-online` **绿** —— 402,344 B / `7957BB14…`，页脚 `doc2md v0.2.2`
-- **真机**：待维护者真机验证（安装后「设置 › 关于」应显示 `doc2md v0.2.2`；`versionCode 202`）
+- **真机**（V2573A / Android 16，执行线自验，2026-12-12 21:56）：
+  - 安装 `app-release.apk` **Success**；`dumpsys package` 读到 **versionName=0.2.2 / versionCode=202**
+  - 「设置 › 反馈与关于 › 版本」显示 **`doc2md v0.2.2`**（截图为证）
+  - 转换冒烟：选 `crlf.txt`（32 B）→ 结果卡 **TEXT · 32 B · 62 ms**，新结果卡样式（星位刻度盘 / 底部渐变遮罩）正常
+  - ⚠️ 未做的：① A14「预览零外发」TCP 复核 ② 观察期五项（触屏/字号/触觉/启动页/TalkBack）——留给观察期，不在安装当次下结论
 - **观察期**：起点 = **线上真正上线时刻**（非 Release 创建时刻）。只观察 087–095 改动面：① 触屏点按无残留高亮 / 双击不缩放 ② 1.5×/2.0× 文字不裁 ③ 触觉开关有效 ④ 启动页对比与清晰度 ⑤ TalkBack 朗读。结束条件取先到：覆盖 / 反馈 / 到期（最长 3 天）。⛔ 不写「观察期通过，无问题」。
 - **备注**：
   - `BASELINE.json` 的 `released` / `online` **仍指 v0.2.1** —— 本 PR 不动基线数字；tag 打上并按 §2 推送后再回写（`baseline-check` 从 tag blob 现算，提前改会红）。
