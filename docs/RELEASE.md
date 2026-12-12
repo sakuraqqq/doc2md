@@ -316,7 +316,7 @@
 
 ## v0.2.2 · 2026-12-12（**UI 收口发版**：087–095 批次 —— 结果卡/设置页/底部操作表 · 触觉 · 触屏与字号 · 启动页与无障碍）
 
-- **来源**：PR **#TBD**（标题 `chore(release): v0.2.2`）→ squash（合并后回填）· tag **v0.2.2**（用户侧执行，按 §2 顺序）
+- **来源**：PR **#122**（标题 `chore(release): v0.2.2`）→ squash（合并后回填）· tag **v0.2.2**（用户侧执行，按 §2 顺序）
 - **本版内容**（091–095 为主，087–090 亦首次进入 Release）：
   - **结果卡 / 设置页 / 底部按钮 / 操作菜单**重做：底部操作表取代右上角小菜单；深色结果卡近不透明（α≥0.94）+ 页眉星位刻度盘 + 底部渐变遮罩（最后一张卡不再被压住）。
   - **触觉反馈**：`KEYBOARD_TAP`，四类节点（转换完成 / 复制 / 保存 / 多选 / 移除）+ 设置页开关，**无新增权限**。
@@ -325,7 +325,7 @@
   - **版本号**：`package.json` / `package-lock.json` → `0.2.2`；`src/template.html` 的 `#versionText` → `doc2md v0.2.2`（`index.html` 由 `tools/build.mjs` 重建，未手改产物）。
 - **测试结果**：
   - 契约（本机全量）：**524 / 518 / 2 / 2** —— 2 条红为 `089-A4`（页眉像素差分）与 `UI-B8`（100 行入场动画计数）。**两条在空闲机器上单独跑均通过**（`--test-name-pattern` 实测 pass 2 / fail 0，基线工作树 `513106d` 与本分支各跑一次均绿）⇒ 判定为**本机全量并发下的抖动**，非本版引入；以 PR CI 为准。
-  - 契约（CI 口径）：**521 / 518 / 0 / 3**（PR CI run 回填）
+  - 契约（CI 口径）：**521 / 518 / 0 / 3**（PR CI run **48947691876**，**4m6s success**；TAP ↔ `contract.ci_clean_checkout` 逐项一致）
   - PWA **87/87**；lint **0 error / 0 warning**；metrics **52 文件 / 1360 函数 / 超限 0 / 重复率 0.4%**
   - baseline **6/6 PASS**（两口径 TAP 自洽 + released/online 现算 + HANDOFF 生成块一致）；`gen-handoff-baseline --check` 通过
   - `npm run build` **两次幂等**：`7957BB14B7DE2C3B1195A9EE41C97ACECEA9060EA6E28C84C36AA2FEF9231680`（两次相同）
