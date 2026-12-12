@@ -13394,3 +13394,80 @@ test('卡 096：dompurify 升级收口（B109 · 消除 GHSA-hrxw-jjj6-2g2j 并�
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+test('卡 098：正式包云端 CI 构建与包内二进制白名单', async (t) => {
+  await t.test('098-A1/A2/A3 release-build.yml 触发/固定工具链/密钥不落工作树/门禁链路 + build.gradle 环境变量签名分支', () => {
+    const wfPath = nodePath.join(ROOT, '.github', 'workflows', 'release-build.yml');
+    assert.ok(fs.existsSync(wfPath), '缺少 .github/workflows/release-build.yml');
+    const wf = fs.readFileSync(wfPath, 'utf8');
+
+    assert.match(wf, /workflow_dispatch:/, 'release-build.yml 须支持 workflow_dispatch');
+    assert.match(wf, /tags:\s*\r?\n\s*-\s*['"]v\*['"]/, 'release-build.yml 须支持 push tag v*');
+    assert.equal(/^\s*pull_request:/m.test(wf), false, 'release-build.yml 禁止在 pull_request 触发（fork PR 拿不到 secrets）');
+
+    assert.match(wf, /java-version:\s*['"]21['"]/, '须固定 JDK 21');
+    assert.match(wf, /ANDROID_COMPILE_SDK:\s*['"]36['"]/, '须固定 Android SDK 36');
+    assert.match(wf, /ANDROID_BUILD_TOOLS:\s*['"]36\.0\.0['"]/, '须固定 build-tools 36.0.0（禁止 latest）');
+    assert.match(wf, /android\/app\/src\/main\/jniLibs/, '须自证干净树无 jniLibs/');
+    assert.match(wf, /android\/app\/src\/main\/assets\/ocr/, '须自证干净树无 assets/ocr/');
+    assert.match(wf, /RUNNER_TEMP\/doc2md-release\.keystore/, 'keystore 必须仅解码至 $RUNNER_TEMP');
+    assert.match(wf, /if:\s*always\(\)[\s\S]*rm -f "\$RUNNER_TEMP\/doc2md-release\.keystore"/, '须在 if: always() 中清理临时 keystore');
+    assert.equal(/echo\s+[^\r\n]*(?:\$ANDROID_KEYSTORE|\$ANDROID_KEY_|\$\{\{\s*secrets\.)/.test(wf), false, '禁止 echo 任何签名 Secret 值');
+    assert.match(wf, /APKSIGNER"\s+verify --verbose/, '须执行 apksigner verify --verbose');
+    assert.match(wf, /grep -i "SHA-256 digest"/, '打印证书指纹时须过滤仅输出 SHA-256 digest（不打 DN）');
+    assert.match(wf, /node tools\/apk-version-check\.mjs/, '须运行 apk-version-check');
+    assert.match(wf, /node tools\/apk-artifact-check\.mjs/, '须运行 apk-artifact-check');
+    assert.match(wf, /uses:\s*actions\/upload-artifact@v4/, '须上传构建产物 artifact');
+    assert.equal(/gh release create/.test(wf), false, '禁止 CI 自动建 GitHub Release（发布动作人执）');
+
+    const gradle = fs.readFileSync(nodePath.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
+    assert.match(gradle, /def doc2mdVersionCode =/, '不得改动 doc2mdVersionCode 派生逻辑');
+    assert.match(gradle, /DOC2MD_KEYSTORE_PATH/, 'build.gradle 须支持环境变量签名路径回退');
+    assert.match(gradle, /DOC2MD_REQUIRE_SIGNING/, 'build.gradle 须支持 DOC2MD_REQUIRE_SIGNING=1 fail-closed');
+  });
+
+  await t.test('098-A4 包内二进制白名单（lib/** 与 assets/ocr/** 冻结 0 条）与 25 MB 兜底正负例', async () => {
+    const { buildZip } = await import('./lib/zipio.mjs');
+    const { APK_ENTRY, MAX_RELEASE_APK_BYTES, checkApkArtifact } = await import('../tools/apk-artifact-check.mjs');
+    assert.equal(MAX_RELEASE_APK_BYTES, 25 * 1024 * 1024, 'release APK 上限应为 25 MB');
+
+    const tmpDir = fs.mkdtempSync(nodePath.join(os.tmpdir(), 'doc2md-098-'));
+    try {
+      const repoBuf = fs.readFileSync(PAGE);
+      const cleanApk = nodePath.join(tmpDir, 'clean.apk');
+      fs.writeFileSync(cleanApk, buildZip([{ name: APK_ENTRY, data: repoBuf }]));
+      const okRes = checkApkArtifact(cleanApk);
+      assert.equal(okRes.status, 'pass', '干净 APK 应通过白名单与体积校验');
+
+      const pollutedApk = nodePath.join(tmpDir, 'polluted-085.apk');
+      fs.writeFileSync(
+        pollutedApk,
+        buildZip([
+          { name: APK_ENTRY, data: repoBuf },
+          { name: 'lib/arm64-v8a/libonnxruntime.so', data: Buffer.from('085-so', 'utf8') },
+          { name: 'assets/ocr/det-int8.ort', data: Buffer.from('085-ort', 'utf8') },
+        ])
+      );
+      const badRes = checkApkArtifact(pollutedApk);
+      assert.equal(badRes.status, 'mismatch', '混入 085 残留 .so/.ort 的 APK 必须被拦截');
+      assert.match(badRes.why || '', /libonnxruntime\.so/, '报错须点名多出的 .so');
+      assert.match(badRes.why || '', /det-int8\.ort/, '报错须点名多出的 .ort');
+
+      const overRes = checkApkArtifact(cleanApk, { maxBytes: 1024 });
+      assert.equal(overRes.status, 'mismatch', '超出体积上限必须被拦截');
+      assert.match(overRes.why || '', /体积超出上限/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  await t.test('098-A6 RELEASE-CHECKLIST 保留云端与本地双路径 · RELEASE.md 登记云端出包通道', () => {
+    const checklist = fs.readFileSync(nodePath.join(ROOT, 'docs', 'RELEASE-CHECKLIST.md'), 'utf8');
+    assert.ok(checklist.includes('云端 CI 构建路径'), 'RELEASE-CHECKLIST.md 缺少云端 CI 构建路径');
+    assert.ok(checklist.includes('本地构建路径（回退保留'), 'RELEASE-CHECKLIST.md 须保留本地构建回退路径');
+    assert.ok(checklist.includes('release-build.yml'), 'RELEASE-CHECKLIST.md 须引用 release-build.yml');
+
+    const releaseMd = fs.readFileSync(nodePath.join(ROOT, 'docs', 'RELEASE.md'), 'utf8');
+    assert.ok(releaseMd.includes('云端 CI 出包通道（卡 098'), 'RELEASE.md 须登记云端 CI 出包通道');
+  });
+});

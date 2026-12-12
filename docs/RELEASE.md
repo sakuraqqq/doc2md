@@ -314,6 +314,13 @@
 - **观察期**：**2026-09-16 起 → ≥2026-09-19 复盘**（重点：手机侧真机 WPS 系 PDF 的**行内顺序**、`Tm.a ≠ 1` 文档的行距/分列、既有正常 PDF 产物应与 v0.1.8 逐字节一致）。
 - ⚠️ **发布后漂移登记（2026-09-16 14:05 +08 实测；同日用户拍板处置 ②）**：push main 触发 **Pages 自动部署** ⇒ 线上 `index.html` 一度变为 **main 构建 121,406 B / `18EA70E4…79EB3`**（依赖 PR 落地批，页脚仍 `v0.1.9`），**不再是本版发布物 121,229 B / `F80E8626…F04D`**。该批**行为零变更**已由两层等价性台证明（函数级 0 差异 + 产物级 19/19 逐字节相同）⇒ 用户无感。**处置（用户拍板 ②）**：`deploy-pages.yml` 改为**仅 tag 推送时部署**（`on.push.tags: ['v*']` + `workflow_dispatch`），契约组 **H15** 守卫该口径（负对照必红）；「线上 == 发布物」恢复为可核对的不变量（**下次推 tag 时生效**）。**处置补充（用户 2026-09-17 拍板）**：**接受现状** —— 线上保持 `18EA70E4…`（main 构建）直到下次发版覆盖，**不手动 dispatch**；v0.1.9 观察期内的线上实测基准 = **121,406 B / `18EA70E4…`**。
 
+## 云端 CI 出包通道（卡 098 · 2026-12-13 引入）
+
+- **Workflow**：`.github/workflows/release-build.yml`（触发：`workflow_dispatch` + `push` tag `v*`；不触发 `pull_request`；只 `upload-artifact`，Release 仍由维护者终端执行）。
+- **固定工具链**：Node 24 · JDK 21 (Temurin) · Android SDK `platforms;android-36` · `build-tools;36.0.0`（与 `android/variables.gradle` 同源，禁止 `latest`）。
+- **门禁**：干净树自证（`jniLibs/` 与 `assets/ocr/` 不存在）· `apksigner verify`（仅打印证书 SHA-256 指纹）· `apk-version-check`（release 合并 manifest）· `apk-artifact-check`（`index.html` 同源 + `lib/**` & `assets/ocr/**` 白名单 0 条冻结 + ≤ 25 MB 上限）。
+- **首次云端实跑记录**：待合并主干并由维护者配置 4 项签名 Secrets 后，触发首次 `workflow_dispatch` 并在此回填 `run id` / `app-release.apk` 字节与 SHA-256 / 证书 SHA-256 指纹前缀。
+
 ## v0.2.2 · 2026-12-12（**UI 收口发版**：087–095 批次 —— 结果卡/设置页/底部操作表 · 触觉 · 触屏与字号 · 启动页与无障碍）
 
 - **来源**：PR **#122**（MERGED 2026-12-12T13:18:21Z）→ squash **154a7aa6846ebedd7560191b0104dd7b14d94155** / tag **v0.2.2**（同一提交，远端一致）

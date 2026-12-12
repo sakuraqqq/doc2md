@@ -46,15 +46,40 @@ def doc2mdVersionCode = {
     return segs[0] * 10000 + segs[1] * 100 + segs[2]
 }()
 
-// 卡 049 / A1：**release 签名（两模式）** —— 有 `keystore.properties` 则签名；**没有也照样能构建**。
-// ⚠️ 为什么"没有"也必须是合法状态：**F-Droid 用它自己的密钥从源码构建** ⇒ 构建链**不得硬依赖**我方密钥 ✓
-// ⚠️ 凭据红线：本文件（含任何口令）**永不入库**（`.gitignore` 拦 `*.jks` / `*.keystore` / `keystore.properties`）；
-//    口令只从属性文件读进内存，⛔ 不 print、⛔ 不写进任何产物。
+// 卡 049 / A1 + 卡 098 / A2：**release 签名（三路，按优先级）**：
+//   ① 有 `android/keystore.properties`（本地构建回退）⇒ 签名；
+//   ② 无属性文件但设了 `DOC2MD_KEYSTORE_*` 环境变量（云端 CI 构建，密钥放 `$RUNNER_TEMP`，不进工作树）⇒ 签名；
+//   ③ 两者皆无 ⇒ 若设 `DOC2MD_REQUIRE_SIGNING=1`（CI 强制签名）则明确抛错；否则允许未签名构建（F-Droid 用自有密钥）。
+// ⚠️ 凭据红线：属性文件与任何口令**永不入库**，只在内存里流转，⛔ 不 print、⛔ 不写进任何产物/日志。
 def doc2mdKeystoreProps = new Properties()
 def doc2mdKeystorePropsFile = rootProject.file('keystore.properties')   // = android/keystore.properties
-def doc2mdHasKeystore = doc2mdKeystorePropsFile.exists()
-if (doc2mdHasKeystore) {
+def doc2mdKeystoreFile = null
+def doc2mdHasKeystore = false
+if (doc2mdKeystorePropsFile.exists()) {
     doc2mdKeystorePropsFile.withInputStream { doc2mdKeystoreProps.load(it) }
+    doc2mdKeystoreFile = rootProject.file(doc2mdKeystoreProps['storeFile'])
+    doc2mdHasKeystore = true
+} else {
+    def envStorePath = System.getenv('DOC2MD_KEYSTORE_PATH')?.trim()
+    def envStorePass = System.getenv('DOC2MD_KEYSTORE_PASSWORD')
+    def envKeyAlias = System.getenv('DOC2MD_KEY_ALIAS')?.trim()
+    def envKeyPass = System.getenv('DOC2MD_KEY_PASSWORD')
+    def anyEnvSet = [envStorePath, envStorePass, envKeyAlias, envKeyPass].any { it != null && !it.isEmpty() }
+    if (anyEnvSet) {
+        if (!envStorePath || !envStorePass || !envKeyAlias || !envKeyPass) {
+            throw new GradleException('卡 098：签名环境变量不完整（需同时提供 DOC2MD_KEYSTORE_PATH / DOC2MD_KEYSTORE_PASSWORD / DOC2MD_KEY_ALIAS / DOC2MD_KEY_PASSWORD）')
+        }
+        doc2mdKeystoreFile = file(envStorePath)
+        if (!doc2mdKeystoreFile.exists()) {
+            throw new GradleException('卡 098：DOC2MD_KEYSTORE_PATH 指向的密钥库文件不存在')
+        }
+        doc2mdKeystoreProps['storePassword'] = envStorePass
+        doc2mdKeystoreProps['keyAlias'] = envKeyAlias
+        doc2mdKeystoreProps['keyPassword'] = envKeyPass
+        doc2mdHasKeystore = true
+    } else if (System.getenv('DOC2MD_REQUIRE_SIGNING') == '1') {
+        throw new GradleException('卡 098：已设 DOC2MD_REQUIRE_SIGNING=1，但未找到 keystore.properties 或签名环境变量 —— 拒绝产出未签名包')
+    }
 }
 
 android {
@@ -83,7 +108,7 @@ android {
     signingConfigs {
         if (doc2mdHasKeystore) {
             release {
-                storeFile rootProject.file(doc2mdKeystoreProps['storeFile'])
+                storeFile doc2mdKeystoreFile
                 storePassword doc2mdKeystoreProps['storePassword']
                 keyAlias doc2mdKeystoreProps['keyAlias']
                 keyPassword doc2mdKeystoreProps['keyPassword']

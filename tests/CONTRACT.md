@@ -1703,3 +1703,13 @@ line2
 | 096-A6 | `tools/audit-delivery.mjs` 不再含 `GHSA-hrxw-jjj6-2g2j` 豁免条目（不豁免下 `audit-delivery.mjs` 通过，降回 `3.4.17` 必红）。 |
 | 096-A5 | 24 例等价性台（`Z7-2` 8 条 XSS + 16 条现网 Markdown/HTML/媒体/禁标签/禁属性/模板字面量语料）在 3.5.1 下 `DOMPurify.sanitize` 与 `mountPreview` 输出与 3.4.17 逐字节零漂移，且默认配置未启用 `SAFE_FOR_TEMPLATES`。 |
 | 096-GHSA-PoC | `GHSA-hrxw-jjj6-2g2j` 嵌套 `<form>` PoC 在 `{ SAFE_FOR_TEMPLATES: true }` 下经 `innerHTML` 二次解析后不再重组 `{{...}}`（证实新 vendor 含修复）。 |
+
+### 卡 098 正式包云端 CI 构建与包内二进制白名单
+
+新增 `.github/workflows/release-build.yml`（`workflow_dispatch` + `push` tag `v*`，固定 Node 24 / JDK 21 / Android SDK 36 / build-tools `36.0.0`，密钥仅解码至 `$RUNNER_TEMP` 并在 `if: always()` 清理，只 `upload-artifact` 不自动建 Release），`android/app/build.gradle` 补环境变量签名分支与 `DOC2MD_REQUIRE_SIGNING=1` fail-closed 护栏（不动 `versionCode` 派生），`tools/apk-artifact-check.mjs` 新增 `lib/**` 与 `assets/ocr/**` 逐项冻结白名单（0 条）与 25 MB 上限；`docs/RELEASE-CHECKLIST.md` 同时保留云端与本地双路径。
+
+| 编号 | 断言 |
+|---|---|
+| 098-A1/A2/A3 | `.github/workflows/release-build.yml` 仅由 `workflow_dispatch` 与 `push.tags: ['v*']` 触发（不含 `pull_request`）；固定 JDK 21 与 Android SDK 36 / build-tools `36.0.0`；干净树自证 `jniLibs/` 与 `assets/ocr/` 不存在；keystore 仅落 `$RUNNER_TEMP` 且 `if: always()` 删除；不向工作树写 `keystore.properties`、不 `echo` 凭据；运行 `apksigner verify`（只打印 SHA-256 指纹）、`apk-version-check`、`apk-artifact-check`、`upload-artifact` 且不自动 `gh release create`；`android/app/build.gradle` 保留 `doc2mdVersionCode` 派生并支持 `DOC2MD_KEYSTORE_*` + `DOC2MD_REQUIRE_SIGNING=1`。 |
+| 098-A4 | `checkApkArtifact` 对干净 APK（`lib/**` 与 `assets/ocr/**` 为空且 ≤ 25 MB）返回 `pass`；注入 `.so`（`lib/arm64-v8a/libonnxruntime.so`）或 `.ort`（`assets/ocr/det-int8.ort`）返回 `mismatch` 并点名文件；超出体积上限返回 `mismatch`。 |
+| 098-A6 | `docs/RELEASE-CHECKLIST.md` 同时包含「云端 CI 构建路径」与「本地构建路径（回退保留）」，`docs/RELEASE.md` 登记云端出包通道。 |

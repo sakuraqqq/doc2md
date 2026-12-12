@@ -1,0 +1,194 @@
+# release-build.yml — doc2md Android 正式包云端构建（卡 098 · 2026-12-13）
+#
+# 目标：
+#   - 从干净检出构建 release APK（结构上杜绝本机 jniLibs/ocr 残留打进包，防止 v0.2.2 66 MB 事故重演）
+#   - 签名密钥全部走 GitHub Secrets，仅解码至 $RUNNER_TEMP 并在步骤结束（if: always()）即删；
+#     keystore.properties 永不进工作树，口令永不 echo / 不进日志
+#   - 产物在 CI 内过三道校验：apksigner 验签（仅打印证书 SHA-256 指纹，不打 DN）、
+#     apk-version-check（versionName/versionCode 同源 + 单调递增）、
+#     apk-artifact-check（index.html 同源 + lib/** & assets/ocr/** 白名单冻结 + ≤ 25 MB 上限）
+#   - CI 只 upload-artifact，不自动建 Release（发布动作由维护者在本地终端执行）
+name: release-build
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: '构建目标 ref（tag / branch / SHA，留空则取当前默认分支）'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+# ⛔ 不在 pull_request 上触发（fork PR 拿不到 secrets，且 PR 不应触及签名密钥）
+permissions:
+  contents: read
+
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # 固定版本（⛔ 不使用 latest；与 android/variables.gradle compileSdkVersion=36 同源）
+  ANDROID_COMPILE_SDK: '36'
+  ANDROID_BUILD_TOOLS: '36.0.0'
+
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout clean tree
+        uses: actions/checkout@v7
+        with:
+          # apk-version-check R2-b 单调性校验需要历史 tag
+          fetch-depth: 0
+          ref: ${{ inputs.ref || '' }}
+
+      - name: Self-proof clean Android source tree (A1)
+        run: |
+          set -euo pipefail
+          if [ -d android/app/src/main/jniLibs ]; then
+            echo "::error::干净检出不应存在 android/app/src/main/jniLibs"
+            exit 1
+          fi
+          if [ -d android/app/src/main/assets/ocr ]; then
+            echo "::error::干净检出不应存在 android/app/src/main/assets/ocr"
+            exit 1
+          fi
+          if [ -f android/keystore.properties ]; then
+            echo "::error::仓库内不应存在 android/keystore.properties"
+            exit 1
+          fi
+          echo "[A1] clean tree verified: jniLibs/ absent, assets/ocr/ absent, keystore.properties absent"
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Install pinned Android SDK platform & build-tools
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" \
+            "platforms;android-${ANDROID_COMPILE_SDK}" \
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+          test -x "$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build web bundle and verify consistency
+        run: |
+          set -euo pipefail
+          npm run build
+          git diff --exit-code index.html
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Decode signing keystore into RUNNER_TEMP (A3)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::缺少签名 Secrets（需配置 ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD）"
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/doc2md-release.keystore"
+          chmod 600 "$RUNNER_TEMP/doc2md-release.keystore"
+          test -s "$RUNNER_TEMP/doc2md-release.keystore"
+
+      - name: Assemble signed release APK
+        working-directory: android
+        env:
+          DOC2MD_KEYSTORE_PATH: ${{ runner.temp }}/doc2md-release.keystore
+          DOC2MD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          DOC2MD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          DOC2MD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          DOC2MD_REQUIRE_SIGNING: '1'
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Remove temporary keystore and verify clean worktree (A3)
+        if: always()
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/doc2md-release.keystore"
+          if [ -f android/keystore.properties ]; then
+            echo "::error::工作树出现 keystore.properties"
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::构建后工作树非干净"
+            git status --short
+            exit 1
+          fi
+
+      - name: Verify APK signature and print SHA-256 cert digest only (A2)
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/${ANDROID_BUILD_TOOLS}/apksigner"
+          "$APKSIGNER" verify --verbose "$APK"
+          # 仅输出可公开的证书 SHA-256 指纹，不打印 DN（防身份信息进入公开日志）
+          "$APKSIGNER" verify --print-certs "$APK" | grep -i "SHA-256 digest"
+
+      - name: Verify APK versionName / versionCode (A2)
+        run: |
+          node tools/apk-version-check.mjs \
+            --manifest android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml
+
+      - name: Verify APK artifact, native whitelist, and 25 MB cap (A4)
+        run: |
+          node tools/apk-artifact-check.mjs \
+            android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Compute artifact metadata and checksums (A5)
+        id: meta
+        run: |
+          set -euo pipefail
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          VER="$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+          VC="$(node -e "const v=JSON.parse(require('fs').readFileSync('package.json','utf8')).version.split('.').map(Number); console.log(v[0]*10000+v[1]*100+v[2]);")"
+          TAG_LABEL="${GITHUB_REF_NAME}"
+          if [[ "$TAG_LABEL" != v* ]]; then
+            TAG_LABEL="v${VER}"
+          fi
+          BYTES="$(stat -c%s "$APK")"
+          SHA="$(sha256sum "$APK" | awk '{print toupper($1)}')"
+          mkdir -p "$RUNNER_TEMP/release-out"
+          cp "$APK" "$RUNNER_TEMP/release-out/app-release.apk"
+          printf '%s  app-release.apk\n' "$SHA" > "$RUNNER_TEMP/release-out/SHA256SUMS.txt"
+          echo "artifact_name=doc2md-${TAG_LABEL}-vc${VC}-release-apk" >> "$GITHUB_OUTPUT"
+          echo "[A5] app-release.apk: ${BYTES} B / SHA-256 ${SHA}"
+          {
+            echo "### Release APK Artifact"
+            echo "- Ref: \`${TAG_LABEL}\` (version \`${VER}\` / versionCode \`${VC}\`)"
+            echo "- File: \`app-release.apk\` (${BYTES} B)"
+            echo "- SHA-256: \`${SHA}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload signed release APK artifact (A5 · release created manually by maintainer)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: |
+            ${{ runner.temp }}/release-out/app-release.apk
+            ${{ runner.temp }}/release-out/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error

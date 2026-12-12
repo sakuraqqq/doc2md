@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildZip } from '../tests/lib/zipio.mjs';
-import { APK_ENTRY, EXIT, checkApkArtifact, exitCodeFor } from './apk-artifact-check.mjs';
+import { APK_ENTRY, EXIT, checkApkArtifact, checkNativeWhitelist, exitCodeFor } from './apk-artifact-check.mjs';
 import { MANIFEST_REL, REGISTRY_REL, checkAndroidPermissions } from './android-permission-audit.mjs';
 import { checkApkVersion, checkVersionMonotonic, parseManifestVersion, versionCodeFrom } from './apk-version-check.mjs';
 
@@ -82,6 +82,45 @@ ok(
   'G1 三态退出码两两不同（0 通过 / 1 不同源 / 2 未验）—— 防"未验被当成通过"',
   codes[0] === EXIT.PASS && codes[1] === EXIT.MISMATCH && codes[2] === EXIT.UNVERIFIED && new Set(codes).size === 3,
   JSON.stringify(codes)
+);
+
+/* --- 卡 098 A4：lib/** 与 assets/ocr/** 白名单 + 25 MB 上限 --- */
+const apkExtraSo = mkApk('extra-so.apk', [
+  { name: APK_ENTRY, data: repoBuf },
+  { name: 'lib/arm64-v8a/libonnxruntime.so', data: Buffer.from('fake-so', 'utf8') },
+]);
+r = checkApkArtifact(apkExtraSo);
+ok(
+  'G1-A4 负例：包内多出 lib/** .so ⇒ mismatch 且点名文件',
+  r.status === 'mismatch' && /libonnxruntime\.so/.test(r.why || ''),
+  JSON.stringify(r.why)
+);
+
+const apkExtraOrt = mkApk('extra-ort.apk', [
+  { name: APK_ENTRY, data: repoBuf },
+  { name: 'assets/ocr/det-int8.ort', data: Buffer.from('fake-ort', 'utf8') },
+]);
+r = checkApkArtifact(apkExtraOrt);
+ok(
+  'G1-A4 负例：包内多出 assets/ocr/** .ort ⇒ mismatch 且点名文件',
+  r.status === 'mismatch' && /det-int8\.ort/.test(r.why || ''),
+  JSON.stringify(r.why)
+);
+
+r = checkApkArtifact(apkSame, { maxBytes: 1024 });
+ok(
+  'G1-A4 负例：APK 体积超上限 ⇒ mismatch 且点明超限',
+  r.status === 'mismatch' && /体积超出上限/.test(r.why || ''),
+  JSON.stringify(r.why)
+);
+
+const wlDrift = checkNativeWhitelist([{ name: 'lib/arm64-v8a/a.so', data: Buffer.from('1234', 'utf8') }], {
+  'lib/arm64-v8a/a.so': 99,
+});
+ok(
+  'G1-A4 负例：白名单内条目 size 漂移 ⇒ ok=false 且点名文件',
+  wlDrift.ok === false && /a\.so/.test(wlDrift.why || ''),
+  JSON.stringify(wlDrift.why)
 );
 
 /* ==================== G2：android-permission-audit ==================== */
