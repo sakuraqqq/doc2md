@@ -2532,7 +2532,6 @@ README §0.2 称同一份 47.4 MB 文件曾「**43 秒转完**」，而 §1 备�
    - **处置**：两个目录整体移出源树（归档 `.私档/卡/085/build-inputs/`，46,532,571 B 原样保留）→ 重建得 **20,359,048 B / `32EEFD07…`**，`lib/`+`assets/ocr/` 条目归零，两道 apk 守卫重跑 PASS → `gh release delete-asset` + `upload` 替换附件。
    - **防再犯**：① `RELEASE-CHECKLIST` 加硬前置「构建前确认 `android/app/src/main/{jniLibs,assets/ocr}` 不存在」；② 更根本是给 `apk-artifact-check` 补「包内 `lib/` 只允许白名单」，让**产物内容**而不只是 `index.html` 同源被守卫——⛔ 别指望 `.gitignore` 帮你守住构建输入。
 
-### 结论
-> 以下为当时实测（2026-12-12），非现况，引用前请现算
+### 处置与实测（2026-12-12）
 - 发布链路：tag `v0.2.2` = `154a7aa`；`tests` 48979085765 / `deploy-pages` 48979085799 均 success；线上 `402,344 B / 7957BB14…`，页脚 `doc2md v0.2.2`。
 - 产物：`index.html` **402,344 B / `7957BB14…`**；`app-release.apk` **20,359,048 B / `32EEFD07…`**（替换后的正品）。
