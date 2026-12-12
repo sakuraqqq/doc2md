@@ -122,7 +122,10 @@ jobs:
           DOC2MD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           DOC2MD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           DOC2MD_REQUIRE_SIGNING: '1'
-        run: ./gradlew assembleRelease --no-daemon
+        run: |
+          set -euo pipefail
+          chmod +x gradlew          # Windows 检出 / 索引里 gradlew 是 100644 ⇒ CI 上 ./gradlew 会 exit 126
+          ./gradlew assembleRelease --no-daemon
 
       - name: Remove temporary keystore and verify clean worktree (A3)
         if: always()
