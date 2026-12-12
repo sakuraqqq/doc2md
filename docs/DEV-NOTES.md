@@ -2524,3 +2524,15 @@ README §0.2 称同一份 47.4 MB 文件曾「**43 秒转完**」，而 §1 备�
 - 门禁：`node --test` **413/411/0/2** · `pwa-audit` **62/0** · `lint` 0/0 · `metrics` **37/1159/超限 0/0.5%**（before 37/1149）· `guard:css` **0 错** · `baseline-check` 5/5。
 - 产物：`index.html` **316,959 B / `913B9866…`**；debug APK **22,962,540 B / `FC8703CD…`**（包内 index 同源）；真机 **V2573A / Android 16 / WebView 157.0.8103.38**（安全区 38/18，appbar 98）。
 
+## 2026-12-12 · 发版 v0.2.2：`.gitignore` 挡不住 Gradle
+
+### 坑（现象 → 根因 → 防再犯）
+1. **释出的 `app-release.apk` 比历版大 45 MB（66,091,772 B vs ~20.3 MB）**：包内多出 `lib/*/{libopencv_java4,libonnxruntime*,libc++_shared}.so`（44 MB）与 `assets/ocr/{det-int8.ort,rec-int8.ort,inference.yml}`（2.6 MB）——全是**卡 085 止损后留在盘上**的 OCR 试验件（合计 46,532,571 B）。
+   - **根因**：`.gitignore` 里的 `/app/src/main/jniLibs/`、`/app/src/main/assets/ocr/` 只管 git，**Gradle 按目录约定打包**，照样把 `src/main/jniLibs` 与 `src/main/assets` 打进 APK；本机构建是唯一会受这个残留影响的形态（干净 clone / CI 都不会有这两个目录）⇒「本机过得去、产物却和仓库不同源」只在这一台机器上发生。
+   - **处置**：两个目录整体移出源树（归档 `.私档/卡/085/build-inputs/`，46,532,571 B 原样保留）→ 重建得 **20,359,048 B / `32EEFD07…`**，`lib/`+`assets/ocr/` 条目归零，两道 apk 守卫重跑 PASS → `gh release delete-asset` + `upload` 替换附件。
+   - **防再犯**：① `RELEASE-CHECKLIST` 加硬前置「构建前确认 `android/app/src/main/{jniLibs,assets/ocr}` 不存在」；② 更根本是给 `apk-artifact-check` 补「包内 `lib/` 只允许白名单」，让**产物内容**而不只是 `index.html` 同源被守卫——⛔ 别指望 `.gitignore` 帮你守住构建输入。
+
+### 结论
+> 以下为当时实测（2026-12-12），非现况，引用前请现算
+- 发布链路：tag `v0.2.2` = `154a7aa`；`tests` 48979085765 / `deploy-pages` 48979085799 均 success；线上 `402,344 B / 7957BB14…`，页脚 `doc2md v0.2.2`。
+- 产物：`index.html` **402,344 B / `7957BB14…`**；`app-release.apk` **20,359,048 B / `32EEFD07…`**（替换后的正品）。

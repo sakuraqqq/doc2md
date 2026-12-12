@@ -316,7 +316,7 @@
 
 ## v0.2.2 · 2026-12-12（**UI 收口发版**：087–095 批次 —— 结果卡/设置页/底部操作表 · 触觉 · 触屏与字号 · 启动页与无障碍）
 
-- **来源**：PR **#122**（标题 `chore(release): v0.2.2`）→ squash（合并后回填）· tag **v0.2.2**（用户侧执行，按 §2 顺序）
+- **来源**：PR **#122**（MERGED 2026-12-12T13:18:21Z）→ squash **154a7aa6846ebedd7560191b0104dd7b14d94155** / tag **v0.2.2**（同一提交，远端一致）
 - **本版内容**（091–095 为主，087–090 亦首次进入 Release）：
   - **结果卡 / 设置页 / 底部按钮 / 操作菜单**重做：底部操作表取代右上角小菜单；深色结果卡近不透明（α≥0.94）+ 页眉星位刻度盘 + 底部渐变遮罩（最后一张卡不再被压住）。
   - **触觉反馈**：`KEYBOARD_TAP`，四类节点（转换完成 / 复制 / 保存 / 多选 / 移除）+ 设置页开关，**无新增权限**。
@@ -339,11 +339,16 @@
   | index.html | **402,344 B** | **7957BB14B7DE2C3B1195A9EE41C97ACECEA9060EA6E28C84C36AA2FEF9231680** |
   | manifest.json | 730 B | D5B46A975B60640318252A39D4C83D2766A62E9A3E907E182945C7C89B858E98 |
   | sw.js | 4,936 B | 8F05C97C0E84DBA8DFFF64E93023F7E01D59BE59BE4BA96FF6E0D9BAA1E89DDF |
-  | app-debug.apk（debug） | **68,753,244 B** | **09D0C1E263375875EF16892BA501DD8405790C69C6EBCDF8FDD6D38993096495** |
-- **真机**：（用户侧执行，待回填 —— 安装后「设置 › 关于」应显示 `doc2md v0.2.2`）
+  | app-release.apk（发布件） | **20,359,048 B** | **32EEFD071F3F2333A020217A09147453F72255190D5AAA6D2DBC28AEA559ADC9** |
+- **发布动作**：用户终端 `check-pages-allowlist`（白名单 `branch:main` + `tag:v*` 通过）→ `git tag v0.2.2` + `git push origin v0.2.2` → `gradlew assembleRelease` → `gh release create`（notes = `docs/release-notes-v0.2.2.md`）。
+  - tag 侧 CI：`tests` run **48979085765 success**；`deploy-pages` run **48979085799 success**（2026-12-12 13:20:30 GMT 部署完成）
+  - main 侧 CI：`tests` run **48978910075 success**
+  - 线上回读：`verify-release-online` **绿** —— 402,344 B / `7957BB14…`，页脚 `doc2md v0.2.2`
+- **真机**：待维护者真机验证（安装后「设置 › 关于」应显示 `doc2md v0.2.2`；`versionCode 202`）
 - **观察期**：起点 = **线上真正上线时刻**（非 Release 创建时刻）。只观察 087–095 改动面：① 触屏点按无残留高亮 / 双击不缩放 ② 1.5×/2.0× 文字不裁 ③ 触觉开关有效 ④ 启动页对比与清晰度 ⑤ TalkBack 朗读。结束条件取先到：覆盖 / 反馈 / 到期（最长 3 天）。⛔ 不写「观察期通过，无问题」。
 - **备注**：
   - `BASELINE.json` 的 `released` / `online` **仍指 v0.2.1** —— 本 PR 不动基线数字；tag 打上并按 §2 推送后再回写（`baseline-check` 从 tag blob 现算，提前改会红）。
+  - **发布过程中修掉一个产物缺陷**：首次上传的 `app-release.apk` 为 **66,091,772 B** —— 卡 085 遗留的 `android/app/src/main/jniLibs/` 与 `assets/ocr/`（共 46,532,571 B）虽被 `.gitignore` 忽略，**仍被 Gradle 打进包**。处置：把两个目录移出源树（归档到私档）→ 重新构建得 **20,359,048 B**，两道 apk 守卫重跑 PASS，`gh release delete-asset` + `upload` 替换附件（当前 Release 附件 = 20,359,048 B / `32EEFD07…`）。⛔ 待办：把「构建前确认这两个目录不存在」写进 `RELEASE-CHECKLIST`（防再犯）。
   - 版本口径：`versionCode = major*10000 + minor*100 + patch` ⇒ 0.2.2 = **202**；tag 不移动、不重建。
 
 ## v0.2.1 · 2026-10-21（**卡 058 R2 二轮复验退回重修**：结构预算 / 单行切段 / 引用定义跨段）
