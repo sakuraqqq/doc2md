@@ -722,7 +722,7 @@ V6-2 / V6-3 按实测真值收敛为**现状锁 + 规范偏差登记**（见 §7
 | Z6-10 | **卡片外观统一**：设置页行分组由 `.list` 容器裁圆角；行自身边框/四角必须为 0 | 运行时 DOM | ✅ 绿（**先红**：`设置页行分组容器不足（应为 历史/反馈/关于 各一个）：0`） |
 | Z6-11 | ⭐ **monochrome / Splash 不得来自默认模板**（对抗测试 F1/P0 守卫）：① `drawable-v24/ic_launcher_foreground.xml`（Android Studio 机器人模板）**不存在**；② monochrome 不含机器人路径特征（`M66.94,46.02`/`62.94,56.92`/`45.06,56.92`）且 pathData 长度 ≠ 642；③ 深浅两套 `styles.xml` 的 `windowSplashScreenAnimatedIcon` 必须指向 `@mipmap/ic_launcher_foreground`（真图标），**不得**是 `@drawable/ic_launcher_foreground` | 源码静态 | ✅ 绿（**返工 R1**；旧状态会红：模板存在 + monochrome 逐字节等于机器人路径） |
 
-Z6-11 以 monochrome XML 整文件和五档 Splash 前景 PNG 的 SHA256 作内容级冻结，规范化 `pathData` 用于诊断。
+Z6-11 以 monochrome XML 整文件和五档前景 PNG 的 SHA256 作内容级冻结，规范化 `pathData` 用于诊断。（**2026-12-12 卡 095 A11 维护者拍板**：桌面图标与 monochrome 保持 v8/078 冻结指纹与 `pathData`（候选 v9 留档不采用），Z6-11 仅过户 Splash 一条为 288dp 双主题专用 `@drawable/ic_splash_mark`（浅色矢量 + 深色 1152×1152 PNG）与两份 Splash 文件 SHA256 锁，等强度保留防机器人模板与换回旧 Splash 引用必红检查，见卡 095 A10/A11。）
 
 **用户 2026-10-18 真机反馈的三处校正**（同批落地，均由断言锁住）：
 1. **「错误报告」的定义校正** —— 用户原话：「我想的是点错误报告后会下载一个 app 的日志文件。跳转的话 github issue 一个就够了」⇒ 反馈组改为「导出诊断日志 + 单一 GitHub Issues 入口」（原先两个都是跳转链接，其中"错误报告"跳的是 `issues/new`，属实现方对 A6 的误读）。日志只收版本/平台/错误文案/耗时，**不收文件名与内容**（隐私裁量写进代码注释与 Z6-8）。
@@ -1680,3 +1680,15 @@ line2
 | 094-A4 | `.sextant .sx-lock text` 保留 `'α ORI'` 且渲染字号 ≥ 9px；`.results-count` `fontFamily` 不含等宽字体且保留 `tabular-nums`。 |
 | 094-A5/A6 | 1.0×/1.5×/2.0× 三档与宽字体（渲染宽度 ≥+10%）下，`navLabel`/`appbarTitle`/`rowName`/`meta`/`preview`/`seg`/`row` 7 探针 `clipX`/`clipY` 全为 `false`，`.row-name` 列宽 ≥ 40px，1.0× `.seg-btn` 高度保持 48px；负例将 `.meta` 退回 `nowrap + min-width: auto` 在 1.5× 下必触发 `clipX=true`。 |
 | 094-A7 | 320×640 视口下转换（空态/结果态）、文件、设置、阅读器五场景 `documentElement.scrollWidth <= 320`（无整页横向滚动）。 |
+
+### 卡 095 UI 收尾：验证面四项、Splash 专用资源与图标回滚 v8（`B063` + `B064` + `A11` + `A0`）
+
+覆盖 A0（`docs/DEV-NOTES.md` 时效横幅 + 4 个结论块时点标注 + 收录规则纯增）、A11（桌面图标五档与 monochrome 回滚至 v8/078 冻结基线，恢复 5 档 `ic_launcher_background.png`、`@mipmap/ic_launcher_background` 与 `#FFFFFF` 原值；v9 候选留档不采用）、A2/A3（B063+B064 浅色 288dp 专用矢量 `drawable/ic_splash_mark.xml` `#2F5EA8` on `#FFFFFF` 6.39:1 与深色原生 288dp@xxxhdpi `drawable-night-nodpi/ic_splash_mark.png` 1152×1152 `#FFFFFF` on `#0F1115` 18.90:1，规避 vivo StartingWindow 矢量反色并消除 108dp 栅格 2.67× 放大）、A4（全量 icon-only 控件 `aria-label`、复选/开关态与 `role="status"` + 删属性负例）、A5（360×800 / 800×360 / 673×841 零横滚、零重叠、底栏不遮末项）、A6（200 条历史记录完整渲染与往返滚动无报错无塌陷）、A7（键盘避让与 `scroll-padding-bottom` 焦点防遮挡）及 A10（Z6-11 过户负例与回滚成对验证）。
+
+| 编号 | 断言 |
+|---|---|
+| 095-A11/A2/A3/A10 | `values/ic_launcher_background.xml === '#FFFFFF'`，两份 `mipmap-anydpi-v26/*.xml` 引用 `@mipmap/ic_launcher_background` / `@mipmap/ic_launcher_foreground` / `@drawable/ic_launcher_monochrome`，5 档 `ic_launcher_background.png` 完整恢复，xxxhdpi 前景与 monochrome SHA256 精确匹配 078/v8 冻结值且不残留 v9 指纹；浅色 `drawable/ic_splash_mark.xml` 为 288dp 矢量（6.39:1 ≥3:1）、深色 `drawable-night-nodpi/ic_splash_mark.png` 为 1152×1152 原生 288dp PNG（18.90:1 ≥4.5:1）；A10 负例禁止退回 `@mipmap/ic_launcher_foreground`；A0 校验 `docs/DEV-NOTES.md` 时效横幅、4 个结论块时点标注与历史门禁数未删。 |
+| 095-A4 | 全量巡检 15 类 icon-only 控件（含 `#filesSearchBtn`/`#selectAll`/`.row-select`/`.row-menu-btn`/`#batchClose`/`.file-share`/`.row-action.icon-only`/`#hapticSwitch`/`#keepHistorySwitch`/搜索页与查看器按钮）均有非空 `aria-label`；复选框原生 `checked` 与开关 `role="switch"`/`aria-checked` 可读；`#status` 与 `#toast` 均带 `role="status"`；删掉 `#filesSearchBtn` 的 `aria-label` 负例必红。 |
+| 095-A5 | `360×800`、`800×360`（横屏）与 `673×841`（折叠展开）三视口下，转换/文件/设置/查看器四场景 `documentElement.scrollWidth <= innerWidth`、可见卡片/行/控件两两零重叠、滚到底时末个可点元素不被 `.navbar`/`#dropzone` 遮挡。 |
+| 095-A6 | 注入 200 条历史记录后完整渲染 200 行 `.file-row`，滚至底部再滚回顶部无 `pageerror`、首尾行高度 ≥60px 无塌陷（5s 甩动 rAF p95 与长任务实测见回执）。 |
+| 095-A7 | `html` 配置 `scroll-padding-bottom >= 64px`；打开搜索页并将可视视口缩至 400px（模拟软键盘）时聚焦的 `#searchPageInput` 底边 `<= visualViewport.height`；恢复视口并关闭后 `scrollHeight` 精确复原无底部空白。 |

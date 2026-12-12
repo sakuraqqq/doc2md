@@ -6790,6 +6790,9 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
           }
         };
 
+        /* 卡 095 A11（2026-12-12 维护者拍板）：图标五档前景与 monochrome 回滚至 v8（078 冻结指纹 + pathData），
+         * Z6-11 仅过户 Splash 一条为 288dp 双主题专用 @drawable/ic_splash_mark（浅色矢量 + 深色 1152×1152 PNG，
+         * 消除 108dp 栅格 2.67× 放大并规避 vivo StartingWindow 矢量反色）；保留全量字节锁与防机器人模板检查。 */
         const monoFile = 'drawable/ic_launcher_monochrome.xml';
         const monoBytes = checkBytes(monoFile, '6da7a1d97f38917636136cd3dd084a03cdc4bf8fcfec30f2e2b87b80feb933db');
         const foregroundHashes = {
@@ -6802,6 +6805,8 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
         for (const [density, expected] of Object.entries(foregroundHashes)) {
           checkBytes(`mipmap-${density}/ic_launcher_foreground.png`, expected);
         }
+        checkBytes('drawable/ic_splash_mark.xml', '6078dc3bde729335bd4db06bd9b536dc56bb82426a65c4463e355836f09789e8');
+        checkBytes('drawable-night-nodpi/ic_splash_mark.png', '85bafe73b98f88c8fb96911b843a7bc535b0705ee19e1dc72fbb00107f932e84');
 
         // 先收集诊断，确保字节锁和旧断言同时失败时也能看到所有线索。
         const legacy = nodePath.join(RES, 'drawable-v24', 'ic_launcher_foreground.xml');
@@ -6826,7 +6831,8 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
           diagnose(() => {
             const styles = fs.readFileSync(nodePath.join(RES, f, 'styles.xml'), 'utf8');
             diagnose(() => assert.ok(!/@drawable\/ic_launcher_foreground</.test(styles), f + '/styles.xml 的 Splash 仍引用 @drawable/ic_launcher_foreground（会命中模板）'));
-            diagnose(() => assert.match(styles, /windowSplashScreenAnimatedIcon">@mipmap\/ic_launcher_foreground</, f + '/styles.xml 的 Splash 没有引用 mipmap 真图标'));
+            diagnose(() => assert.ok(!/@mipmap\/ic_launcher_foreground</.test(styles), f + '/styles.xml 的 Splash 仍引用 108dp 栅格 @mipmap/ic_launcher_foreground（会放大 2.67× 发虚）'));
+            diagnose(() => assert.match(styles, /windowSplashScreenAnimatedIcon">@drawable\/ic_splash_mark</, f + '/styles.xml 的 Splash 没有引用专用双主题矢量 @drawable/ic_splash_mark'));
           });
         }
 
@@ -12886,6 +12892,366 @@ test('卡 094 触屏质感三修与字号/字体适配', async (t) => {
         await p320.click('#mdViewerClose');
       } finally {
         await p320.close();
+      }
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});
+
+/* ── 卡 095：UI 收尾 —— 验证面四项（A4-A7）+ 图标/Splash 资源（B063+B064+B069）+ Z6-11 过户负例（A10）── */
+test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）', async (t) => {
+  const RES = nodePath.join(ROOT, 'android', 'app', 'src', 'main', 'res');
+  const parseColorHex = (raw) => {
+    const clean = String(raw || '').trim().replace(/^#/, '');
+    const hex = clean.length === 8 ? clean.slice(2) : clean;
+    assert.match(hex, /^[0-9a-f]{6}$/i, `非法颜色值：${raw}`);
+    const n = parseInt(hex, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const wcagContrast = (a, b) => {
+    const lum = (rgb) => {
+      const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+    };
+    const l1 = lum(parseColorHex(a));
+    const l2 = lum(parseColorHex(b));
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+
+  await t.test('095-A11/A2/A3/A10 图标回滚 v8（078 冻结基线）、双主题 288dp Splash 对比度、A10 负例与 A0 守卫', () => {
+    // A11: 桌面图标回滚至 v8（078 冻结基线），恢复 5 档背景 PNG、@mipmap/ic_launcher_background 引用与 #FFFFFF 原值
+    const bgColorXml = fs.readFileSync(nodePath.join(RES, 'values', 'ic_launcher_background.xml'), 'utf8');
+    const bgHex = (bgColorXml.match(/name="ic_launcher_background">([^<]+)</) || [])[1]?.trim();
+    assert.equal(bgHex?.toUpperCase(), '#FFFFFF', 'values/ic_launcher_background.xml 须恢复原值 #FFFFFF');
+    for (const xmlName of ['ic_launcher.xml', 'ic_launcher_round.xml']) {
+      const adaptive = fs.readFileSync(nodePath.join(RES, 'mipmap-anydpi-v26', xmlName), 'utf8');
+      assert.match(adaptive, /<background\s+android:drawable="@mipmap\/ic_launcher_background"/, `${xmlName} 背景须恢复指向 @mipmap/ic_launcher_background`);
+      assert.match(adaptive, /<foreground\s+android:drawable="@mipmap\/ic_launcher_foreground"/, `${xmlName} 前景须指向 @mipmap/ic_launcher_foreground`);
+      assert.match(adaptive, /<monochrome\s+android:drawable="@drawable\/ic_launcher_monochrome"/, `${xmlName} 单色须指向 @drawable/ic_launcher_monochrome`);
+    }
+    for (const d of ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+      assert.equal(fs.existsSync(nodePath.join(RES, `mipmap-${d}`, 'ic_launcher_background.png')), true, `v8 背景 mipmap-${d}/ic_launcher_background.png 须恢复存在`);
+    }
+    const curXxx = sha256(nodePath.join(RES, 'mipmap-xxxhdpi', 'ic_launcher_foreground.png'));
+    const curMono = sha256(nodePath.join(RES, 'drawable', 'ic_launcher_monochrome.xml'));
+    assert.equal(curXxx, 'e8e7e54fb2916ebfd6d967976684426e5bd7f98220e513d209c73e3a900840a4', 'A11：xxxhdpi 前景须匹配 v8（078 冻结指纹）');
+    assert.equal(curMono, '6da7a1d97f38917636136cd3dd084a03cdc4bf8fcfec30f2e2b87b80feb933db', 'A11：monochrome 须匹配 v8（078 冻结指纹）');
+    assert.notEqual(curXxx, 'c67e5e5cf28af11c5be7b41771cce29b8252d79043f5b8bb75960065cd6cd12b', 'A11：xxxhdpi 前景不可残留 v9 候选指纹');
+    assert.notEqual(curMono, '4f3754bfd5b0470ec2a98a4728038c6adf3b5e6cad33b2347ae66da0674a30c4', 'A11：monochrome 不可残留 v9 候选指纹');
+
+    // A2/A3: 浅色 288dp 矢量 (#2F5EA8 on #FFFFFF ≥3:1) + 深色原生 288dp@xxxhdpi PNG (1152×1152 #FFFFFF on #0F1115 ≥4.5:1，规避 vivo StartingWindow 矢量反色)
+    const lightStyles = fs.readFileSync(nodePath.join(RES, 'values', 'styles.xml'), 'utf8');
+    const darkStyles = fs.readFileSync(nodePath.join(RES, 'values-night', 'styles.xml'), 'utf8');
+    const lightBg = (lightStyles.match(/windowSplashScreenBackground">([^<]+)</) || [])[1]?.trim();
+    const darkBg = (darkStyles.match(/windowSplashScreenBackground">([^<]+)</) || [])[1]?.trim();
+    const splashLightXml = fs.readFileSync(nodePath.join(RES, 'drawable', 'ic_splash_mark.xml'), 'utf8');
+    assert.match(splashLightXml, /android:width="288dp"/, '浅色 Splash 须为 288dp 专用矢量');
+    assert.match(splashLightXml, /android:height="288dp"/, '浅色 Splash 须为 288dp 专用矢量');
+    assert.match(splashLightXml, /android:viewportWidth="288"/, '浅色 Splash viewportWidth 须为 288');
+    assert.match(splashLightXml, /android:viewportHeight="288"/, '浅色 Splash viewportHeight 须为 288');
+    const splashDarkPng = fs.readFileSync(nodePath.join(RES, 'drawable-night-nodpi', 'ic_splash_mark.png'));
+    assert.equal(splashDarkPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', '深色 Splash 须为合法 PNG');
+    assert.equal(splashDarkPng.readUInt32BE(16), 1152, '深色 Splash 宽须为 1152px（288dp@xxxhdpi，零 2.67× 放大）');
+    assert.equal(splashDarkPng.readUInt32BE(20), 1152, '深色 Splash 高须为 1152px（288dp@xxxhdpi，零 2.67× 放大）');
+    const splashLightFill = (splashLightXml.match(/android:fillColor="([^"]+)"/) || [])[1];
+    const lightContrast = wcagContrast(splashLightFill, lightBg);
+    const darkContrast = wcagContrast('#FFFFFF', darkBg);
+    assert.ok(lightContrast >= 3.0, `浅色 Splash 对比度不足 3:1（${splashLightFill} on ${lightBg} = ${lightContrast.toFixed(2)}:1）`);
+    assert.ok(darkContrast >= 4.5, `深色 Splash 对比度不足 4.5:1（#FFFFFF on ${darkBg} = ${darkContrast.toFixed(2)}:1）`);
+
+    // A10 负例：Splash 不可退回旧 108dp 栅格引用
+    assert.equal(/@mipmap\/ic_launcher_foreground</.test(lightStyles), false, 'A10 负例：浅色 Splash 不可退回 108dp 栅格');
+    assert.equal(/@mipmap\/ic_launcher_foreground</.test(darkStyles), false, 'A10 负例：深色 Splash 不可退回 108dp 栅格');
+
+    // A0（docs/DEV-NOTES.md 漂移源治理）：时效横幅 + 4 个结论块时点标注 + 收录规则 + 历史数字未删
+    const devNotes = fs.readFileSync(nodePath.join(ROOT, 'docs', 'DEV-NOTES.md'), 'utf8');
+    const devLines = devNotes.split(/\r?\n/);
+    assert.ok(devNotes.includes('时效横幅（最后更新：2026-11-19'), 'A0-1：DEV-NOTES.md 缺顶部时效横幅');
+    assert.ok(devNotes.includes('不再写入会过期的现况数字'), 'A0-3：DEV-NOTES.md 收录规则缺禁写现况数字条');
+    assert.equal(devLines.filter((l) => /^> 以下为当时实测（\d{4}-\d{2}-\d{2}），非现况，引用前请现算$/.test(l)).length, 4, 'A0-2：4 个 ### 结论块均须带时点标注');
+    assert.equal(devLines.filter((l) => /\d+\/\d+\/\d+\/\d+/.test(l)).length, 30, 'A0-4：历史门禁数行不可删改（期望 30）');
+    assert.equal(devLines.filter((l) => /^### 结论/.test(l)).length, 4, 'A0-4：历史 ### 结论块数不可变（期望 4）');
+  });
+
+  const { chromium } = await import('playwright');
+  const server = await startServer(ROOT);
+  const browser = await launchBrowser(chromium);
+  const setupHistoryMock = async (page, count) => {
+    const now = Date.now();
+    const records = Array.from({ length: count }, (_, i) => ({
+      id: `rec-095-${i + 1}`,
+      name: `样例_${String(i + 1).padStart(3, '0')}_文档测试.md`,
+      uri: `content://io.github.sakuraqqq.doc2md/mock/${i + 1}`,
+      bytes: 1024 + i * 19,
+      kind: i % 10 === 0 ? 'zip' : 'md',
+      mime: i % 10 === 0 ? 'application/zip' : 'text/markdown',
+      createdAt: now - i * 60000,
+    }));
+    await page.addInitScript((recs) => {
+      const state = { keepHistory: true, records: recs };
+      window.Capacitor = {
+        isNativePlatform: () => true,
+        getPlatform: () => 'android',
+        Plugins: {
+          Doc2mdNative: {
+            historySupport: async () => ({ supported: true, sdkInt: 34, reason: 'mock' }),
+            historyLoad: async () => ({ ok: true, json: JSON.stringify({ schemaVersion: 1, ...state }) }),
+            historySave: async ({ json }) => {
+              const p = JSON.parse(json);
+              state.keepHistory = p.keepHistory;
+              state.records = p.records;
+              return { ok: true };
+            },
+            historyCheck: async ({ uris }) => ({
+              ok: true,
+              results: uris.map((uri, idx) => ({ uri, exists: idx !== 1 })),
+            }),
+            readContentUri: async () => ({ ok: true, text: '# Heading\n\nBody text\n', truncated: false }),
+            hapticTap: async () => ({ ok: true, performed: true }),
+          },
+        },
+      };
+    }, records);
+  };
+
+  try {
+    await t.test('095-A4 TalkBack 可访问性：icon-only 控件全量 aria-label、复选/开关态、role=status 与负例必红', async () => {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      try {
+        await setupHistoryMock(page, 3);
+        await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+        await page.setInputFiles('#fileInput', [
+          { name: 'alpha.txt', mimeType: 'text/plain', buffer: Buffer.from('alpha body') },
+          { name: 'beta.txt', mimeType: 'text/plain', buffer: Buffer.from('beta body') },
+        ]);
+        await page.waitForSelector('.result-row');
+        await page.click('.result-row .row-select');
+        await page.waitForSelector('#batchBar:not([hidden])');
+        const batchChecked = await page.evaluate(() => ({
+          cbChecked: document.querySelector('.result-row .row-select')?.checked,
+          batchCloseLabel: (document.getElementById('batchClose')?.getAttribute('aria-label') || '').trim(),
+        }));
+        assert.equal(batchChecked.cbChecked, true, '复选框选中态应可由原生 checked 读出');
+        assert.ok(batchChecked.batchCloseLabel.length > 0, '#batchClose 须有非空 aria-label');
+        await page.click('#batchClose');
+        await page.click('#tab-files');
+        await page.waitForSelector('.file-row');
+
+        const auditIconOnly = () => page.evaluate(() => {
+          const selectors = [
+            '#filesSearchBtn',
+            '#selectAll',
+            '.result-row .row-select',
+            '.result-row .row-menu-btn',
+            '#batchClose',
+            '.file-share',
+            '.file-row .row-action.icon-only',
+            '#hapticSwitch',
+            '#keepHistorySwitch',
+            '#searchPageBack',
+            '#searchPageInput',
+            '#searchPageClear',
+            '#mdViewerClose',
+            '#mdViewerCopy',
+            '#mdViewerDownload',
+          ];
+          const missing = [];
+          let checked = 0;
+          for (const sel of selectors) {
+            const els = [...document.querySelectorAll(sel)];
+            if (!els.length) missing.push({ sel, reason: 'not-found' });
+            for (const el of els) {
+              checked += 1;
+              const lbl = (el.getAttribute('aria-label') || '').trim();
+              if (!lbl) missing.push({ sel, id: el.id, cls: el.className, reason: 'empty-aria-label' });
+            }
+          }
+          const cb = document.querySelector('.result-row .row-select');
+          const switches = [...document.querySelectorAll('button.switch[role="switch"]')];
+          const statusOk = document.getElementById('status')?.getAttribute('role') === 'status';
+          return {
+            checked,
+            missing,
+            switchesOk: switches.length >= 2 && switches.every((s) => ['true', 'false'].includes(s.getAttribute('aria-checked'))),
+            statusOk,
+          };
+        });
+
+        const res = await auditIconOnly();
+        assert.ok(res.checked >= 15, `icon-only 巡检控件数不足：${res.checked}`);
+        assert.deepEqual(res.missing, [], '存在缺失 aria-label 的控件：' + JSON.stringify(res.missing));
+        assert.equal(res.switchesOk, true, '开关须带 role="switch" 与合法 aria-checked');
+        assert.equal(res.statusOk, true, '#status 须具备 role="status"');
+
+        // 触发 toast 验证 role="status"
+        await page.click('#tab-convert');
+        await page.locator('.result-row .row-preview').first().click();
+        await page.waitForSelector('#mdViewer:not([hidden])');
+        await page.click('#mdViewerCopy');
+        await page.waitForSelector('#toast');
+        const toastRole = await page.getAttribute('#toast', 'role');
+        assert.equal(toastRole, 'status', '#toast 须具备 role="status"');
+        await page.click('#mdViewerClose');
+
+        // 负例：删掉任一 icon-only 控件的 aria-label ⇒ 巡检必红
+        await page.evaluate(() => document.getElementById('filesSearchBtn')?.removeAttribute('aria-label'));
+        const neg = await auditIconOnly();
+        assert.ok(neg.missing.some((m) => m.sel === '#filesSearchBtn' && m.reason === 'empty-aria-label'),
+          'A4 负例未红：删掉 #filesSearchBtn 的 aria-label 后巡检未检出');
+      } finally {
+        await page.close();
+      }
+    });
+
+    await t.test('095-A5 横屏（800×360）、折叠展开（673×841）与 360×800：零横滚、零重叠、底栏不遮末项', async () => {
+      const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true });
+      try {
+        await setupHistoryMock(page, 6);
+        await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+        await page.setInputFiles('#fileInput', [
+          { name: 'one.txt', mimeType: 'text/plain', buffer: Buffer.from('one') },
+          { name: 'two.txt', mimeType: 'text/plain', buffer: Buffer.from('two') },
+        ]);
+        await page.waitForSelector('.result-row');
+
+        for (const vp of [
+          { width: 360, height: 800 },
+          { width: 800, height: 360 },
+          { width: 673, height: 841 },
+        ]) {
+          await page.setViewportSize(vp);
+          for (const tab of ['convert', 'files', 'settings']) {
+            await page.click(`#tab-${tab}`);
+            await page.waitForTimeout(160);
+            const r = await page.evaluate((tabName) => {
+              const sw = document.documentElement.scrollWidth;
+              const vw = window.innerWidth;
+              const vh = window.innerHeight;
+              const panel = document.getElementById(`panel-${tabName}`);
+              window.scrollTo(0, document.documentElement.scrollHeight);
+              const nav = document.querySelector('.navbar')?.getBoundingClientRect();
+              const drop = document.getElementById('dropzone');
+              const dropVis = drop && getComputedStyle(drop).display !== 'none' && drop.getBoundingClientRect().height > 0;
+              const dropRect = dropVis ? drop.getBoundingClientRect() : null;
+              const obstacleTop = Math.min(nav ? nav.top : vh, dropRect ? dropRect.top : vh);
+              const clickables = [...panel.querySelectorAll('button, a[href], input:not([hidden])')].filter((el) => {
+                if (el.closest('#dropzone') || el.hidden || el.closest('[hidden]')) return false;
+                const cs = getComputedStyle(el);
+                if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+              });
+              const last = clickables[clickables.length - 1]?.getBoundingClientRect() || null;
+              const items = [...panel.querySelectorAll('.result-row, .file-row, .list > .row, .seg-btn')].filter((el) => {
+                if (el.hidden || el.closest('[hidden]')) return false;
+                const rect = el.getBoundingClientRect();
+                return rect.width > 0 && rect.height > 0;
+              });
+              let overlaps = 0;
+              for (let i = 0; i < items.length; i += 1) {
+                const a = items[i].getBoundingClientRect();
+                for (let j = i + 1; j < items.length; j += 1) {
+                  if (items[i].contains(items[j]) || items[j].contains(items[i])) continue;
+                  const b = items[j].getBoundingClientRect();
+                  if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) {
+                    overlaps += 1;
+                  }
+                }
+              }
+              window.scrollTo(0, 0);
+              return { sw, vw, overlaps, lastCovered: last ? last.bottom > obstacleTop + 1 : false };
+            }, tab);
+            assert.ok(r.sw <= r.vw, `${vp.width}×${vp.height} [${tab}] 出现横滚：${r.sw} > ${r.vw}`);
+            assert.equal(r.overlaps, 0, `${vp.width}×${vp.height} [${tab}] 出现元素重叠：${r.overlaps}`);
+            assert.equal(r.lastCovered, false, `${vp.width}×${vp.height} [${tab}] 末项被底栏/CTA 遮挡`);
+          }
+          await page.click('#tab-convert');
+          await page.locator('.result-row .row-preview').first().click();
+          await page.waitForSelector('#mdViewer:not([hidden])');
+          const vr = await page.evaluate(() => {
+            const bar = document.querySelector('.md-viewer-bar').getBoundingClientRect();
+            const body = document.querySelector('.md-viewer-body').getBoundingClientRect();
+            const foot = document.querySelector('.md-viewer-foot').getBoundingClientRect();
+            return { sw: document.documentElement.scrollWidth, vw: window.innerWidth, overlap: bar.bottom > body.top + 1 || body.bottom > foot.top + 1, bodyH: body.height };
+          });
+          assert.ok(vr.sw <= vr.vw, `${vp.width}×${vp.height} [viewer] 横滚：${vr.sw} > ${vr.vw}`);
+          assert.equal(vr.overlap, false, `${vp.width}×${vp.height} [viewer] 顶栏/正文/底栏重叠`);
+          assert.ok(vr.bodyH >= 120, `${vp.width}×${vp.height} [viewer] 正文区高度异常：${vr.bodyH}`);
+          await page.click('#mdViewerClose');
+        }
+      } finally {
+        await page.close();
+      }
+    });
+
+    await t.test('095-A6 长列表 200 条历史记录完整渲染与往返滚动无报错、零布局塌陷', async () => {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      try {
+        await setupHistoryMock(page, 200);
+        await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+        await page.click('#tab-files');
+        await page.waitForSelector('#filesList .file-row');
+        const stats = await page.evaluate(async () => {
+          const rows = document.querySelectorAll('#filesList .file-row');
+          const maxY = document.documentElement.scrollHeight - window.innerHeight;
+          window.scrollTo(0, maxY);
+          await new Promise((r) => requestAnimationFrame(r));
+          const atBottom = window.scrollY;
+          window.scrollTo(0, 0);
+          await new Promise((r) => requestAnimationFrame(r));
+          const atTop = window.scrollY;
+          const firstH = rows[0]?.getBoundingClientRect().height || 0;
+          const lastH = rows[rows.length - 1]?.getBoundingClientRect().height || 0;
+          return { count: rows.length, maxY, atBottom, atTop, firstH, lastH };
+        });
+        assert.equal(stats.count, 200, `期望渲染 200 条历史，实得 ${stats.count}`);
+        assert.ok(stats.maxY > 8000 && stats.atBottom > 8000, '长列表滚动高度异常：' + JSON.stringify(stats));
+        assert.equal(stats.atTop, 0, '滚回顶部后 scrollY 应复原为 0');
+        assert.ok(stats.firstH >= 60 && stats.lastH >= 60, '首尾行高度塌陷：' + JSON.stringify(stats));
+        assert.deepEqual(errors, [], '200 条列表滚动期间出现异常：' + errors.join('; '));
+      } finally {
+        await page.close();
+      }
+    });
+
+    await t.test('095-A7 键盘避让与焦点防遮挡：搜索输入框在视口缩小时可见、收起后高度复原且底栏不遮挡', async () => {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      try {
+        await setupHistoryMock(page, 10);
+        await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+        await page.click('#tab-files');
+        await page.waitForSelector('.file-row');
+        const beforeH = await page.evaluate(() => ({
+          scrollH: document.documentElement.scrollHeight,
+          scrollPadBottom: getComputedStyle(document.documentElement).scrollPaddingBottom,
+        }));
+        assert.ok(parseFloat(beforeH.scrollPadBottom) >= 64, 'html 须配置 scroll-padding-bottom 避让底栏：' + beforeH.scrollPadBottom);
+
+        await page.click('#filesSearchBtn');
+        await page.waitForSelector('#searchPage:not([hidden])');
+        // 模拟软键盘弹出使可视视口收窄至 400px
+        await page.setViewportSize({ width: 390, height: 400 });
+        await page.waitForTimeout(80);
+        const openState = await page.evaluate(() => {
+          const inp = document.getElementById('searchPageInput');
+          const r = inp.getBoundingClientRect();
+          const vvH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+          return { focused: document.activeElement === inp, bottom: r.bottom, vvH };
+        });
+        assert.equal(openState.focused, true, '打开搜索页后输入框应获焦');
+        assert.ok(openState.bottom <= openState.vvH, `软键盘弹出时焦点输入框底边越界：${openState.bottom} > ${openState.vvH}`);
+
+        // 模拟键盘收起并关闭搜索页，验证 scrollHeight 复原（无底部残留空白）
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.click('#searchPageBack');
+        await page.waitForTimeout(80);
+        const afterH = await page.evaluate(() => document.documentElement.scrollHeight);
+        assert.equal(afterH, beforeH.scrollH, `键盘收起后 scrollHeight 未复原：${afterH} ≠ ${beforeH.scrollH}`);
+      } finally {
+        await page.close();
       }
     });
   } finally {

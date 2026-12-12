@@ -87,7 +87,7 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   [hidden] { display: none !important; }
   html, body { height: 100%; overscroll-behavior: contain; }
-  html { background: var(--bg); }   /* 天空层 z-index:-1 ⇒ 由 html 兜底色，body 透出 */
+  html { background: var(--bg); scroll-padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px); }   /* 天空层 z-index:-1 ⇒ 由 html 兜底色，body 透出；卡 095 补 scroll-padding-bottom 防键盘/读屏焦点被底栏遮挡 */
   body {
     margin: 0; background: transparent; color: var(--ink);
     font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
@@ -1426,7 +1426,7 @@
       </div>
       <button type="button" class="session-result" id="sessionResult" hidden></button>
       <div class="results-selectbar">
-        <label class="results-selectall"><input type="checkbox" id="selectAll"><span>已选择 <b id="selectedCount">0</b> 个</span></label>
+        <label class="results-selectall"><input type="checkbox" id="selectAll" aria-label="全选结果"><span>已选择 <b id="selectedCount">0</b> 个</span></label>
         <button type="button" class="linkbtn" id="selectAllBtn">全选</button>
       </div>
       <div id="results" class="results-list"></div>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 卡 095 / B063+B064：浅色启动页专用 288dp 矢量图标（品牌蓝 #2F5EA8 on #FFFFFF，对比 6.39:1；零 2.67x 栅格放大）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+    <path
+        android:fillColor="#FF2F5EA8"
+        android:fillType="nonZero"
+        android:pathData="M82.4,76.8 H121.04 L144,133.33 L166.96,76.8 H205.6 V211.2 H166.96 V152.71 L158.56,169.2 H129.44 L121.04,152.71 V211.2 H82.4 Z" />
+</vector>
