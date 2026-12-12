@@ -156,13 +156,13 @@
 > 同一 URL 出现在 href 之外（fetch / import / src / 普通字符串）**照样判违约**；白名单域名集**一个没加**。
 > 授权 = 用户 2026-10-18 拍板「选 1」（卡 056 门面三 Tab 带来设置页外链）；登记见 §6 **T-8**。
 
-离线契约包括源码检查与 H7 B091 的 SW 事件模拟，均无需浏览器。H3-H6 锁定分段缓存的清单及预缓存方式。卡 058 起 PRECACHE 版本为 v5。
+离线契约包括源码检查与 H7 B091 的 SW 事件模拟，均无需浏览器。H3-H6 锁定分段缓存的清单及预缓存方式。卡 058 起 PRECACHE 版本为 v5，卡 096 随 `vendor/dompurify.min.js` 升级 bump 至 v6。
 
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
 | H1 | 源码不含 `doc2md.local`（伪域名 corePath = 外域请求违约） | !includes | 🟢 绿（t5 5707557：corePath 同源化 `new URL('./vendor/', location.href)`；patch 降级为外域抛错双保险） |
 | H2 | **可被自动请求的**外域 URL ⊆ 白名单（域名级：`schemas.openxmlformats.org`/`www.w3.org` = 解析性命名空间标识符——xmlns/DTD 声明符，非网络请求；从不出现在 fetch/URL 构造；运行时零外发由 C4 兜底）。⭐ **2026-10-18 收窄**：`<a href>` 剥离后判（用户主动导航 vs 自动请求），见 §6 **T-8** | hostname ∈ 白名单（锚点 href 已剥离） | 🟢 绿（**t11 口径修正，见 §6 T-6**；**卡 056 再收窄一次，见 §6 T-8**：设置页 GitHub 外链以 `<a href>` 形式存在 ⇒ 剥离后扫描零命中，白名单域名集未增） |
-| H3 | sw.js `CACHE_NAME = 'doc2md-sw-v5'`（卡 058：PRECACHE 增加 marked/DOMPurify 两库，版本必须 bump） | match | 🟢 绿（卡 058 更新；v4 断言随 PRECACHE 变更同步） |
+| H3 | sw.js `CACHE_NAME = 'doc2md-sw-v6'`（卡 096：dompurify vendor 变更 ⇒ bump；仍校验与 PRECACHE 清单一致） | match | 🟢 绿（卡 096 更新：2026-12-12 P1-1 拍板准改字面量 `v5 → v6`，校验强度不变） |
 | H4 | PRECACHE 不含 OCR 大资源（core wasm ×2 + langs 语言包 ×2） | deepEqual [] | 🟢 绿（t7 新增断言，离线实测通过——v4 起运行时缓存） |
 | H5 | PRECACHE 包含应用外壳（index/manifest/图标/4 主库 + pdf/tess worker 入口） | deepEqual [] | 🟢 绿（t7 新增断言，离线实测通过） |
 | H6 | SW install 使用 `Promise.allSettled` | match | 🟢 绿（t7 原静态断言，安装失败安全由 H7 B091 覆盖） |
@@ -1692,3 +1692,14 @@ line2
 | 095-A5 | `360×800`、`800×360`（横屏）与 `673×841`（折叠展开）三视口下，转换/文件/设置/查看器四场景 `documentElement.scrollWidth <= innerWidth`、可见卡片/行/控件两两零重叠、滚到底时末个可点元素不被 `.navbar`/`#dropzone` 遮挡。 |
 | 095-A6 | 注入 200 条历史记录后完整渲染 200 行 `.file-row`，滚至底部再滚回顶部无 `pageerror`、首尾行高度 ≥60px 无塌陷（5s 甩动 rAF p95 与长任务实测见回执）。 |
 | 095-A7 | `html` 配置 `scroll-padding-bottom >= 64px`；打开搜索页并将可视视口缩至 400px（模拟软键盘）时聚焦的 `#searchPageInput` 底边 `<= visualViewport.height`；恢复视口并关闭后 `scrollHeight` 精确复原无底部空白。 |
+
+### 卡 096 dompurify 升级收口（`B109` · 消除 `GHSA-hrxw-jjj6-2g2j` 并删豁免）
+
+交付面 `dompurify` 由 `3.4.17` 升至 `3.5.1`（≥ `GHSA-hrxw-jjj6-2g2j` 现查修复版 `3.5.0`），`vendor/dompurify.min.js` 逐字节重打包自 npm tarball `dist/purify.min.js`，`tools/audit-delivery.mjs` 删除 `GHSA-hrxw-jjj6-2g2j` 豁免条目，`sw.js` `CACHE_NAME` bump 至 `doc2md-sw-v6`（`H3` 按 P1-1 拍板同步）；既有断言除 `H3` 字面量外零改动。
+
+| 编号 | 断言 |
+|---|---|
+| 096-A1/A2/A3 | `package.json` `dompurify === '3.5.1'`；`vendor/dompurify.min.js` 字节 `31296`、SHA-256 与 tarball `dist/purify.min.js` 一致且头部自述 `DOMPurify 3.5.1`；`vendor/dompurify.LICENSE` 为 Apache-2.0 全文；`tools/vendor-manifest.json` 与 `docs/licenses.md` 第 12 行同步。 |
+| 096-A6 | `tools/audit-delivery.mjs` 不再含 `GHSA-hrxw-jjj6-2g2j` 豁免条目（不豁免下 `audit-delivery.mjs` 通过，降回 `3.4.17` 必红）。 |
+| 096-A5 | 24 例等价性台（`Z7-2` 8 条 XSS + 16 条现网 Markdown/HTML/媒体/禁标签/禁属性/模板字面量语料）在 3.5.1 下 `DOMPurify.sanitize` 与 `mountPreview` 输出与 3.4.17 逐字节零漂移，且默认配置未启用 `SAFE_FOR_TEMPLATES`。 |
+| 096-GHSA-PoC | `GHSA-hrxw-jjj6-2g2j` 嵌套 `<form>` PoC 在 `{ SAFE_FOR_TEMPLATES: true }` 下经 `innerHTML` 二次解析后不再重组 `{{...}}`（证实新 vendor 含修复）。 |
