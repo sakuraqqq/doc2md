@@ -1629,7 +1629,7 @@ line2
 | 089-A4 | 深色结果卡近不透明（`alpha ≥ 0.94`）且无 `backdrop-filter`；暖琥珀径向微光（`.results-nebula`）由 `.results-art-stage` 的 `overflow: hidden` 严格裁在页眉区内（不越过页眉底边）。 |
 | 089-A5 | 成功结果卡收敛为视觉两行（文件名 + `tabular-nums` 等宽元信息 + 右侧 `预览 ›` ≥44px 热区，无「Markdown 已就绪」冗余文案）；顶部 1px 渐变高光由 `::before` 实现且不改变 `16px` 圆角；360×800 下完整可见 ≥4 张成功卡。 |
 | 089-A6 | 失败卡展开第三行错误说明（暗红描边/红系字色，与成功卡可区分），无预览入口且不含成功文案（本卡只做呈现，重试另议）。 |
-| 089-A7 | `.scrim` 为 `position: fixed` + `pointer-events: none` + `0 < z-index < 9`（低于 CTA/导航与菜单）；长列表滚到底时末卡底边高于 CTA 顶边；点击穿透成立且去掉 `pointer-events` 负例必红。 |
+| 089-A7 | `.scrim` 为 `position: fixed` + `pointer-events: none` + `0 < z-index < 9`（低于 CTA/导航与菜单）；长列表滚到底时末卡底边高于 CTA 顶边；点击穿透成立且去掉 `pointer-events` 负例必红。（注：卡 094 将 `.scrim` 高度调为 `+132px` 并将 `--scrim-bg` 停点提前为 `0px/24px/42px` 以消除 CTA 顶边 −12px 处卡片透出，本条语义不变） |
 | 089-A8 | 设置页按「外观 / 处理 / 历史 / 反馈与关于」四组紧凑分组列表呈现；保留 `.seg` 主题三档与全部既有设置项/入口；处理组「保存位置」与 `DOWNLOAD_SUBDIR` 常量同源；每行热区 ≥44px；深/浅几何差 ≤1px。 |
 
 ### 卡 090 原生交互壳：Bottom Sheet 与 Tab 胶囊边界
@@ -1667,3 +1667,16 @@ line2
 | 093-A3 | 设置页「处理」组存在 `button.switch#hapticSwitch`，`role="switch"`，默认 `aria-checked="true"`，深/浅主题均可见且热区 ≥44px；点击切换状态并在刷新后持久化。 |
 | 093-A3/A6b | 开关关闭时，转换、全选、批量保存等操作均不调用 `Doc2mdNative.haptic`（调用次数 = 0）；重开后，一次批量转换结束 = 1 次、全选 5 行 = 1 次、3 文件批量保存 = 1 次、危险移除结果卡 = 1 次（防连震）。 |
 | 093-A4 | `Doc2mdNative.haptic` 缺失、抛错或返回缺少 `performed` 时，转换/保存/选择照常成功，无错误 toast、无 `pageerror`、无 `console.error`。 |
+
+### 卡 094 触屏质感三修与字号/字体适配（`B122` + `B123`）
+
+参照系 360×800 与 320×640 CSS px，覆盖 A1（11 条 `:hover` 全进 `@media (hover: hover) and (pointer: fine)`，合写 3 条 `#dropzone.over` 与深/浅 `.sheet-list button:focus-visible` 全部拆出块外）、A2（交互面与阅读区统一 `touch-action: manipulation`，不改 viewport 禁缩放，双击 `.md-preview` 不缩放且 CDP 模拟双指可用）、A3（`--scrim-bg` 像素停点提前至 `0px/24px/42px` + `.scrim` 高度 `+132px` + `--cta-bg-dark` 实底，按钮顶边 −12px 像素差 ≤ 2/255 且兼容 `089-A7`）、A4（`α ORI` 保留文案且字号升至 `9px`，`.results-count` 去 `--mono` 保留 `tabular-nums`）、A5/A6（系统字号 1.0×/1.5×/2.0× 与宽字体 ≥+10% 下 7 探针 `clipX/clipY=false` 且 1.0× 几何不变）与 A7（320 CSS px Reflow 全页无横滚）；既有断言零改动。
+
+| 编号 | 断言 |
+|---|---|
+| 094-A1 | `src/template.html` 全部 11 条 `:hover` 均位于 `@media (hover: hover) and (pointer: fine)` 块内（块外 0 条）；`#dropzone.over`、深/浅 `.sheet-list button:focus-visible` 独立在块外；负例移出任一条 `:hover` 必红。 |
+| 094-A2 | `<meta name="viewport">` 不含 `user-scalable=no/0` 或 `maximum-scale<=1`（含负例）；`.content`/`.tabpanel`/`.md-preview`/`#pickBtn`/`.navitem` 的 `touch-action === 'manipulation'`，`.sheet-handle-bar` 保持 `'none'`；双击 `.md-preview` 后 `visualViewport.scale === 1`；CDP `Emulation.setPageScaleFactor(1.5)` 可正常放大。 |
+| 094-A3 | 深/浅主题下 `.scrim` 保持 `fixed` / `pointer-events: none` / `0 < z < 9`，`--cta-bg-dark` 实底（alpha=1）；滚过结果卡时 CTA 按钮顶边 −12px 处像素差 ≤ 2/255，隐藏 `.scrim` 负例必红（> 2/255）。 |
+| 094-A4 | `.sextant .sx-lock text` 保留 `'α ORI'` 且渲染字号 ≥ 9px；`.results-count` `fontFamily` 不含等宽字体且保留 `tabular-nums`。 |
+| 094-A5/A6 | 1.0×/1.5×/2.0× 三档与宽字体（渲染宽度 ≥+10%）下，`navLabel`/`appbarTitle`/`rowName`/`meta`/`preview`/`seg`/`row` 7 探针 `clipX`/`clipY` 全为 `false`，`.row-name` 列宽 ≥ 40px，1.0× `.seg-btn` 高度保持 48px；负例将 `.meta` 退回 `nowrap + min-width: auto` 在 1.5× 下必触发 `clipX=true`。 |
+| 094-A7 | 320×640 视口下转换（空态/结果态）、文件、设置、阅读器五场景 `documentElement.scrollWidth <= 320`（无整页横向滚动）。 |
