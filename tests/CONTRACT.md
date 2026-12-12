@@ -1675,7 +1675,7 @@ line2
 | 编号 | 断言 |
 |---|---|
 | 094-A1 | `src/template.html` 全部 11 条 `:hover` 均位于 `@media (hover: hover) and (pointer: fine)` 块内（块外 0 条）；`#dropzone.over`、深/浅 `.sheet-list button:focus-visible` 独立在块外；负例移出任一条 `:hover` 必红。 |
-| 094-A2 | `<meta name="viewport">` 不含 `user-scalable=no/0` 或 `maximum-scale<=1`（含负例）；`.content`/`.tabpanel`/`.md-preview`/`#pickBtn`/`.navitem` 的 `touch-action === 'manipulation'`，`.sheet-handle-bar` 保持 `'none'`；双击 `.md-preview` 后 `visualViewport.scale === 1`；CDP `Emulation.setPageScaleFactor(1.5)` 可正常放大。 |
+| 094-A2 | `<meta name="viewport">` 不含 `user-scalable=no/0` 或 `maximum-scale<=1`（含负例）；`.content`/`.tabpanel`/`.md-preview`/`.md-viewer-raw`/`#pickBtn`/`.navitem` 的 `touch-action === 'manipulation'`，`.sheet-handle-bar` 保持 `'none'`；双击 `.md-preview` 与 `.md-viewer-raw` 后 `visualViewport.scale === 1`；只读原文区聚焦后 `outlineStyle === 'none'`、`outlineWidth === '0px'`、`caretColor === 'rgba(0, 0, 0, 0)'` 且保留 `user-select: text`；CDP `Emulation.setPageScaleFactor(1.5)` 可正常放大。 |
 | 094-A3 | 深/浅主题下 `.scrim` 保持 `fixed` / `pointer-events: none` / `0 < z < 9`，`--cta-bg-dark` 实底（alpha=1）；滚过结果卡时 CTA 按钮顶边 −12px 处像素差 ≤ 2/255，隐藏 `.scrim` 负例必红（> 2/255）。 |
 | 094-A4 | `.sextant .sx-lock text` 保留 `'α ORI'` 且渲染字号 ≥ 9px；`.results-count` `fontFamily` 不含等宽字体且保留 `tabular-nums`。 |
 | 094-A5/A6 | 1.0×/1.5×/2.0× 三档与宽字体（渲染宽度 ≥+10%）下，`navLabel`/`appbarTitle`/`rowName`/`meta`/`preview`/`seg`/`row` 7 探针 `clipX`/`clipY` 全为 `false`，`.row-name` 列宽 ≥ 40px，1.0× `.seg-btn` 高度保持 48px；负例将 `.meta` 退回 `nowrap + min-width: auto` 在 1.5× 下必触发 `clipX=true`。 |

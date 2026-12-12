@@ -430,7 +430,10 @@
    *    这就是「原文视图多一个框」的根因：那条 1px 边框 / 8px 圆角 / resize 把手全来自 textarea.md，
    *    浅色那条 :691 只是事后补丁（还把 padding 改成另一组值，于是深浅两主题更不一致）。 */
   .md-viewer .md-viewer-raw { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0;
-    border: 0; border-radius: 0; background: transparent; padding: 0; resize: none; box-shadow: none; }
+    border: 0; border-radius: 0; background: transparent; padding: 0; resize: none; box-shadow: none;
+    outline: 0; caret-color: transparent; }
+  .md-viewer .md-viewer-raw:focus,
+  .md-viewer .md-viewer-raw:focus-visible { outline: 0; }
   .md-viewer-foot { padding: 10px 16px calc(10px + var(--safe-bottom)); border-top: 1px solid var(--border); background: var(--surface); }
   .md-viewer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .md-viewer-mode { min-height: 48px; border: 1px solid var(--border); border-radius: 8px;
@@ -1216,8 +1219,8 @@
 
   /* 卡 094 · A2（B122 ②）：交互面与阅读区统一 touch-action: manipulation —— 去双击缩放、保留双指缩放与四向平移
    * （等价 pan-x pan-y pinch-zoom，不锁宽表横滚，不阻卡 070 横滑，不改 viewport 禁缩放）。.sheet-handle-bar 保持 touch-action: none。 */
-  html, body, .content, .tabpanel, .md-preview, .md-viewer-body,
-  button, a, label, input, .row, .file-row, .result-row, #dropzone, .navbar, .navitem {
+  html, body, .content, .tabpanel, .md-preview, .md-viewer-body, .md-viewer-raw,
+  button, a, label, input, textarea, .row, .file-row, .result-row, #dropzone, .navbar, .navitem {
     touch-action: manipulation;
   }
 

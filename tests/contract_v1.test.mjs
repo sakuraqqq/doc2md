@@ -12622,6 +12622,34 @@ test('卡 094 触屏质感三修与字号/字体适配', async (t) => {
           await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
           await cdp.detach();
         }
+
+        // 原文态（只读 textarea）：双击聚焦后不得出现 UA 默认 outline（如 auto 1px）与编辑光标，同时保留选字与不缩放
+        await page.click('#mdViewerRaw');
+        await page.waitForSelector('#mdViewer .md-viewer-raw');
+        const rawBox = await page.locator('#mdViewer .md-viewer-raw').boundingBox();
+        await page.mouse.dblclick(rawBox.x + rawBox.width / 2, rawBox.y + Math.min(40, rawBox.height / 2));
+        await page.waitForTimeout(150);
+        const rawAfter = await page.evaluate(() => {
+          const ta = document.querySelector('#mdViewer .md-viewer-raw');
+          ta.focus();
+          const cs = getComputedStyle(ta);
+          return {
+            focused: document.activeElement === ta,
+            outlineStyle: cs.outlineStyle,
+            outlineWidth: cs.outlineWidth,
+            caretColor: cs.caretColor,
+            touchAction: cs.touchAction,
+            userSelect: cs.userSelect,
+            scale: window.visualViewport ? window.visualViewport.scale : 1,
+          };
+        });
+        assert.equal(rawAfter.focused, true, '原文区聚焦检查未生效');
+        assert.equal(rawAfter.outlineStyle, 'none', '原文区双击聚焦后出现默认 outline：' + JSON.stringify(rawAfter));
+        assert.equal(rawAfter.outlineWidth, '0px', '原文区聚焦 outline 宽度不为 0px：' + JSON.stringify(rawAfter));
+        assert.equal(rawAfter.caretColor, 'rgba(0, 0, 0, 0)', '只读原文区聚焦后仍显示输入光标：' + JSON.stringify(rawAfter));
+        assert.equal(rawAfter.touchAction, 'manipulation', '原文区 touch-action 应为 manipulation：' + rawAfter.touchAction);
+        assert.equal(rawAfter.userSelect, 'text', '原文区应保留 user-select: text：' + rawAfter.userSelect);
+        assert.equal(rawAfter.scale, 1, '双击原文区后发生缩放：scale=' + rawAfter.scale);
       } finally {
         await page.evaluate(() => document.getElementById('mdViewerClose')?.click());
       }
