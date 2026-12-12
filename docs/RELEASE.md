@@ -351,6 +351,11 @@
   - tag 侧 CI：`tests` run **48979085765 success**；`deploy-pages` run **48979085799 success**（2026-12-12 13:20:30 GMT 部署完成）
   - main 侧 CI：`tests` run **48978910075 success**
   - 线上回读：`verify-release-online` **绿** —— 402,344 B / `7957BB14…`，页脚 `doc2md v0.2.2`
+- **云端 CI 出包（卡 098 通道 · 2026-12-13 首次实跑）**：`workflow_dispatch` on main → run **49001012219**（attempt 1，**68s**，17/17 success）。
+  - APK 本体：**20,359,372 B / `CDC35881201B28696B044C81CC88FDB2035B0D542A345D37E35DC06105A27D19`**
+  - artifact zip：`doc2md-v0.2.2-vc202-release-apk` **19,054,405 B** / SHA-256 `ec6926d69d2c7e1edb509928857d3344243e01e72f00acf51dde8a76247747a5`（CI 内已算 `SHA256SUMS.txt`）
+  - **证书 SHA-256 指纹（只指纹，不打 DN）**：`66c8bd4f62602f0114abfa839bb8b205044aeaf89f350c6b01aa0e75ba58703c` —— 与本机构建件（20,359,048 B / `32EEFD07…`）**同一把签名密钥**；两者字节差 324 B 来自构建环境（zip 时间戳/压缩），**内容同源**：包内 `index.html` 均为 402,344 B / `7957BB14…`
+  - ⚠️ artifact 只是构建产物，**不自动建 Release**（A5 口径未变，Release 仍由维护者建）
 - **真机**（V2573A / Android 16，执行线自验，2026-12-12 21:56）：
   - 安装 `app-release.apk` **Success**；`dumpsys package` 读到 **versionName=0.2.2 / versionCode=202**
   - 「设置 › 反馈与关于 › 版本」显示 **`doc2md v0.2.2`**（截图为证）
