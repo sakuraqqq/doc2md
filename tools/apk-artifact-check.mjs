@@ -32,6 +32,11 @@ import { readZip } from '../tests/lib/zipio.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** APK 内 Web 产物的固定路径（`capacitor.config.json` 的 `webDir: "www"` ⇒ `assets/public/`） */
 export const APK_ENTRY = 'assets/public/index.html';
+/** 卡 098 A4：包内 `lib/**` 与 `assets/ocr/**` 逐项冻结基线（基于 `main@d4f4ad2` 干净 release APK：0 条目）。
+ *  任何多出/缺少的条目或 size 漂移均判 mismatch（挡住本机残留 .so/.ort 与依赖悄悄带进新原生库）。 */
+export const FROZEN_NATIVE_ENTRIES = Object.freeze({});
+/** 卡 098 A4：release APK 体积硬上限 = 25 MB（26,214,400 B） */
+export const MAX_RELEASE_APK_BYTES = 25 * 1024 * 1024;
 /** 三态退出码 —— ⚠️ **「未验」必须区别于「通过」**（卡面 A2），别把两者并成 0 */
 export const EXIT = { PASS: 0, MISMATCH: 1, UNVERIFIED: 2 };
 
@@ -54,11 +59,60 @@ function firstDiff(a, b) {
   return a.length === b.length ? -1 : n;
 }
 
+const isWatchedNative = (name) => name.startsWith('lib/') || name.startsWith('assets/ocr/');
+
+function formatExtraItem(x) {
+  return `${x.name} (${x.size} B)`;
+}
+
+function formatDriftItem(x) {
+  return `${x.name} (${x.actual} B ≠ ${x.expected} B)`;
+}
+
+function formatWhitelistWhy(extra, missing, sizeChanged) {
+  const parts = [];
+  if (extra.length) parts.push('多出非白名单条目 ' + extra.map(formatExtraItem).join(', '));
+  if (missing.length) parts.push('缺少冻结条目 ' + missing.join(', '));
+  if (sizeChanged.length) parts.push('尺寸漂移 ' + sizeChanged.map(formatDriftItem).join(', '));
+  return parts.join('；');
+}
+
+/** 卡 098 A4：校验包内 `lib/**` 与 `assets/ocr/**` 条目 + 每项 size 是否与冻结基线逐项一致 */
+export function checkNativeWhitelist(entries, frozen = FROZEN_NATIVE_ENTRIES) {
+  const actual = new Map(entries.filter((e) => isWatchedNative(e.name)).map((e) => [e.name, e.data.length]));
+  const extra = [];
+  const sizeChanged = [];
+  for (const [name, size] of actual) {
+    if (!Object.hasOwn(frozen, name)) extra.push({ name, size });
+    else if (frozen[name] !== size) sizeChanged.push({ name, expected: frozen[name], actual: size });
+  }
+  const missing = Object.keys(frozen).filter((name) => !actual.has(name));
+  const why = formatWhitelistWhy(extra, missing, sizeChanged);
+  if (!why) return { ok: true, count: actual.size, extra, missing, sizeChanged };
+  return { ok: false, count: actual.size, extra, missing, sizeChanged, why };
+}
+
+function checkBinaryGates(entries, apkBuf, opts) {
+  const nativeCheck = checkNativeWhitelist(entries, opts.frozenNative || FROZEN_NATIVE_ENTRIES);
+  if (!nativeCheck.ok) {
+    return { ok: false, why: `包内二进制白名单失败：${nativeCheck.why}`, nativeCheck };
+  }
+  const maxBytes = opts.maxBytes ?? MAX_RELEASE_APK_BYTES;
+  if (apkBuf.length > maxBytes) {
+    return {
+      ok: false,
+      why: `APK 体积超出上限：${apkBuf.length} B > ${maxBytes} B（25 MB 兜底）`,
+      nativeCheck,
+    };
+  }
+  return { ok: true, nativeCheck };
+}
+
 /**
  * 三态检查 —— **不抛异常、不 `process.exit`**（便于被 `android-guard-selftest.mjs` 当库调用）。
  * @param {string} [apkPath] APK 文件路径（缺省/不存在 ⇒ `unverified`）
- * @param {{repoArtifact?:string, entry?:string}} [opts]
- * @returns {{status:'pass'|'mismatch'|'unverified', why?:string, repo?:object, apk?:object, entryName?:string, entrySide?:object, diffAt?:number}}
+ * @param {{repoArtifact?:string, entry?:string, frozenNative?:Record<string,number>, maxBytes?:number}} [opts]
+ * @returns {{status:'pass'|'mismatch'|'unverified', why?:string, repo?:object, apk?:object, entryName?:string, entrySide?:object, diffAt?:number, nativeCheck?:object}}
  */
 export function checkApkArtifact(apkPath, opts = {}) {
   const repoPath = opts.repoArtifact || path.join(ROOT, 'index.html');
@@ -80,8 +134,14 @@ export function checkApkArtifact(apkPath, opts = {}) {
   if (!hit) return { status: 'mismatch', why: `APK 内没有 ${entryName}`, apk, repo, entryName, diffAt: -1 };
   const entrySide = side(hit.data);
   const diffAt = firstDiff(repoBuf, hit.data);
-  if (diffAt === -1) return { status: 'pass', apk, repo, entryName, entrySide };
-  return { status: 'mismatch', why: `${entryName} 与仓库 index.html 不同`, apk, repo, entryName, entrySide, diffAt };
+  if (diffAt !== -1) {
+    return { status: 'mismatch', why: `${entryName} 与仓库 index.html 不同`, apk, repo, entryName, entrySide, diffAt };
+  }
+  const bin = checkBinaryGates(entries, apkBuf, opts);
+  if (!bin.ok) {
+    return { status: 'mismatch', why: bin.why, apk, repo, entryName, entrySide, nativeCheck: bin.nativeCheck };
+  }
+  return { status: 'pass', apk, repo, entryName, entrySide, nativeCheck: bin.nativeCheck };
 }
 
 const fmt = (n) => n.toLocaleString('en-US');
@@ -101,7 +161,9 @@ function runCli() {
   console.log(show('仓库产物    ', r.repo));
   console.log(show('APK 文件本身', r.apk));
   if (r.status === 'pass') {
-    console.log('[apk-artifact] PASS —— 产物同源（APK 里跑的确实是仓库的代码）');
+    console.log(
+      `[apk-artifact] PASS —— 产物同源 · lib/** 与 assets/ocr/** 白名单冻结（${r.nativeCheck?.count ?? 0} 条）· 体积 ${fmt(r.apk.bytes)} B ≤ ${fmt(MAX_RELEASE_APK_BYTES)} B`
+    );
     return exitCodeFor(r.status);
   }
   console.log(`[apk-artifact] FAIL —— ${r.why}`);

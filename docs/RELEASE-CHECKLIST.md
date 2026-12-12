@@ -78,12 +78,12 @@ git push --dry-run origin v0.1.1
 > - ⚠️ **不递增的后果**：覆盖安装 `INSTALL_FAILED_VERSION_DOWNGRADE`（⚠️ **通识，本轮未读到官方原文**；
 >   卡 013 已用真机**实测反证**一次：装完新包后 `install -r` 装回旧包 ⇒ 必失败）。
 
-> ⭐⭐ **APK 侧「产物同源」（卡 052 · 2026-10-10 用户拍「甲」+ 点名要门禁守卫）—— ⚠️ 发 APK 前【必跑】这条**：
+> ⭐⭐ **APK 侧「产物同源 + 二进制白名单 + 体积上限」（卡 052 / 卡 098 A4）—— ⚠️ 发 APK 前【必跑】这条**：
 > ```bash
 > node tools/apk-artifact-check.mjs android/app/build/outputs/apk/release/app-release.apk
 > ```
-> - **判据**：从 **APK 内**解出 `assets/public/index.html` ⇒ 与**仓根 `index.html`** 比 **字节 + SHA256** ⇒ 一致 exit 0。
-> - **三态退出码**：`0` = 同源（通过）· `1` = 不同源（真红）· `2` = **未验**（没给 APK ⇒ ⛔ **不是通过**）。
+> - **三条判据**：① 从 **APK 内**解出 `assets/public/index.html` 与仓根 `index.html` 比字节 + SHA256；② 包内 `lib/**` 与 `assets/ocr/**` 条目 + 每项 size 与冻结基线（`FROZEN_NATIVE_ENTRIES` = 0 条）逐项一致（挡住本机残留 `.so`/`.ort` 或依赖悄悄带进新原生库）；③ release APK 体积 ≤ **25 MB**（`26,214,400 B`）。
+> - **三态退出码**：`0` = 同源且白名单/体积通过 · `1` = 不同源或白名单/体积违规（真红）· `2` = **未验**（没给 APK ⇒ ⛔ **不是通过**）。
 > - ⭐ **为什么必须写进本清单**：输入是 **APK 文件本身**，本仓 CI **不构建 APK** ⇒ ⛔ "记得就跑" = 等于没有
 >   ⇒ **只能靠本清单**（与上面 `apk-version-check` 同理）。
 > - ⭐ **它守的是什么**：`capacitor.config.json` 的 `webDir = "www"` ⇒ **打进 APK 的是 `www/`**。
@@ -94,7 +94,26 @@ git push --dry-run origin v0.1.1
 >   并在结束时**从磁盘读回**两处比 SHA256，不等即非零退出 ⇒ 正常情况下本步应当**天生绿**；
 >   它红 ⇒ 说明有人**手工动了 `www/`**、或绕过了 `npm run build`（⛔ 别手工改 `www/`，它是产物）。
 
-> ⭐ **release APK 构建（卡 049 · 批次 1「最后一公里」）—— ⚠️ 以下步骤由【用户在本机终端】执行**：
+> ⭐⭐ **release APK 云端 CI 构建路径（推荐，卡 098 · 2026-12-13）—— 干净检出出包，Release 仍由维护者终端执行**：
+> - **一次性前置（用户操作，不经 AI）**：先完成签名密钥离线加密备份（Secrets 只写不可读，不是备份），再在 GitHub `Settings → Secrets and variables → Actions` 配置 4 个 Repository Secrets：
+>   - `ANDROID_KEYSTORE_BASE64`（密钥库文件 base64 编码）
+>   - `ANDROID_KEYSTORE_PASSWORD`
+>   - `ANDROID_KEY_ALIAS`
+>   - `ANDROID_KEY_PASSWORD`
+> - **触发**：推送 `v*` tag 自动触发 `.github/workflows/release-build.yml`，或手动触发：
+>   ```bash
+>   gh workflow run release-build.yml -f ref=v0.2.3
+>   gh run watch
+>   ```
+> - **CI 内自动执行**：干净树自证（`jniLibs/` / `assets/ocr/` / `keystore.properties` 均不存在）→ 固定 Node 24 + JDK 21 + Android SDK 36 / build-tools `36.0.0` → `npm run build` + `npx cap sync android` → Secrets 解码密钥库到 `$RUNNER_TEMP`（环境变量传参，不写工作树，`if: always()` 即删）→ `./gradlew assembleRelease` → `apksigner verify`（只输出证书 SHA-256 指纹，不打 DN）→ `apk-version-check` → `apk-artifact-check`（含 `lib/**` & `assets/ocr/**` 白名单与 ≤ 25 MB 兜底）→ `upload-artifact`（`doc2md-<tag>-vc<versionCode>-release-apk`，含 `app-release.apk` 与 `SHA256SUMS.txt`）。
+> - **维护者终端发布（人执）**：
+>   ```bash
+>   gh run download <run-id> -n doc2md-v0.2.3-vc203-release-apk -D ./release-dl
+>   # 核对 SHA256SUMS.txt 与日志证书 SHA-256 指纹前缀
+>   gh release create v0.2.3 ./release-dl/app-release.apk --notes-file docs/release-notes-v0.2.3.md
+>   ```
+>
+> ⭐ **release APK 本地构建路径（回退保留，卡 049 · 云端不可用时使用）—— ⚠️ 以下步骤由【用户在本机终端】执行**：
 > ```bash
 > # ① （可选，仅"本地发布"需要）放置签名配置 android/keystore.properties
 > #    ⚠️ 该文件**永不入库**（.gitignore 已拦）；键名如下，**值由你填**：
