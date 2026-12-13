@@ -228,11 +228,9 @@ function fenceStateOf(line, fence) {
   return fence;
 }
 
-function nextLineIsTable(source, lineEnd) {
-  if (lineEnd >= source.length) return false;
-  const nextEnd = source.indexOf('\n', lineEnd + 1);
-  const next = source.slice(lineEnd + 1, nextEnd < 0 ? source.length : nextEnd);
-  return /^\s*\|/.test(next);
+function lineFrom(source, start) {
+  const end = source.indexOf('\n', start);
+  return source.slice(start, end < 0 ? source.length : end);
 }
 
 function lineIsTable(line) {
@@ -293,7 +291,7 @@ function trackLine(st, line, lineEnd, sourceLength, source) {
   if (inTable) st.tableRows += 1;
   st.marks += inlineMarksOf(line);
   st.cost += textCost(line) + 1;
-  if (!st.fence && lineEnd < sourceLength && !nextLineIsTable(source, lineEnd)) st.lastLineBreak = lineEnd + 1;
+  if (!st.fence && lineEnd < sourceLength && !lineIsTable(lineFrom(source, lineEnd + 1))) st.lastLineBreak = lineEnd + 1;
   return inTable;
 }
 
@@ -363,8 +361,10 @@ function collectRefDefinitions(source) {
 
 /** F2：分段处若落在列表/表格内，给 UI 一句限制说明（不是静默）。 */
 function splitNote(source, end) {
-  const before = source.slice(0, end).trimEnd().split('\n').pop() || '';
-  const after = source.slice(end).trimStart().split('\n')[0] || '';
+  // 只取切点两侧去空白后的相邻行，避免每次续渲染都把全文拆成行数组。
+  const left = source.slice(0, end).trimEnd();
+  const before = left.slice(left.lastIndexOf('\n') + 1);
+  const after = lineFrom(source.slice(end).trimStart(), 0);
   if (lineIsTable(before) || lineIsTable(after)) return '（分段处表格可能拆成两段，后续行仍会完整显示）';
   if (lineIsListItem(before) && lineIsListItem(after)) return '（分段处列表编号可能重新开始）';
   return '';
