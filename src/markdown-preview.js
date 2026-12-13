@@ -157,7 +157,9 @@ function dropMediaContainers(root) {
 }
 
 function stripResourceAttrs(root) {
-  for (const el of Array.from(root.querySelectorAll('*'))) {
+  // 按属性匹配所有标签，避免为无资源属性的正文节点建数组、逐个调用 removeAttribute。
+  const targets = root.querySelectorAll('[poster], [srcset], [sizes], [src]');
+  for (const el of targets) {
     el.removeAttribute('poster');
     el.removeAttribute('srcset');
     el.removeAttribute('sizes');

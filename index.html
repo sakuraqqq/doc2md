@@ -4455,7 +4455,8 @@ ${xlsxRowsToMd(kept)}`);
     }
   }
   function stripResourceAttrs(root) {
-    for (const el of Array.from(root.querySelectorAll("*"))) {
+    const targets = root.querySelectorAll("[poster], [srcset], [sizes], [src]");
+    for (const el of targets) {
       el.removeAttribute("poster");
       el.removeAttribute("srcset");
       el.removeAttribute("sizes");
