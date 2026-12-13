@@ -1,5 +1,5 @@
 /* src/ui/notice.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
-import { setPreflightHook } from '../convert.js';
+import { setPreflightHook } from '../preflight.js';
 import { diag } from './diag.js';
 import { searchPage, searchStatus, statusEl } from './dom.js';
 import { flashCopied } from './fmt.js';

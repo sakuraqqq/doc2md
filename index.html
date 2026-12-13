@@ -3898,6 +3898,12 @@ ${xlsxRowsToMd(kept)}`);
     return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
+  // src/preflight.js
+  var preflightHook = null;
+  function setPreflightHook(fn) {
+    preflightHook = typeof fn === "function" ? fn : null;
+  }
+
   // src/ui/notice.js
   var SVG_NS = "http://www.w3.org/2000/svg";
   var ICON_SHAPES = {
@@ -7697,16 +7703,9 @@ ${p.text}
   }
   var PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
   var PREFLIGHT_BYTES_PER_SEC = 4 * 1024 * 1024;
-  function preflightHooks() {
-    if (!preflightHooks.slot) preflightHooks.slot = { fn: null };
-    return preflightHooks.slot;
-  }
-  function setPreflightHook(fn) {
-    preflightHooks().fn = typeof fn === "function" ? fn : null;
-  }
   async function xlsxPreflight(buf) {
     try {
-      const hook = preflightHooks().fn;
+      const hook = preflightHook;
       const dir = zipDirectory(buf);
       if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
       const mb = (dir.uncompBytes / (1024 * 1024)).toFixed(1);
