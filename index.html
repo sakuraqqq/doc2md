@@ -4732,8 +4732,10 @@ ${xlsxRowsToMd(kept)}`);
   // src/ui/viewer.js
   var viewerState = null;
   var viewerTrigger = null;
+  function clearViewerBody() {
+    mdViewerBody?.replaceChildren();
+  }
   function renderViewerError(msg) {
-    mdViewerBody.innerHTML = "";
     const box = document.createElement("div");
     box.className = "md-preview md-preview-error";
     box.textContent = msg;
@@ -4775,11 +4777,11 @@ ${xlsxRowsToMd(kept)}`);
   function renderViewerMode(mode) {
     if (!viewerState || !mdViewerBody) return;
     syncViewerModeButtons(viewerState.error ? "error" : mode);
+    clearViewerBody();
     if (viewerState.error) {
       renderViewerError(viewerState.error);
       return;
     }
-    mdViewerBody.innerHTML = "";
     if (mode === "preview") renderViewerPreview();
     else renderViewerRaw();
     mdViewerBody.dataset.mode = mode;
@@ -4844,6 +4846,7 @@ ${xlsxRowsToMd(kept)}`);
   function closeMarkdownViewer() {
     if (!mdViewer) return;
     mdViewer.hidden = true;
+    clearViewerBody();
     searchPage.inert = false;
     document.body.classList.remove("md-viewer-open");
     if (mdViewerExt) mdViewerExt.hidden = true;
