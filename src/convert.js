@@ -9,6 +9,9 @@ import { xlsxConvert, zipDirectory } from './xlsx.js';
 import { pdfConvert } from './pdf.js';
 import { getOcrWorker, prepareOcrImage, rotateImage90 } from './ocr.js';
 import { collapseCjkSpaces } from './cjk.js';
+import { preflightHook } from './preflight.js';
+
+export { setPreflightHook } from './preflight.js';
 
 export const MAX_BYTES = 50 * 1024 * 1024; // 50MB 护栏
 
@@ -134,25 +137,10 @@ export async function convert(file) {
 const PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
 const PREFLIGHT_BYTES_PER_SEC = 4 * 1024 * 1024;
 
-/* ⚠️ 钩子槽**不能**写成顶层变量（2026-09-19 实测踩坑）：
- * 打包（esbuild bundle，format=iife）会把各模块展平进同一个 IIFE 作用域，**模块顶层语句的执行顺序**
- * 与 import 图不保证一致 —— 实测本文件（convert.js）的顶层语句排在 ui.js **之后**执行，
- * 于是 `let preflightHook = null;` 把 ui.js 刚注册的钩子**擦成 null**：提示从不出现，且**零报错**。
- * ⇒ 状态挂在（会被提升的）函数对象上、首次访问时懒创建：读写都走 preflightHooks()，与语句顺序无关。 */
-function preflightHooks() {
-  if (!preflightHooks.slot) preflightHooks.slot = { fn: null };
-  return preflightHooks.slot;
-}
-
-/** 由 UI 层注册解析前提示钩子（未注册 = 静默跳过：Node/纯转换场景不涉及界面） */
-export function setPreflightHook(fn) {
-  preflightHooks().fn = typeof fn === 'function' ? fn : null;
-}
-
 /** xlsx 预检（A9）：只读中央目录估规模 → 命中阈值则「提示 + 双让帧」后再解析；任何失败静默（预检不得影响转换） */
 async function xlsxPreflight(buf) {
   try {
-    const hook = preflightHooks().fn;
+    const hook = preflightHook;
     const dir = zipDirectory(buf);
     if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
     const mb = (dir.uncompBytes / (1024 * 1024)).toFixed(1);

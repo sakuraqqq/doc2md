@@ -10,9 +10,12 @@ import { state as uiState } from './state.js';
  *  ⚠️ 不做可写编辑：用户要的「编辑版本」= 最原始的、没渲染的 markdown；复制/下载仍走完整原文。 */
 let viewerState = null;
 let viewerTrigger = null;
+// 关闭与切换模式时都释放正文及续渲染按钮持有的原文，避免隐藏的查看器常驻整篇 DOM。
+function clearViewerBody() {
+  mdViewerBody?.replaceChildren();
+}
 /** 卡 059 / A6：失败态也必须有可见内容（主区域非空白）——错误文案进查看器，不只留在状态栏。 */
 function renderViewerError(msg) {
-  mdViewerBody.innerHTML = '';
   const box = document.createElement('div');
   box.className = 'md-preview md-preview-error';
   box.textContent = msg;
@@ -56,11 +59,11 @@ function syncViewerModeButtons(mode) {
 function renderViewerMode(mode) {
   if (!viewerState || !mdViewerBody) return;
   syncViewerModeButtons(viewerState.error ? 'error' : mode);
+  clearViewerBody();
   if (viewerState.error) {
     renderViewerError(viewerState.error);
     return;
   }
-  mdViewerBody.innerHTML = '';
   if (mode === 'preview') renderViewerPreview();
   else renderViewerRaw();
   mdViewerBody.dataset.mode = mode;
@@ -131,6 +134,7 @@ function restoreViewerFocus() {
 export function closeMarkdownViewer() {
   if (!mdViewer) return;
   mdViewer.hidden = true;
+  clearViewerBody();
   searchPage.inert = false;
   document.body.classList.remove('md-viewer-open');
   if (mdViewerExt) mdViewerExt.hidden = true;

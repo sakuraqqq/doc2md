@@ -1880,6 +1880,20 @@
     return ctrl / sample.length;
   }
 
+  // src/gfm-table.js
+  function gfmTable(rows, formatCell) {
+    const width = Math.max(1, ...rows.map((row) => row.length));
+    const lines = rows.map((row) => {
+      const cells = formatCell ? row.map(formatCell) : row;
+      const missing = width - Math.max(1, cells.length);
+      return "| " + cells.join(" | ") + " | ".repeat(missing) + " |";
+    });
+    const separator = rows[0].map(() => "---");
+    while (separator.length < width) separator.push("---");
+    lines.splice(1, 0, "| " + separator.join(" | ") + " |");
+    return lines.join("\n");
+  }
+
   // src/html2md.js
   var BLOCK_TAGS = /* @__PURE__ */ new Set(["H1", "H2", "H3", "H4", "H5", "H6", "P", "UL", "OL", "LI", "DL", "DT", "DD", "BLOCKQUOTE", "TABLE", "PRE", "HR", "DIV", "SECTION", "ARTICLE", "HEADER", "FOOTER", "MAIN", "ASIDE", "FIGURE", "FIGCAPTION", "ADDRESS", "NAV"]);
   function escUrl(u) {
@@ -2157,23 +2171,10 @@
     });
     return out;
   }
-  function rowsToMd(rows) {
-    const width = Math.max(...rows.map((r) => r.length));
-    const norm = rows.map((r) => {
-      while (r.length < width) {
-        r.push("");
-      }
-      return r;
-    });
-    const header = "| " + norm[0].join(" | ") + " |";
-    const sep = "| " + norm[0].map(() => "---").join(" | ") + " |";
-    const body = norm.slice(1).map((r) => "| " + r.join(" | ") + " |");
-    return [header, sep, ...body].join("\n");
-  }
   function tableToMd(table, ctx) {
     const trs = table.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr");
     const rows = Array.from(trs).map((tr) => rowCells(tr, ctx)).filter((cells) => cells.length > 0);
-    return rows.length === 0 ? "" : rowsToMd(rows);
+    return rows.length === 0 ? "" : gfmTable(rows);
   }
   function isPreBlock(b) {
     if (!b.startsWith("```")) return false;
@@ -2808,19 +2809,8 @@
   }
   function xlsxRowsToMd(rows) {
     if (!rows || rows.length === 0) return "\uFF08\u7A7A sheet\uFF09";
-    const width = Math.max(...rows.map((r) => r.length), 1);
-    const norm = rows.map((r) => {
-      const c = r.slice(0, width);
-      while (c.length < width) {
-        c.push("");
-      }
-      return c;
-    });
     const esc = (s) => xlsxCellText(s).replace(/\|/g, "\\|").replace(/\s+/g, " ");
-    const header = "| " + norm[0].map(esc).join(" | ") + " |";
-    const sep = "| " + norm[0].map(() => "---").join(" | ") + " |";
-    const body = norm.slice(1).map((r) => "| " + r.map(esc).join(" | ") + " |");
-    return [header, sep, ...body].join("\n");
+    return gfmTable(rows, esc);
   }
   var MS_PER_DAY = 864e5;
   function serialToYmd(baseUtcMs, off) {
@@ -3908,6 +3898,12 @@ ${xlsxRowsToMd(kept)}`);
     return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
+  // src/preflight.js
+  var preflightHook = null;
+  function setPreflightHook(fn) {
+    preflightHook = typeof fn === "function" ? fn : null;
+  }
+
   // src/ui/notice.js
   var SVG_NS = "http://www.w3.org/2000/svg";
   var ICON_SHAPES = {
@@ -4459,7 +4455,8 @@ ${xlsxRowsToMd(kept)}`);
     }
   }
   function stripResourceAttrs(root) {
-    for (const el of Array.from(root.querySelectorAll("*"))) {
+    const targets = root.querySelectorAll("[poster], [srcset], [sizes], [src]");
+    for (const el of targets) {
       el.removeAttribute("poster");
       el.removeAttribute("srcset");
       el.removeAttribute("sizes");
@@ -4513,11 +4510,9 @@ ${xlsxRowsToMd(kept)}`);
     if (fm.char === fence.char && fm.len >= fence.len) return null;
     return fence;
   }
-  function nextLineIsTable(source, lineEnd) {
-    if (lineEnd >= source.length) return false;
-    const nextEnd = source.indexOf("\n", lineEnd + 1);
-    const next = source.slice(lineEnd + 1, nextEnd < 0 ? source.length : nextEnd);
-    return /^\s*\|/.test(next);
+  function lineFrom(source, start) {
+    const end = source.indexOf("\n", start);
+    return source.slice(start, end < 0 ? source.length : end);
   }
   function lineIsTable(line) {
     return /^\s*\|/.test(line);
@@ -4559,7 +4554,7 @@ ${xlsxRowsToMd(kept)}`);
     if (inTable) st.tableRows += 1;
     st.marks += inlineMarksOf(line);
     st.cost += textCost(line) + 1;
-    if (!st.fence && lineEnd < sourceLength && !nextLineIsTable(source, lineEnd)) st.lastLineBreak = lineEnd + 1;
+    if (!st.fence && lineEnd < sourceLength && !lineIsTable(lineFrom(source, lineEnd + 1))) st.lastLineBreak = lineEnd + 1;
     return inTable;
   }
   function consumeSegmentLine(st, line, lineEnd, sourceLength, source) {
@@ -4613,8 +4608,9 @@ ${xlsxRowsToMd(kept)}`);
     return defs.length ? defs.join("\n") + "\n" : "";
   }
   function splitNote(source, end) {
-    const before = source.slice(0, end).trimEnd().split("\n").pop() || "";
-    const after = source.slice(end).trimStart().split("\n")[0] || "";
+    const left = source.slice(0, end).trimEnd();
+    const before = left.slice(left.lastIndexOf("\n") + 1);
+    const after = lineFrom(source.slice(end).trimStart(), 0);
     if (lineIsTable(before) || lineIsTable(after)) return "\uFF08\u5206\u6BB5\u5904\u8868\u683C\u53EF\u80FD\u62C6\u6210\u4E24\u6BB5\uFF0C\u540E\u7EED\u884C\u4ECD\u4F1A\u5B8C\u6574\u663E\u793A\uFF09";
     if (lineIsListItem(before) && lineIsListItem(after)) return "\uFF08\u5206\u6BB5\u5904\u5217\u8868\u7F16\u53F7\u53EF\u80FD\u91CD\u65B0\u5F00\u59CB\uFF09";
     return "";
@@ -4737,8 +4733,10 @@ ${xlsxRowsToMd(kept)}`);
   // src/ui/viewer.js
   var viewerState = null;
   var viewerTrigger = null;
+  function clearViewerBody() {
+    mdViewerBody?.replaceChildren();
+  }
   function renderViewerError(msg) {
-    mdViewerBody.innerHTML = "";
     const box = document.createElement("div");
     box.className = "md-preview md-preview-error";
     box.textContent = msg;
@@ -4780,11 +4778,11 @@ ${xlsxRowsToMd(kept)}`);
   function renderViewerMode(mode) {
     if (!viewerState || !mdViewerBody) return;
     syncViewerModeButtons(viewerState.error ? "error" : mode);
+    clearViewerBody();
     if (viewerState.error) {
       renderViewerError(viewerState.error);
       return;
     }
-    mdViewerBody.innerHTML = "";
     if (mode === "preview") renderViewerPreview();
     else renderViewerRaw();
     mdViewerBody.dataset.mode = mode;
@@ -4849,6 +4847,7 @@ ${xlsxRowsToMd(kept)}`);
   function closeMarkdownViewer() {
     if (!mdViewer) return;
     mdViewer.hidden = true;
+    clearViewerBody();
     searchPage.inert = false;
     document.body.classList.remove("md-viewer-open");
     if (mdViewerExt) mdViewerExt.hidden = true;
@@ -7708,16 +7707,9 @@ ${p.text}
   }
   var PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
   var PREFLIGHT_BYTES_PER_SEC = 4 * 1024 * 1024;
-  function preflightHooks() {
-    if (!preflightHooks.slot) preflightHooks.slot = { fn: null };
-    return preflightHooks.slot;
-  }
-  function setPreflightHook(fn) {
-    preflightHooks().fn = typeof fn === "function" ? fn : null;
-  }
   async function xlsxPreflight(buf) {
     try {
-      const hook = preflightHooks().fn;
+      const hook = preflightHook;
       const dir = zipDirectory(buf);
       if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
       const mb = (dir.uncompBytes / (1024 * 1024)).toFixed(1);

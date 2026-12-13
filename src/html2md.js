@@ -7,6 +7,7 @@
  *  - 片段 { t: markdown 文本, lead/trail: 原始文本首/尾是否有空白（t14 §1.2——空格判定以原文空白为准） }
  */
 import { normWs } from './sniff.js';
+import { gfmTable } from './gfm-table.js';
 
 const BLOCK_TAGS = new Set(['H1','H2','H3','H4','H5','H6','P','UL','OL','LI','DL','DT','DD','BLOCKQUOTE','TABLE','PRE','HR','DIV','SECTION','ARTICLE','HEADER','FOOTER','MAIN','ASIDE','FIGURE','FIGCAPTION','ADDRESS','NAV']);
 // 注：早期版本曾有 INLINE_TRANSPARENT（透明行内标签集合），P0 重构后 fragFor 已统一改「未知标签一律
@@ -361,22 +362,12 @@ function rowCells(tr, ctx) {
   return out;
 }
 
-// 行数组 → GFM 表：列数对齐到最大宽度，首行为表头
-function rowsToMd(rows) {
-  const width = Math.max(...rows.map((r) => r.length));
-  const norm = rows.map((r) => { while (r.length < width) { r.push(''); } return r; });
-  const header = '| ' + norm[0].join(' | ') + ' |';
-  const sep = '| ' + norm[0].map(() => '---').join(' | ') + ' |';
-  const body = norm.slice(1).map((r) => '| ' + r.join(' | ') + ' |');
-  return [header, sep, ...body].join('\n');
-}
-
 function tableToMd(table, ctx) {
   // 只取本表直接子级行（审查报告 §1.1）：querySelectorAll('tr') 全局选择器会把嵌套表格的内层 <tr> 也选进来
   // （DOMParser 会把无 tbody 的 <table><tr> 自动包进 tbody，故 thead/tbody/tfoot 三段都要覆盖）
   const trs = table.querySelectorAll(':scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr');
   const rows = Array.from(trs).map((tr) => rowCells(tr, ctx)).filter((cells) => cells.length > 0);
-  return rows.length === 0 ? '' : rowsToMd(rows);
+  return rows.length === 0 ? '' : gfmTable(rows);
 }
 
 /* t14 §1.4：PRE 围栏判定（块字符串首/尾闭合栅栏——``` 起收）——\n{3,} 归一化须跳过其内部
