@@ -7,6 +7,8 @@
  *  - L5（t32/t33）：「另有 N 个 sheet 未读取」仅当 skipped>0 时出现在文案（单 sheet/全读无「另有 0 个」）。
  */
 
+import { gfmTable } from './gfm-table.js';
+
 const XLSX_SHEET_LIMIT = 5;
 const XLSX_ROW_LIMIT = 1000;
 // t33 的 sharedStrings 护栏（按**压缩**体积 >4 MB 即回退库解析）已于 2026-09-19 卡 002 **撤除**：
@@ -470,13 +472,8 @@ function xlsxCellText(v) {
 }
 function xlsxRowsToMd(rows) {
   if (!rows || rows.length === 0) return '（空 sheet）';
-  const width = Math.max(...rows.map((r) => r.length), 1);
-  const norm = rows.map((r) => { const c = r.slice(0, width); while (c.length < width) { c.push(''); } return c; });
   const esc = (s) => xlsxCellText(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ');
-  const header = '| ' + norm[0].map(esc).join(' | ') + ' |';
-  const sep = '| ' + norm[0].map(() => '---').join(' | ') + ' |';
-  const body = norm.slice(1).map((r) => '| ' + r.map(esc).join(' | ') + ' |');
-  return [header, sep, ...body].join('\n');
+  return gfmTable(rows, esc);
 }
 
 /* t15 §2.3 日期（样式序列号 → YYYY-MM-DD）：Excel 1900 日期系统（含 1900-02-29 历史 bug）——

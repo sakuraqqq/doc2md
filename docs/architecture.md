@@ -31,6 +31,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 |---|---|---|
 | `sniff.js` | 类型嗅探/文本解码 | sniff、headAscii、decodeText（含 GBK 兜底）、normWs、startsWith |
 | `html2md.js` | HTML→Markdown 结构化 | BLOCK_TAGS/INLINE_TRANSPARENT、片段流行走器（joinFrags/fragFor/collectFrags）、列表/表格/引用/标题块级转换、htmlToMarkdown |
+| `gfm-table.js` | HTML 与 XLSX 共用的表格输出 | 首行作表头，按最大列数补行尾分隔符。单元格转义与空表处理由各转换器负责 |
 | `bline.js` | B线资源层 | vendor 同源 URL（pdf worker、tesseract worker 入口 + 外域抛错 patch） |
 | `ocr.js` | OCR 资源/WORKER | ocrAssetsWarm（SW 分段缓存就绪检测 + 首载下载量提示）、getOcrWorker（lazy-init 单例） |
 | `pdf.js` | PDF 转换器 | pdfjs 加载、逐页文本层/OCR 判断（单页 <10 字符或质量占比 <40%）、page N/M 进度、单页 OCR 兜底 |

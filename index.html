@@ -1880,6 +1880,20 @@
     return ctrl / sample.length;
   }
 
+  // src/gfm-table.js
+  function gfmTable(rows, formatCell) {
+    const width = Math.max(1, ...rows.map((row) => row.length));
+    const lines = rows.map((row) => {
+      const cells = formatCell ? row.map(formatCell) : row;
+      const missing = width - Math.max(1, cells.length);
+      return "| " + cells.join(" | ") + " | ".repeat(missing) + " |";
+    });
+    const separator = rows[0].map(() => "---");
+    while (separator.length < width) separator.push("---");
+    lines.splice(1, 0, "| " + separator.join(" | ") + " |");
+    return lines.join("\n");
+  }
+
   // src/html2md.js
   var BLOCK_TAGS = /* @__PURE__ */ new Set(["H1", "H2", "H3", "H4", "H5", "H6", "P", "UL", "OL", "LI", "DL", "DT", "DD", "BLOCKQUOTE", "TABLE", "PRE", "HR", "DIV", "SECTION", "ARTICLE", "HEADER", "FOOTER", "MAIN", "ASIDE", "FIGURE", "FIGCAPTION", "ADDRESS", "NAV"]);
   function escUrl(u) {
@@ -2157,23 +2171,10 @@
     });
     return out;
   }
-  function rowsToMd(rows) {
-    const width = Math.max(...rows.map((r) => r.length));
-    const norm = rows.map((r) => {
-      while (r.length < width) {
-        r.push("");
-      }
-      return r;
-    });
-    const header = "| " + norm[0].join(" | ") + " |";
-    const sep = "| " + norm[0].map(() => "---").join(" | ") + " |";
-    const body = norm.slice(1).map((r) => "| " + r.join(" | ") + " |");
-    return [header, sep, ...body].join("\n");
-  }
   function tableToMd(table, ctx) {
     const trs = table.querySelectorAll(":scope > tr, :scope > thead > tr, :scope > tbody > tr, :scope > tfoot > tr");
     const rows = Array.from(trs).map((tr) => rowCells(tr, ctx)).filter((cells) => cells.length > 0);
-    return rows.length === 0 ? "" : rowsToMd(rows);
+    return rows.length === 0 ? "" : gfmTable(rows);
   }
   function isPreBlock(b) {
     if (!b.startsWith("```")) return false;
@@ -2808,19 +2809,8 @@
   }
   function xlsxRowsToMd(rows) {
     if (!rows || rows.length === 0) return "\uFF08\u7A7A sheet\uFF09";
-    const width = Math.max(...rows.map((r) => r.length), 1);
-    const norm = rows.map((r) => {
-      const c = r.slice(0, width);
-      while (c.length < width) {
-        c.push("");
-      }
-      return c;
-    });
     const esc = (s) => xlsxCellText(s).replace(/\|/g, "\\|").replace(/\s+/g, " ");
-    const header = "| " + norm[0].map(esc).join(" | ") + " |";
-    const sep = "| " + norm[0].map(() => "---").join(" | ") + " |";
-    const body = norm.slice(1).map((r) => "| " + r.map(esc).join(" | ") + " |");
-    return [header, sep, ...body].join("\n");
+    return gfmTable(rows, esc);
   }
   var MS_PER_DAY = 864e5;
   function serialToYmd(baseUtcMs, off) {
