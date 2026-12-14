@@ -1743,3 +1743,12 @@ line2
 | 103-A2 | 命中时在既有 `meta.warnings` 末尾追加一条中文提示（≤200 字符），给出数量、OCR 改字风险和核对建议，不回显原串。结果卡 `.warnings` 可见。正文、错误、截断状态和公开 meta 结构不变，不增加识别次数，不统计重试中被淘汰的结果。 |
 | 103-A3 | 本地图片和 BYO 成功结果均有正反例。TXT、HTML、DOCX、XLSX、纯文本层 PDF 的正文含 64 位串时不报。混合 PDF 仅文本层命中不报，两页各命中一次只计 OCR 页的 1 次。 |
 | 103-A4 | 混合 PDF 两个 OCR 页分别命中 1 次和 2 次，合计 3 次，保留原有 OCR 页数提示及分页正文。 |
+
+### 卡 104 发版前发布卫生（`B071` 关 Android Auto Backup + `B070` 删首启写盘自测）
+
+关闭 `android/app/src/main/AndroidManifest.xml` 的 Android Auto Backup（`android:allowBackup="false"`，不新增 `dataExtractionRules` / `fullBackupContent`），并删除 `Doc2mdNativePlugin.java` 中阶段 0 遗留的首次启动写盘自测钩子（`runSelftestOnce`、`PREF_SELFTEST_DONE`、`PREFS`、`doc2md-native-selftest.md` 及仅其使用的 `SharedPreferences` import），保留存活探针 `echo()`；既有断言零改动。
+
+| 编号 | 断言 |
+|---|---|
+| 104-B071-A1 | `android/app/src/main/AndroidManifest.xml`（剥离注释后）的 `<application>` 显式声明 `android:allowBackup="false"`，不含 `allowBackup="true"`、不新增 `android:dataExtractionRules` 与 `android:fullBackupContent`；负例改回 `true` 或删除属性必红。 |
+| 104-B070-A1 | `Doc2mdNativePlugin.java` 中 `SELFTEST`、`PREF_SELFTEST_DONE`、`doc2md-native-selftest`、`runSelftestOnce`、`SharedPreferences` 全部 0 命中，`load()` 不含写盘/自测调用，且保留 `@PluginMethod public void echo(PluginCall call)`；负例回填自测标识或删除 `echo()` 必红。 |
