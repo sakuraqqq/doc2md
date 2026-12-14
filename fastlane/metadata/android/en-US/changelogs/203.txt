@@ -1,0 +1,4 @@
+v0.2.3 (203)
+- Add F-Droid Fastlane metadata (en-US and zh-CN descriptions, changelogs, and screenshots)
+- Upgrade bundled DOMPurify from 3.4.17 to 3.5.1 (fixes GHSA-hrxw-jjj6-2g2j) and bump Service Worker cache to v6
+- Build signed release APKs in clean CI with native binary whitelist and 25 MB size guard
