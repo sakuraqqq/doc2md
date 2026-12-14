@@ -8004,12 +8004,13 @@ ${xlsxRowsToMd(kept)}`);
     const count = doc.numPages;
     const monoFonts = await documentMonospaceFonts(doc, count);
     const layouts = [];
-    let ocrCount = 0;
+    const ocrTexts = [];
     for (let i = 1; i <= count; i++) {
       const page = await doc.getPage(i);
       try {
-        if (await collectPage(page, i, count, pages, warnings, monoFonts)) ocrCount++;
+        const usedOcr = await collectPage(page, i, count, pages, warnings, monoFonts);
         const entry = pages.at(-1);
+        if (usedOcr) ocrTexts.push(entry.text);
         let layout = { lines: [], height: 0, decision: { kind: "single" } };
         if (entry?.idx === i && entry.hasTextLayer) {
           try {
@@ -8024,7 +8025,7 @@ ${xlsxRowsToMd(kept)}`);
       }
     }
     applyPageLayout(layouts, pages, warnings);
-    return ocrCount;
+    return ocrTexts;
   }
   async function pdfConvert(file, buf) {
     if (!window.pdfjsLib) throw new Error("pdf.js \u5E93\u672A\u52A0\u8F7D");
@@ -8038,12 +8039,13 @@ ${xlsxRowsToMd(kept)}`);
     const pageCount = doc.numPages;
     const pages = [];
     const warnings = [];
-    let ocrCount;
+    let ocrTexts;
     try {
-      ocrCount = await collectDocumentPages(doc, pages, warnings);
+      ocrTexts = await collectDocumentPages(doc, pages, warnings);
     } finally {
       await doc.destroy();
     }
+    const ocrCount = ocrTexts.length;
     if (ocrCount > 0) warnings.push(`\u4E66\u4E2D\u6709 ${ocrCount} \u9875\u65E0\u6709\u6548\u6587\u672C\u5C42\uFF0C\u5DF2\u7528 OCR \u8BC6\u522B\uFF08\u7ED3\u679C\u53EF\u80FD\u6709\u8BEF\u5DEE\uFF09`);
     let out = "";
     for (const p of pages) out += `<!-- page ${p.idx}/${pageCount} -->
@@ -8051,7 +8053,7 @@ ${xlsxRowsToMd(kept)}`);
 ${p.text}
 
 `;
-    return { markdown: out.replace(/\n{3,}/g, "\n\n").trim(), warnings, backend: ocrCount > 0 ? "tesseract" : "pdfjs" };
+    return { markdown: out.replace(/\n{3,}/g, "\n\n").trim(), warnings, ocrTexts, backend: ocrCount > 0 ? "tesseract" : "pdfjs" };
   }
 
   // src/convert.js
@@ -8210,11 +8212,51 @@ ${p.text}
     const detail = note ? " \u2014\u2014 " + note.replace(/^已截断：/, "") : "";
     return "<!-- doc2md: \u5185\u5BB9\u5DF2\u622A\u65AD" + detail + " -->\n\n" + markdown;
   }
+  var SHA256_LABEL = /\bSHA[- ]?256\b/i;
+  var OCR_HEX_LOOKALIKES = { l: "1", I: "1", O: "0", o: "0", S: "5", s: "5", G: "6", Z: "2", z: "2", "\xA2": "c", "\u20AC": "e" };
+  function isOcrHash(token, text, start, adjacentLabel) {
+    if (!/\d/.test(token)) return false;
+    if (/^[0-9a-fA-F]+$/.test(token)) return /[a-fA-F]/.test(token);
+    if (token.length !== 64) return false;
+    const end = start + token.length;
+    if (!adjacentLabel && !SHA256_LABEL.test(text.slice(Math.max(0, start - 200), start)) && !SHA256_LABEL.test(text.slice(end, end + 200))) return false;
+    let changes = 0;
+    const hex = token.replace(/[lIOoSsGZz¢€]/g, (c) => {
+      changes++;
+      return OCR_HEX_LOOKALIKES[c];
+    });
+    return changes <= 2 && /^[0-9a-fA-F]+$/.test(hex) && /[a-fA-F]/.test(hex);
+  }
+  function countOcrHashes(texts) {
+    let count = 0;
+    for (const text of texts) {
+      const lines = Array.from(text.matchAll(/[^\r\n]+/g), (m) => ({
+        body: m[0],
+        start: m.index,
+        label: SHA256_LABEL.test(m[0])
+      })).filter((line) => line.body.trim());
+      for (const [i, line] of lines.entries()) {
+        const adjacentLabel = lines[i - 1]?.label || lines[i + 1]?.label;
+        for (const match of line.body.matchAll(/[\w¢€]{32,}/g)) {
+          if (isOcrHash(match[0], text, line.start + match.index, adjacentLabel)) count++;
+        }
+      }
+    }
+    return count;
+  }
+  function conversionWarnings(type, res) {
+    const warnings = Array.isArray(res.warnings) ? res.warnings : [];
+    const texts = type === "image" ? [res.markdown] : res.ocrTexts;
+    if (!texts?.length) return warnings;
+    const count = countOcrHashes(texts);
+    if (count) warnings.push(`\u68C0\u6D4B\u5230 ${count} \u4E2A\u7591\u4F3C\u54C8\u5E0C/\u6821\u9A8C\u503C\u5B57\u7B26\u4E32\uFF1BOCR \u53EF\u80FD\u6539\u9519\u5B57\u7B26\uFF0C\u5EFA\u8BAE\u4E0E\u539F\u6587\u6838\u5BF9`);
+    return warnings;
+  }
   async function runConverter(type, file, buf, meta, t0) {
     const res = await registry[type](file, buf);
     meta.backend = res.backend || null;
     if (res.byoFailed) meta.byoFailed = true;
-    meta.warnings = Array.isArray(res.warnings) ? res.warnings : [];
+    meta.warnings = conversionWarnings(type, res);
     meta.truncated = !!res.truncated;
     if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
     if (res.scan) meta.scan = res.scan;

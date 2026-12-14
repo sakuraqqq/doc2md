@@ -14046,3 +14046,178 @@ test('卡 102：分页 .scrim 收紧与加挂 XS（B136 / B021 / B024）', async
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+// 卡 103：只替换识别结果，文件嗅探、转换器、PDF 选页和 UI 走实际路径。
+test('卡 103：OCR 疑似哈希与校验值提示', async (t) => {
+  const server = await startServer(ROOT);
+  t.after(() => server.close());
+  const browser = await launchBrowser(await loadPlaywright());
+  t.after(() => browser.close());
+  const page = await browser.newPage({ serviceWorkers: 'block' });
+  await page.goto(server.base);
+  const hex = n => 'aB09'.repeat(Math.ceil(n / 4)).slice(0, n);
+  const png = fs.readFileSync(nodePath.join(DATA, 'sample.png'));
+  await page.evaluate(() => {
+    window.Tesseract = {
+      createWorker: async () => ({
+        setParameters: async () => {},
+        recognize: async () => {
+          window.ocrCalls++;
+          return { data: window.ocrQueue.shift() };
+        },
+      }),
+    };
+  });
+  const convert = async (name, bytes, queue = []) => {
+    const { result, calls } = await page.evaluate(async ({ name, bytes, queue }) => {
+      window.ocrQueue = queue;
+      window.ocrCalls = 0;
+      const result = await window.__doc2md.convert(new File([bytes], name));
+      return { result, calls: window.ocrCalls };
+    }, { name, bytes: new Uint8Array(bytes), queue });
+    assert.equal(result.error, undefined, name);
+    assert.equal(result.meta.truncated, false);
+    assert.equal(calls, queue.length, name + ' OCR 调用次数');
+    const keys = ['backend', 'elapsedMs', 'name', 'size', 'truncated', 'type', 'warnings'];
+    if (name.endsWith('.xlsx')) keys.push('scan');
+    assert.deepEqual(Object.keys(result.meta).sort(), keys.sort());
+    return result;
+  };
+  const image = async (text, queue = [{ text, confidence: 98 }], backend = 'tesseract') => {
+    const { markdown, meta } = await convert('sample.png', png, queue);
+    assert.equal(meta.backend, backend);
+    assert.equal(markdown, text);
+    return meta.warnings;
+  };
+  const checkNotice = (warnings, count, prior = []) => {
+    assert.equal(warnings.length, prior.length + 1, JSON.stringify(warnings));
+    assert.deepEqual(warnings.slice(0, -1), prior);
+    const note = warnings.at(-1);
+    assert.ok(note.length <= 200);
+    assert.ok(note.includes('检测到 ' + count + ' 个疑似哈希/校验值'));
+    assert.match(note, /OCR 可能改错字符，建议与原文核对/);
+    assert.doesNotMatch(note, /[0-9a-f]{32}/i);
+  };
+
+  await t.test('A1/A4 32、40、56、64、96、128 及非标准长度，行边界、空格、中文标点与重复计数', async () => {
+    const text = [hex(32), hex(40) + ' ' + hex(56), '【' + hex(64) + '】，' + hex(96),
+      hex(128), hex(33), hex(32)].join('\n');
+    checkNotice(await image(text), 8);
+  });
+  await t.test('A1 纯数字、纯字母、31 位、非 hex、嵌入标识符及普通中英文均不报', async () => {
+    for (const text of ['1234'.repeat(16), 'aBcdef'.repeat(8), hex(31), hex(18) + 'O' + hex(20),
+      'z' + hex(64), hex(64) + 'G', '_' + hex(32), '识别普通中文文本'.repeat(8), 'longEnglishWord'.repeat(5)]) {
+      assert.deepEqual(await image(text), [], text);
+    }
+  });
+  const misread = '2cf24dba5fb0a30e26e83b2ac5b9e29e1bl61e5c1fa7425e73043362938b9824';
+  await t.test('A1-b 真机 SHA-256 第 35 位误识为 l，只提示，不纠正正文', async () => {
+    checkNotice(await image('REAL SHA-256 (hello)\n\n' + misread + '\n\nlength = 64'), 1);
+    assert.deepEqual(await image(misread), []);
+  });
+  await t.test('A1-b 标签前后 200 字符或相邻非空行，覆盖全部形近字符及串首尾', async () => {
+    for (const c of 'lIOoSsGZz¢€') {
+      checkNotice(await image('sha256 ' + c + hex(62) + 'O'), 1);
+    }
+    const pad = ' '.repeat(193);
+    checkNotice(await image('SHA 256' + pad + misread), 1);
+    checkNotice(await image(misread + pad + 'sHa-256'), 1);
+    const far = 'x'.repeat(220);
+    checkNotice(await image('SHA256 ' + far + '\n \n' + misread), 1);
+    checkNotice(await image(misread + '\n\n' + far + ' SHA-256'), 1);
+    assert.deepEqual(await image('SHA-256 ' + pad + misread + pad + ' SHA 256'), []);
+    assert.deepEqual(await image('SHA256\n' + far + '\n' + misread), []);
+  });
+  await t.test('A1-b 拒绝长度越界、超额或未知字符、纯数字与纯字母', async () => {
+    for (const token of [misread.slice(1), misread + 'a', '¢' + misread, misread + '€',
+      hex(61) + 'lOZ', hex(63) + 'Q', hex(63) + 'g', '1'.repeat(64), 'a'.repeat(64),
+      '1'.repeat(63) + 'O', 'a'.repeat(63) + '€', 'a'.repeat(63) + 'l']) {
+      assert.deepEqual(await image('SHA-256: ' + token), [], token);
+    }
+  });
+  await t.test('A2 保留低置信度提示，只统计重试后选定的文本', async () => {
+    const low = { text: hex(40), confidence: 50 };
+    checkNotice(await image(low.text, [low, { text: hex(64), confidence: 20 }]), 1,
+      ['OCR 置信度较低（50%），结果可能不准确']);
+    assert.deepEqual(await image('clear', [low, { text: 'clear', confidence: 98 }]), []);
+  });
+  await t.test('A2 结果卡 .warnings 可见且只显示一次核对建议', async () => {
+    await page.evaluate(text => { window.ocrQueue = [{ text, confidence: 98 }]; }, hex(32));
+    await page.setInputFiles('#fileInput', nodePath.join(DATA, 'sample.png'));
+    await page.locator('#results .result-row').first().waitFor();
+    const notices = page.locator('#results .warnings');
+    assert.equal(await notices.count(), 1);
+    assert.ok(await notices.isVisible());
+    checkNotice(await notices.allInnerTexts(), 1);
+  });
+
+  await t.test('A1-b/A2 同一结果中 11 个严格命中和 5 个近似命中，界面只提示一次共 16 个', async () => {
+    const text = Array.from({ length: 16 }, (_, i) => 'SHA-256: ' + (i < 5 ? misread : hex(64))).join('\n');
+    await page.evaluate(text => { window.ocrQueue = [{ text, confidence: 98 }]; }, text);
+    const rows = page.locator('#results .result-row');
+    const row = rows.nth(await rows.count());
+    await page.setInputFiles('#fileInput', nodePath.join(DATA, 'sample.png'));
+    await row.waitFor();
+    checkNotice(await row.locator('.warnings').allInnerTexts(), 16);
+    assert.equal(await row.locator('textarea.md').inputValue(), text);
+  });
+  // 第一页真文本层，后续短文本页由既有质量门送 OCR。
+  const print = await browser.newPage();
+  const pdf = async texts => {
+    const layers = [hex(64), ...texts.map(() => 'x')];
+    await print.setContent('<style>body{font:10px sans-serif}div+div{break-before:page}</style>' +
+      layers.map(s => '<div>' + s + '</div>').join(''));
+    const bytes = await print.pdf({ width: '7in', height: '2in' });
+    const { markdown, meta } = await convert('mixed.pdf', bytes, texts.map(text => ({ text })));
+    assert.equal(meta.backend, texts.length ? 'tesseract' : 'pdfjs');
+    assert.equal(markdown, [layers[0], ...texts].map((s, i) =>
+      '<!-- page ' + (i + 1) + '/' + layers.length + ' -->\n\n' + s).join('\n\n'));
+    return meta.warnings;
+  };
+  const pdfNote = n => '书中有 ' + n + ' 页无有效文本层，已用 OCR 识别（结果可能有误差）';
+  await t.test('A3 纯文本层 PDF 含 64 位 hex 不报', async () => {
+    assert.deepEqual(await pdf([]), []);
+  });
+  await t.test('A3 混合 PDF 仅文本层含 hex 不报', async () => {
+    assert.deepEqual(await pdf(['plain OCR']), [pdfNote(1)]);
+  });
+  await t.test('A3 混合 PDF 两页各一串只计 OCR 页', async () => {
+    checkNotice(await pdf([hex(32)]), 1, [pdfNote(1)]);
+  });
+  await t.test('A4 混合 PDF 多个 OCR 页合计只追加一条', async () => {
+    checkNotice(await pdf([hex(40), hex(64) + ' ' + hex(128)]), 3, [pdfNote(2)]);
+  });
+  await t.test('A3 TXT、HTML、DOCX、XLSX 正文含 hex 均不报', async () => {
+    const { buildZip } = await import('./lib/zipio.mjs');
+    const office = ext => {
+      const parts = readZip(fs.readFileSync(nodePath.join(DATA, 'sample.' + ext)));
+      const token = 'DOC2MD-' + ext.toUpperCase() + '-OK-2026';
+      for (const part of parts) {
+        if (part.data.includes(token)) part.data = Buffer.from(part.data.toString().replace(token, hex(64)));
+      }
+      return buildZip(parts);
+    };
+    for (const [ext, bytes] of [['txt', Buffer.from(hex(64))], ['html', Buffer.from('<p>' + hex(64) + '</p>')],
+      ['docx', office('docx')], ['xlsx', office('xlsx')]]) {
+      const { markdown, meta } = await convert('sample.' + ext, bytes);
+      assert.ok(markdown.includes(hex(64)), ext);
+      assert.deepEqual(meta.warnings, [], ext);
+    }
+  });
+  await t.test('A3 BYO 成功结果原样保留，按内容提示', async () => {
+    await page.evaluate(() => {
+      const byId = id => document.getElementById(id);
+      byId('byoBase').value = location.origin + '/v1';
+      byId('byoModel').value = 'vision';
+      byId('byoSave').click();
+      byId('byoSwitch').click();
+      window.confirm = () => true;
+    });
+    let content = '**' + hex(64) + '**';
+    await page.route(server.base + '/v1/chat/completions', route =>
+      route.fulfill({ json: { choices: [{ message: { content } }] } }));
+    checkNotice(await image(content, [], 'byo'), 1);
+    content = 'ordinary text';
+    assert.deepEqual(await image(content, [], 'byo'), []);
+  });
+});
