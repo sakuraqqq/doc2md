@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-14T17:09:21.355Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-14T17:43:50.512Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：55；函数总数：1413；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：55；函数总数：1415；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1413 个，超限 0 个。
+重构后当前：函数 1415 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -61,7 +61,6 @@
 | src/ui/files.js | renderFilesPanel | 237 | 9 | 9 |
 | src/ui/files.js | shareHistoryRecord | 432 | 9 | 9 |
 | tools/privacy-gate.mjs | loadDenylist | 193 | 9 | 9 |
-| src/convert.js | runConverter | 238 | 9 | 8 |
 | src/ocr-byo.js | byoEndpoint | 91 | 9 | 8 |
 | src/ui/files.js | wireSearchPage | 395 | 9 | 8 |
 | src/ui/files.js | recordHistory | 609 | 9 | 8 |
@@ -94,6 +93,7 @@
 | tools/apk-version-check.mjs | runCli | 223 | 8 | 8 |
 | tools/audit-delivery.mjs | main | 237 | 8 | 8 |
 | src/convert.js | convert | 127 | 8 | 7 |
+| src/convert.js | runConverter | 258 | 8 | 7 |
 | src/history-store.js | relTime | 155 | 8 | 7 |
 | src/history-store.js | buildRecord | 379 | 8 | 7 |
 | src/history-store.js | checkNative | 501 | 8 | 7 |
@@ -290,6 +290,7 @@
 | src/xlsx.js | collectTTexts | 401 | 5 | 10 |
 | tools/ci-step-guard-check.mjs | collectSteps | 73 | 5 | 9 |
 | src/pdf.js | addFontStats | 274 | 5 | 8 |
+| src/convert.js | countOcrHashes | 238 | 5 | 7 |
 | src/pdf.js | goodCharCount | 381 | 5 | 7 |
 | src/pdf.js | textContentFallback | 391 | 5 | 7 |
 | src/sniff.js | charsetLabels | 62 | 5 | 7 |
@@ -330,6 +331,7 @@
 | tools/race-059.mjs | raceSuite | 215 | 5 | 5 |
 | src/convert.js | textConvert | 103 | 5 | 4 |
 | src/convert.js | xlsxPreflight | 157 | 5 | 4 |
+| src/convert.js | conversionWarnings | 248 | 5 | 4 |
 | src/history-store.js | nativePlugin | 189 | 5 | 4 |
 | src/history-store.js | nativeSave | 255 | 5 | 4 |
 | src/html2md.js | liChildToLines | 285 | 5 | 4 |
@@ -342,7 +344,7 @@
 | src/ocr-byo.js | readContent | 308 | 5 | 4 |
 | src/pdf-layout.js | (anonymous) | 57 | 5 | 4 |
 | src/pdf.js | asciiWordEdge | 193 | 5 | 4 |
-| src/pdf.js | pdfConvert | 560 | 5 | 4 |
+| src/pdf.js | pdfConvert | 561 | 5 | 4 |
 | src/sniff.js | decodeBom | 44 | 5 | 4 |
 | src/sniff.js | trimMetaValue | 91 | 5 | 4 |
 | src/sniff.js | isPdfHead | 252 | 5 | 4 |

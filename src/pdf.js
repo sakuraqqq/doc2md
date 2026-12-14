@@ -533,12 +533,13 @@ async function collectDocumentPages(doc, pages, warnings) {
   const count = doc.numPages;
   const monoFonts = await documentMonospaceFonts(doc, count);
   const layouts = [];
-  let ocrCount = 0;
+  const ocrTexts = [];
   for (let i = 1; i <= count; i++) {
     const page = await doc.getPage(i);
     try {
-      if (await collectPage(page, i, count, pages, warnings, monoFonts)) ocrCount++;
+      const usedOcr = await collectPage(page, i, count, pages, warnings, monoFonts);
       const entry = pages.at(-1);
+      if (usedOcr) ocrTexts.push(entry.text);
       let layout = { lines: [], height: 0, decision: { kind: 'single' } };
       if (entry?.idx === i && entry.hasTextLayer) {
         try {
@@ -553,7 +554,7 @@ async function collectDocumentPages(doc, pages, warnings) {
     }
   }
   applyPageLayout(layouts, pages, warnings);
-  return ocrCount;
+  return ocrTexts;
 }
 
 /** PDF 转换器（注册表 contract：见 docs/architecture.md §4.3） */
@@ -571,14 +572,15 @@ export async function pdfConvert(file, buf) {
   const pageCount = doc.numPages;
   const pages = [];
   const warnings = [];
-  let ocrCount;
+  let ocrTexts;
   try {
-    ocrCount = await collectDocumentPages(doc, pages, warnings);
+    ocrTexts = await collectDocumentPages(doc, pages, warnings);
   } finally {
     await doc.destroy();
   }
+  const ocrCount = ocrTexts.length;
   if (ocrCount > 0) warnings.push(`书中有 ${ocrCount} 页无有效文本层，已用 OCR 识别（结果可能有误差）`);
   let out = '';
   for (const p of pages) out += `<!-- page ${p.idx}/${pageCount} -->\n\n${p.text}\n\n`;
-  return { markdown: out.replace(/\n{3,}/g, '\n\n').trim(), warnings, backend: ocrCount > 0 ? 'tesseract' : 'pdfjs' };
+  return { markdown: out.replace(/\n{3,}/g, '\n\n').trim(), warnings, ocrTexts, backend: ocrCount > 0 ? 'tesseract' : 'pdfjs' };
 }

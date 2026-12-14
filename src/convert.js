@@ -234,12 +234,32 @@ function withTruncationNotice(markdown, warnings) {
   return '<!-- doc2md: 内容已截断' + detail + ' -->\n\n' + markdown;
 }
 
+/** 只检查最终采纳的 OCR 文本，逐页计数，避免混入 PDF 文本层或影响方向重试。 */
+function countOcrHashes(texts) {
+  let count = 0;
+  for (const text of texts) {
+    for (const [token] of text.matchAll(/\b[0-9a-fA-F]{32,}\b/g)) {
+      if (/\d/.test(token) && /[a-fA-F]/.test(token)) count++;
+    }
+  }
+  return count;
+}
+
+function conversionWarnings(type, res) {
+  const warnings = Array.isArray(res.warnings) ? res.warnings : [];
+  const texts = type === 'image' ? [res.markdown] : res.ocrTexts;
+  if (!texts?.length) return warnings;
+  const count = countOcrHashes(texts);
+  if (count) warnings.push(`检测到 ${count} 个疑似哈希/校验值字符串；OCR 可能改错字符，建议与原文核对`);
+  return warnings;
+}
+
 /* 转换器调用 + meta 同步（成功路径也要回填耗时——ZCode A 批 ① C7 断言 meta.elapsedMs > 0） */
 async function runConverter(type, file, buf, meta, t0) {
   const res = await registry[type](file, buf);
   meta.backend = res.backend || null;
   if (res.byoFailed) meta.byoFailed = true;
-  meta.warnings = Array.isArray(res.warnings) ? res.warnings : [];
+  meta.warnings = conversionWarnings(type, res);
   meta.truncated = !!res.truncated; // 契约字段同步（审查报告 §1.5：转换器截断结果落地）
   if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
   // t33+（2026-09-19 卡 002）：解析量埋点（xlsx 流式路径回传）——**只进 meta**（内部 UI/测试诊断），

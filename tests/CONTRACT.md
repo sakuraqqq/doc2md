@@ -1728,3 +1728,14 @@ line2
 | 102-X2 | `extForContentType` 补齐 `image/svg+xml → svg`、`image/x-emf → emf`、`image/x-wmf → wmf` 三映射，既有 `jpeg → jpg`、`tiff → tif` 及其他子类型原样不变。 |
 | 102-B137 | BYO 设置区同块交互（移除独立 `<details id="byoDetails">`，改由 `#byoConfigBtn` + `#byoSwitch` + `#byoPanel` 协同）：未配置点开关展开面板并提示先保存、再点同一开关可收起且焦点回 `#byoSwitch`；已配置/已启用切换、刷新持久化与清除回退一致。 |
 | 102-B138 | 表单顶部 `#byoPreset` 自定义下拉浮层（`#byoPresetMenu`，支持点外部/Esc 关闭与选中高亮）提供 7 项静态服务商预设（自定义 / DeepSeek / 通义千问 / 智谱 / OpenAI / OpenRouter / 本地 Ollama），全部 Base URL 通过 `byoEndpoint()`（Ollama 为 `http://127.0.0.1:11434/v1`，DeepSeek 为 `deepseek-flash`）；选预设只填 Base URL 与 Model、Key 不动；手改后选自定义保留内容；全程不写 `localStorage`、不自动开开关、零外域请求。 |
+
+### 卡 103 OCR 疑似哈希与校验值提示
+
+只检查图片最终采用的 OCR 文本和 PDF 实际采用 OCR 的页。连续 ASCII 十六进制串至少 32 字符，同时含数字和字母，以 JavaScript `\b` 为边界。按出现次数合计，不跨页拼接。该规则只提示核对原文，不验证摘要，也不纠正识别结果。
+
+| 编号 | 断言 |
+|---|---|
+| 103-A1/A4 | 32、40、56、64、96、128 位及非标准长度 33 位可命中，覆盖行首尾、空格、中文标点、重复串。纯数字、纯字母、31 位、夹非 hex、嵌入标识符和普通中英文均不命中。 |
+| 103-A2 | 命中时在既有 `meta.warnings` 末尾追加一条中文提示（≤200 字符），给出数量、OCR 改字风险和核对建议，不回显原串。结果卡 `.warnings` 可见。正文、错误、截断状态和公开 meta 结构不变，不增加识别次数，不统计重试中被淘汰的结果。 |
+| 103-A3 | 本地图片和 BYO 成功结果均有正反例。TXT、HTML、DOCX、XLSX、纯文本层 PDF 的正文含 64 位串时不报。混合 PDF 仅文本层命中不报，两页各命中一次只计 OCR 页的 1 次。 |
+| 103-A4 | 混合 PDF 两个 OCR 页分别命中 1 次和 2 次，合计 3 次，保留原有 OCR 页数提示及分页正文。 |
