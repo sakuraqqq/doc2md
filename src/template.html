@@ -912,6 +912,11 @@
     transition: opacity var(--dur-base) var(--ease-standard);
   }
   body[data-tab="convert"]:not(.has-results) .scrim { opacity: 0; }
+  /* 卡 102 · B136：「文件」「设置」两页无悬浮 CTA，遮罩收紧至胶囊导航栏顶边上方 32px */
+  body[data-tab="files"] .scrim,
+  body[data-tab="settings"] .scrim {
+    height: calc(var(--nav-h) + var(--safe-bottom) + 32px);
+  }
 
   /* ── 顶栏：品牌 20 / 本地标签带状态点 ── */
   .appbar { min-height: calc(var(--safe-top) + 60px); padding: calc(8px + var(--safe-top)) 20px 7px;
@@ -926,6 +931,10 @@
   /* ── 内容与切页：旧面板 120ms 退场（绝对定位，不挤新面板），新面板 160ms 入场 ── */
   .content { position: relative; padding: 14px var(--content-pad-x) calc(var(--nav-h) + var(--safe-bottom) + 186px);
     --content-pad-x: 22px; }
+  body[data-tab="files"] .content,
+  body[data-tab="settings"] .content {
+    padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 48px);
+  }
   .tabpanel.active { animation: none; }
   .tabpanel.leaving { position: absolute; top: 0; left: var(--content-pad-x); right: var(--content-pad-x); pointer-events: none; }
   @media (max-width: 619px) { .content { --content-pad-x: 20px; } }
@@ -1105,14 +1114,41 @@
   /* #panel-settings 几何以 (1,1,0) 统一压过旧纸墨 [data-theme="light"] .row (0,2,0)，保证深浅几何差 ≤1px；
    * 行间严格只用 border-bottom（末行 0），满足 Z6-10 border-top/left/right=0 契约 */
   #panel-settings .sect { margin-top: 18px; }
-  #byoDetails { padding: 0 16px; border-bottom: 1px solid var(--border); }
-  #byoDetails summary { color: var(--primary); font-size: 13px; line-height: 44px; cursor: pointer; }
-  #byoDetails label { display: block; margin-bottom: 10px; font-size: 13px; }
-  #byoDetails input { display: block; width: 100%; min-height: 44px; margin-top: 5px; padding: 8px 10px;
+  .byo-actions { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .byo-panel { padding: 12px 14px 14px; border-bottom: 1px solid var(--soft-border); background: var(--surface-soft); }
+  .byo-panel label,
+  .byo-panel .byo-field-label { display: block; margin-bottom: 10px; font-size: 13px; }
+  .byo-panel input { display: block; width: 100%; min-height: 44px; margin-top: 5px; padding: 8px 10px;
     border: 1px solid var(--border); border-radius: 10px; color: var(--ink); background: var(--icon-bg); font-size: 16px; }
-  #byoDetails input::placeholder { color: var(--muted); opacity: .8; }
-  #byoDetails p { font-size: 12px; line-height: 1.55; color: var(--muted); }
-  #byoDetails .btn { min-height: 44px; margin-right: 6px; }
+  .byo-panel input::placeholder { color: var(--muted); opacity: .8; }
+  .byo-select-wrap { position: relative; margin-top: 5px; }
+  .byo-select-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; min-height: 44px; padding: 8px 12px;
+    border: 1px solid var(--border); border-radius: 10px;
+    color: var(--ink); background: var(--icon-bg); font-size: 16px; text-align: left; cursor: pointer;
+  }
+  .byo-select-arrow { width: 18px; height: 18px; flex: 0 0 auto; color: var(--muted); }
+  .byo-select-arrow svg { width: 100%; height: 100%; display: block; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .byo-select-menu {
+    position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 20;
+    max-height: 320px; overflow-y: auto; padding: 4px;
+    border: 1px solid var(--card-border); border-radius: 12px;
+    background: var(--surface-solid); box-shadow: 0 12px 28px rgb(0 0 0 / .38);
+  }
+  [data-theme="light"] .byo-select-menu { box-shadow: 0 10px 24px rgb(36 55 79 / .14); }
+  .byo-select-opt {
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--ink); font-size: 15px; text-align: left; cursor: pointer;
+  }
+  .byo-select-opt[aria-selected="true"] { background: var(--icon-bg); color: var(--primary); font-weight: 600; }
+  .byo-select-opt[aria-selected="true"]::after { content: "✓"; font-size: 14px; }
+  .byo-panel p { margin: 8px 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
+  .byo-panel .byo-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .byo-panel .btn { min-height: 44px; }
+  .byo-panel .btn.primary { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+  .byo-panel #byoStatus { min-height: 18px; margin-bottom: 0; color: var(--primary); }
   body:not(.byo-enabled) .byo-retry { display: none; }
   .byo-retry { margin-top: 6px; }
   #panel-settings .sect:first-child { margin-top: 4px; }
@@ -1508,20 +1544,41 @@
         </div>
         <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 9h8m-8 4h8m-8 4h4"/></svg></span>
-          <span class="row-main"><span class="row-name">图片 OCR · 自选端点（BYO）</span><span class="row-sub" id="byoSummary">默认使用本地 Tesseract</span></span>
-          <button class="switch" id="byoSwitch" type="button" role="switch" aria-checked="false" aria-label="开启自选端点图片 OCR"></button>
+          <span class="row-main"><span class="row-name">AI 增强识图</span><span class="row-sub" id="byoSummary">接入 DeepSeek 等 AI 接口，识图更精准；默认本地离线识别</span></span>
+          <span class="byo-actions">
+            <button id="byoConfigBtn" type="button" class="row-action" aria-expanded="false" aria-controls="byoPanel">配置</button>
+            <button class="switch" id="byoSwitch" type="button" role="switch" aria-checked="false" aria-expanded="false" aria-controls="byoPanel" aria-label="开启 AI 增强识图"></button>
+          </span>
         </div>
-        <details id="byoDetails">
-          <summary>配置图片 OCR 端点</summary>
-          <label>Base URL<input id="byoBase" type="url" placeholder="http&#58;//192.168.x.x:8000/v1" spellcheck="false" autocomplete="off"></label>
-          <label>Key<input id="byoKey" type="password" placeholder="可选，按端点要求填写" autocomplete="off"></label>
-          <label>Model<input id="byoModel" placeholder="如 vision-model" spellcheck="false" autocomplete="off"></label>
-          <p>填写兼容 OpenAI 的服务地址，应用会追加 /chat/completions。公网和域名须用 HTTPS。内网 IP 可用 HTTP，原图和密钥将以明文发送。</p>
-          <p>配置在本机未加密保存。更换端点请重新输入密钥。仅在逐张确认后发送原图，取消或失败时使用本地识别。</p>
-          <button id="byoSave" type="button" class="btn primary">保存配置</button>
-          <button id="byoClear" type="button" class="btn">清除配置</button>
+        <div id="byoPanel" class="byo-panel" hidden>
+          <div class="byo-field-label">服务商预设
+            <div class="byo-select-wrap" id="byoPresetWrap">
+              <button id="byoPreset" type="button" class="byo-select-btn" data-value="custom" aria-haspopup="listbox" aria-expanded="false" aria-controls="byoPresetMenu" aria-label="服务商预设">
+                <span id="byoPresetLabel">自定义</span>
+                <span class="byo-select-arrow" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+              </button>
+              <div id="byoPresetMenu" class="byo-select-menu" role="listbox" aria-label="服务商预设" hidden>
+                <button type="button" class="byo-select-opt" role="option" data-preset="custom" aria-selected="true">自定义</button>
+                <button type="button" class="byo-select-opt" role="option" data-preset="deepseek" aria-selected="false">DeepSeek</button>
+                <button type="button" class="byo-select-opt" role="option" data-preset="qwen" aria-selected="false">通义千问</button>
+                <button type="button" class="byo-select-opt" role="option" data-preset="zhipu" aria-selected="false">智谱</button>
+                <button type="button" class="byo-select-opt" role="option" data-preset="openai" aria-selected="false">OpenAI</button>
+                <button type="button" class="byo-select-opt" role="option" data-preset="openrouter" aria-selected="false">OpenRouter</button>
+                <button type="button" class="byo-select-opt" role="option" data-preset="ollama" aria-selected="false">本地 Ollama</button>
+              </div>
+            </div>
+          </div>
+          <label>接口地址（Base URL）<input id="byoBase" type="url" placeholder="http&#58;//192.168.x.x:8000/v1" spellcheck="false" autocomplete="off"></label>
+          <label>API 密钥（Key）<input id="byoKey" type="password" placeholder="可选，按端点要求填写" autocomplete="off"></label>
+          <label>模型名称（Model）<input id="byoModel" placeholder="如 vision-model" spellcheck="false" autocomplete="off"></label>
+          <p>服务商预设仅做本地静态填充，不产生联网。应用会追加 /chat/completions；公网和域名须用 HTTPS，内网 IP 可用 HTTP（明文发送）。</p>
+          <p>配置在本机未加密保存；更换端点请重新输入密钥。保存并开启后，仅在逐张确认后发送原图，取消或失败时自动回退本地离线识别。</p>
+          <div class="byo-btns">
+            <button id="byoSave" type="button" class="btn primary">保存配置</button>
+            <button id="byoClear" type="button" class="btn">清除配置</button>
+          </div>
           <p id="byoStatus" role="status"></p>
-        </details>
+        </div>
         <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span>
           <span class="row-main"><span class="row-name">隐私与离线</span><span class="row-sub" id="privacyText">全部在本机完成，不上传文件</span></span>
