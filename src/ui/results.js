@@ -588,8 +588,19 @@ function diagConvert(result) {
   const type = result.meta.type || '?';
   diag('convert', (result.error ? 'fail' : 'ok') + ' type=' + type + ' ms=' + (result.meta.elapsedMs || 0));
 }
-export function renderResult(file, result) {
-  createResultRow(file, result);
+export function renderResult(file, result, retry) {
+  const row = createResultRow(file, result);
+  const body = row.el.querySelector('.result-row-body');
+  if (result.meta.backend === 'byo') body.appendChild(makeEl('div', 'row-sub', 'BYO 识别成功'));
+  if (result.meta.byoFailed && retry) {
+    const button = makeEl('button', 'row-action byo-retry', '重试 BYO');
+    button.type = 'button';
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try { await retry(); } finally { button.disabled = false; }
+    });
+    body.appendChild(button);
+  }
   updateResultsChrome();
   diagConvert(result);
   // ⚠️ 这里不滚（2026-10-18 真机反馈：多选时每完成一个就滚一次）—— 批次结束由 renderBatchSave 定位一次。

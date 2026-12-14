@@ -22,7 +22,7 @@
 
 | # | 约束 | 判据（如何验证） |
 |---|---|---|
-| 1 | **零外发** | 转换全程在浏览器本地完成，不上传任何文件或数据；依赖库以同源分文件形式打包在 `vendor/`，禁止 CDN / 外域 fetch / XHR / WebSocket；worker 与 WASM 必须本地（`vendor/` 或 blob）；语言包 `langs/` 同源懒加载。**任何新增网络能力**须先在 README 与本文件显式声明，再实现 |
+| 1 | **默认零外发** | 默认转换全程在浏览器本地完成，不上传任何文件或数据；依赖库以同源分文件形式打包在 `vendor/`，禁止 CDN / 外域 fetch / XHR / WebSocket；worker 与 WASM 必须本地（`vendor/` 或 blob）；语言包 `langs/` 同源懒加载。唯一例外为用户自行配置并显式开启的 BYO 图片 OCR，逐图确认后只向指定的单一端点发送，不跟随重定向。HTTP 限合规内网 IP 字面量，域名和公网须 HTTPS。Key 不入日志。**任何新增网络能力**须先在 README 与本文件显式声明，再实现 |
 | 2 | **单目录离线交付** | 交付面 = `index.html` + `vendor/` + `langs/` + PWA 资源（`manifest.json` / `sw.js` / `icons/`），全部同目录相对路径；双击 `index.html` 可用（`file://` 下 OCR / pdf worker 另有说明）；断网可用（Service Worker 全功能缓存）；桌面与手机浏览器均可用 |
 | 3 | **范围受控** | v1 只支持 PDF / DOCX / XLSX / 图片(OCR) / TXT·HTML 五类；新增输入类型属「范围外变更」，须重新拍板 |
 | 4 | **许可合规** | 每个复用库逐个核对 LICENSE（宽松许可方可商用），证据登记在 `docs/licenses.md`；公开发布前复核一遍 |

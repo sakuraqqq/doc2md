@@ -155,6 +155,10 @@ async function convert(file /* File */) -> Promise<{
 - [x] 每个分文件库头部注释保留「包名 版本 许可 来源」（vendor/*.js 源文件均含；内联头注释随拆分移除，声明随文件保留）
 - [x] `sw.js` 只缓存/响应同源请求、无外域 `fetch`（v4：外壳 PRECACHE + vendor/langs/cmaps 运行时缓存，断网离线全功能）
 
+以上清单约束默认转换路径。唯一例外是设置中显式保存并开启的 BYO 图片 OCR。配置保存在本机 `localStorage`，Key 不记入日志或诊断。仅单独导入的图片可在逐张确认目标主机后发送至该端点的 `/chat/completions`。PDF 的本地 OCR 不经过此分支。
+
+`src/ocr-byo.js` 在发送前校验地址，域名与公网仅允许 HTTPS。HTTP 限标准 IP 字面量（IPv4 私网、回环、链路本地、CGNAT，IPv6 回环、链路本地及 ULA）。拒绝用户信息、歧义 IP 和重定向。Web 走 fetch，Android 在平台允许明文的前提下仅通过内置 CapacitorHttp 发送 BYO 请求。取消、关闭或请求失败均走原有 Tesseract，失败类别写入结果卡，不写入正文。
+
 ## 7. 测试挂钩（C线用）
 
 - `window.__doc2md` 提供 `convert`、`sniff`、`registry` 和 `back()` 等入口。

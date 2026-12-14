@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="color-scheme" content="dark light">
-<title>doc2md — 文档转 Markdown（本地 · 离线 · 零外发）</title>
-<meta name="description" content="文档一键转 Markdown：PDF / DOCX / XLSX / 图片(OCR) / TXT·HTML。全部转换在浏览器本地完成，零外发、离线可用。">
+<title>doc2md — 文档转 Markdown（本地 · 离线 · 默认零外发）</title>
+<meta name="description" content="文档一键转 Markdown：PDF / DOCX / XLSX / 图片(OCR) / TXT·HTML。默认在浏览器本地转换，零外发、离线可用。可选图片 OCR 逐张确认发送。">
 <meta name="theme-color" content="#0f1115">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -1105,6 +1105,16 @@
   /* #panel-settings 几何以 (1,1,0) 统一压过旧纸墨 [data-theme="light"] .row (0,2,0)，保证深浅几何差 ≤1px；
    * 行间严格只用 border-bottom（末行 0），满足 Z6-10 border-top/left/right=0 契约 */
   #panel-settings .sect { margin-top: 18px; }
+  #byoDetails { padding: 0 16px; border-bottom: 1px solid var(--border); }
+  #byoDetails summary { color: var(--primary); font-size: 13px; line-height: 44px; cursor: pointer; }
+  #byoDetails label { display: block; margin-bottom: 10px; font-size: 13px; }
+  #byoDetails input { display: block; width: 100%; min-height: 44px; margin-top: 5px; padding: 8px 10px;
+    border: 1px solid var(--border); border-radius: 10px; color: var(--ink); background: var(--icon-bg); font-size: 16px; }
+  #byoDetails input::placeholder { color: var(--muted); opacity: .8; }
+  #byoDetails p { font-size: 12px; line-height: 1.55; color: var(--muted); }
+  #byoDetails .btn { min-height: 44px; margin-right: 6px; }
+  body:not(.byo-enabled) .byo-retry { display: none; }
+  .byo-retry { margin-top: 6px; }
   #panel-settings .sect:first-child { margin-top: 4px; }
   #panel-settings .sect-title { margin: 0 2px 8px; font-size: 12px; line-height: 1.35; font-weight: 500; letter-spacing: .4px; color: var(--muted); }
   #panel-settings .list { border: 1px solid var(--card-border); border-radius: var(--card-radius); background: var(--settings-surface); box-shadow: none; overflow: hidden; }
@@ -1497,9 +1507,25 @@
           <button class="switch" id="hapticSwitch" type="button" role="switch" aria-checked="true" aria-label="触觉反馈"></button>
         </div>
         <div class="row">
+          <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5M8 9h8m-8 4h8m-8 4h4"/></svg></span>
+          <span class="row-main"><span class="row-name">图片 OCR · 自选端点（BYO）</span><span class="row-sub" id="byoSummary">默认使用本地 Tesseract</span></span>
+          <button class="switch" id="byoSwitch" type="button" role="switch" aria-checked="false" aria-label="开启自选端点图片 OCR"></button>
+        </div>
+        <details id="byoDetails">
+          <summary>配置图片 OCR 端点</summary>
+          <label>Base URL<input id="byoBase" type="url" placeholder="http&#58;//192.168.x.x:8000/v1" spellcheck="false" autocomplete="off"></label>
+          <label>Key<input id="byoKey" type="password" placeholder="可选，按端点要求填写" autocomplete="off"></label>
+          <label>Model<input id="byoModel" placeholder="如 vision-model" spellcheck="false" autocomplete="off"></label>
+          <p>填写兼容 OpenAI 的服务地址，应用会追加 /chat/completions。公网和域名须用 HTTPS。内网 IP 可用 HTTP，原图和密钥将以明文发送。</p>
+          <p>配置在本机未加密保存。更换端点请重新输入密钥。仅在逐张确认后发送原图，取消或失败时使用本地识别。</p>
+          <button id="byoSave" type="button" class="btn primary">保存配置</button>
+          <button id="byoClear" type="button" class="btn">清除配置</button>
+          <p id="byoStatus" role="status"></p>
+        </details>
+        <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></span>
-          <span class="row-main"><span class="row-name">隐私与离线</span><span class="row-sub">全部在本机完成，不上传文件</span></span>
-          <span class="row-val">零外发</span>
+          <span class="row-main"><span class="row-name">隐私与离线</span><span class="row-sub" id="privacyText">全部在本机完成，不上传文件</span></span>
+          <span class="row-val" id="privacyValue">零外发</span>
         </div>
         <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/></svg></span>
@@ -1661,6 +1687,75 @@
 <script>
 "use strict";
 (() => {
+  // src/ui/native.js
+  function nativePluginObject() {
+    const cap = typeof window === "undefined" ? null : window.Capacitor;
+    const plugins = cap && cap.Plugins;
+    return plugins && plugins.Doc2mdNative || null;
+  }
+  function nativeSavePlugin() {
+    const p = nativePluginObject();
+    return p && typeof p.saveText === "function" ? p : null;
+  }
+  var HAPTIC_KEY = "doc2md-haptic";
+  function nativeHapticPlugin() {
+    const p = nativePluginObject();
+    return p && typeof p.haptic === "function" ? p : null;
+  }
+  function isHapticEnabled() {
+    try {
+      return localStorage.getItem(HAPTIC_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  }
+  function setHapticEnabled(on) {
+    const enabled = Boolean(on);
+    try {
+      localStorage.setItem(HAPTIC_KEY, enabled ? "1" : "0");
+    } catch {
+    }
+    return enabled;
+  }
+  function triggerHaptic() {
+    if (!isHapticEnabled()) return;
+    const plugin = nativeHapticPlugin();
+    if (!plugin) return;
+    try {
+      Promise.resolve(plugin.haptic()).catch(() => {
+      });
+    } catch {
+    }
+  }
+  function nativeBinaryPlugin() {
+    const p = nativePluginObject();
+    const usable = p && typeof p.beginBinary === "function" && typeof p.appendBinary === "function" && typeof p.endBinary === "function";
+    return usable ? p : null;
+  }
+  function isNativeRuntime() {
+    const cap = typeof window === "undefined" ? null : window.Capacitor;
+    return Boolean(cap && typeof cap.getPlatform === "function" && cap.getPlatform() !== "web");
+  }
+  function isAndroidRuntime() {
+    const cap = window.Capacitor;
+    return typeof cap?.getPlatform === "function" && cap.getPlatform() === "android";
+  }
+  var NATIVE_LIMIT = {
+    noPlugin: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u52A0\u8F7D\u4FDD\u5B58\u63D2\u4EF6\uFF0C\u6587\u4EF6\u672A\u4FDD\u5B58",
+    /* 卡 055（P1=A）**口径更正**：zip **已经能存**（原生二进制分块写入）⇒ 这句只在「原生壳里没有二进制
+     * 写入能力」时出现（老 APK / 插件未注册）。接线后「暂不支持 zip」已是**假话** ⇒ 改成如实说**能力边界**
+     * 并指路；卡 011 洞 B 的意图（不静默 + 给替代路径）不变。 */
+    zip: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\uFF08APK\uFF09\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u6539\u7528\u300C\u{1F5BC} \u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09\u300D"
+  };
+  var DOWNLOAD_SUBDIR = "WenZhuanMD";
+  var DOWNLOAD_DIR_PATH = "Download/" + DOWNLOAD_SUBDIR;
+  var DOWNLOAD_DIR_DISPLAY = "\u4E0B\u8F7D/" + DOWNLOAD_SUBDIR;
+  var NATIVE_SAVED = "\u5DF2\u4FDD\u5B58\u5230\u300C" + DOWNLOAD_DIR_DISPLAY + "\u300D\uFF1A";
+  function baseName(fileName) {
+    return (fileName || "doc2md").replace(/\.[^.]+$/, "") || "doc2md";
+  }
+  var MARKDOWN_MIME = "text/markdown;charset=utf-8";
+
   // src/sniff.js
   function startsWith(u8, sig) {
     if (u8.length < sig.length) return false;
@@ -1880,6 +1975,222 @@
     return ctrl / sample.length;
   }
 
+  // src/ocr-byo.js
+  var STORAGE = "doc2md-byo";
+  var TIMEOUT_MS = 10 * 60 * 1e3;
+  var pending = /* @__PURE__ */ new Set();
+  var config = null;
+  function localAddress(host) {
+    if (host.startsWith("[")) return host === "[::1]" || /^\[(?:fe[89ab]|f[cd][\da-f])[\da-f]:/.test(host);
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
+    return localV4(host);
+  }
+  function localV4(host) {
+    const [a, b] = host.split(".").map(Number);
+    if (a === 10 || a === 127) return true;
+    if (a === 172) return b >= 16 && b <= 31;
+    if (a === 100) return b >= 64 && b <= 127;
+    return a === 192 && b === 168 || a === 169 && b === 254;
+  }
+  function validAuthority(authority, host) {
+    if (!authority || /[@%]/.test(authority)) return false;
+    if (host.startsWith("[")) return !host.startsWith("[::ffff:") && !authority.includes(".");
+    if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return true;
+    return authority.split(":")[0] === host;
+  }
+  function byoEndpoint(base) {
+    if (typeof base !== "string" || !/^https?:\/\//i.test(base) || /[\s\\?#]/.test(base)) return null;
+    try {
+      const url = new URL(base);
+      if (!validAuthority(base.split("/")[2], url.hostname)) return null;
+      if (url.protocol === "http:" && !localAddress(url.hostname)) return null;
+      if (!url.pathname.endsWith("/")) url.pathname += "/";
+      return new URL("chat/completions", url).href;
+    } catch {
+      return null;
+    }
+  }
+  function readConfig() {
+    try {
+      const value = JSON.parse(localStorage.getItem(STORAGE));
+      if (!byoEndpoint(value?.base) || typeof value.model !== "string" || !value.model.trim()) return null;
+      if (typeof value.key !== "string" || /[\r\n]/.test(value.key)) return null;
+      return { base: value.base, key: value.key, model: value.model, enabled: value.enabled === true };
+    } catch {
+      return null;
+    }
+  }
+  var el = (id) => document.getElementById(id);
+  function keyHint(key) {
+    if (!key) return "\u53EF\u9009\uFF0C\u6309\u7AEF\u70B9\u8981\u6C42\u586B\u5199";
+    return "\u2022\u2022\u2022\u2022" + (key.length > 4 ? key.slice(-4) : "");
+  }
+  function showConfig(message) {
+    const on = Boolean(config?.enabled);
+    el("byoBase").value = config?.base || "";
+    el("byoModel").value = config?.model || "";
+    el("byoKey").value = "";
+    el("byoKey").placeholder = keyHint(config?.key);
+    el("byoSwitch").setAttribute("aria-checked", String(on));
+    el("byoStatus").textContent = message;
+    el("byoSummary").textContent = on ? "\u5DF2\u5F00\u542F \xB7 \u6BCF\u5F20\u56FE\u7247\u53D1\u9001\u524D\u786E\u8BA4" : "\u9ED8\u8BA4\u4F7F\u7528\u672C\u5730 Tesseract";
+    showPrivacy(on);
+  }
+  function showPrivacy(on) {
+    el("privacyText").textContent = on ? "\u786E\u8BA4\u540E\u5C06\u539F\u56FE\u53D1\u5F80\u81EA\u9009\u7AEF\u70B9\uFF0C\u5176\u4ED6\u8F6C\u6362\u5728\u672C\u673A\u5B8C\u6210" : "\u5168\u90E8\u5728\u672C\u673A\u5B8C\u6210\uFF0C\u4E0D\u4E0A\u4F20\u6587\u4EF6";
+    el("privacyValue").textContent = on ? "\u9010\u56FE\u786E\u8BA4" : "\u96F6\u5916\u53D1";
+    for (const foot of document.querySelectorAll(".picker-foot, #resultsFoot")) {
+      foot.lastChild.textContent = (on ? "\u56FE\u7247 BYO \u9010\u5F20\u786E\u8BA4" : "\u672C\u5730\u5904\u7406") + " \xB7 \u5355\u6587\u4EF6\u6700\u5927 50 MB";
+    }
+    document.body.classList.toggle("byo-enabled", on);
+  }
+  function applyConfig(next, message) {
+    for (const controller of pending) controller.abort();
+    config = next;
+    showConfig(message);
+  }
+  function persist(next, message) {
+    try {
+      if (next) localStorage.setItem(STORAGE, JSON.stringify(next));
+      else localStorage.removeItem(STORAGE);
+      applyConfig(readConfig(), message);
+    } catch {
+      if (!next?.enabled) applyConfig(null, "");
+      el("byoStatus").textContent = "\u672C\u5730\u5B58\u50A8\u4E0D\u53EF\u7528\uFF0C\u4FEE\u6539\u672A\u4FDD\u5B58\u3002";
+      el("byoDetails").open = true;
+    }
+  }
+  function saveConfig() {
+    const base = el("byoBase").value.trim();
+    const model = el("byoModel").value.trim();
+    const endpoint = byoEndpoint(base);
+    if (!endpoint || !model) {
+      el("byoStatus").textContent = "\u8BF7\u586B\u5199\u6A21\u578B\u548C\u6709\u6548\u5730\u5740\u3002\u57DF\u540D\u6216\u516C\u7F51\u987B\u7528 HTTPS\uFF0CHTTP \u4EC5\u9650\u5185\u7F51 IP\u3002";
+      return;
+    }
+    const same = endpoint === byoEndpoint(config?.base);
+    const key = el("byoKey").value.trim() || (same ? config.key : "");
+    const enabled = same && config.enabled;
+    persist({ base, model, key, enabled }, enabled ? "\u5DF2\u66F4\u65B0\u914D\u7F6E" : "\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u6253\u5F00\u56FE\u7247 OCR \u5F00\u5173\u3002");
+  }
+  function toggleByo() {
+    if (!config) {
+      el("byoDetails").open = true;
+      el("byoStatus").textContent = "\u8BF7\u5148\u4FDD\u5B58\u7AEF\u70B9\u548C\u6A21\u578B\u3002";
+      el("byoBase").focus();
+      return;
+    }
+    persist({ ...config, enabled: !config.enabled }, config.enabled ? "\u5DF2\u5207\u56DE\u672C\u5730 OCR" : "\u5DF2\u5F00\u542F\uFF0C\u53D1\u56FE\u524D\u4F1A\u9010\u5F20\u786E\u8BA4\u3002");
+  }
+  function initByo() {
+    applyConfig(readConfig(), "");
+    el("byoSave").addEventListener("click", saveConfig);
+    el("byoSwitch").addEventListener("click", toggleByo);
+    el("byoClear").addEventListener("click", () => persist(null, "\u5DF2\u6E05\u9664\u914D\u7F6E"));
+    window.addEventListener("storage", (event) => {
+      if (!event.key || event.key === STORAGE) applyConfig(readConfig(), "\u672C\u5730\u914D\u7F6E\u5DF2\u66F4\u65B0");
+    });
+  }
+  function dataUrl(buf, type) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([buf], { type: "image/" + type }));
+    });
+  }
+  async function visionBody(model, buf) {
+    const { detail } = await sniff(buf);
+    const url = await dataUrl(buf, detail);
+    return {
+      model,
+      stream: false,
+      messages: [{ role: "user", content: [
+        { type: "image_url", image_url: { url } },
+        { type: "text", text: "OCR:" }
+      ] }]
+    };
+  }
+  async function sendVision(url, key, data, signal) {
+    const headers = { "Content-Type": "application/json" };
+    if (key) headers.Authorization = "Bearer " + key;
+    if (isAndroidRuntime()) {
+      return window.Capacitor.Plugins.CapacitorHttp.request({
+        url,
+        method: "POST",
+        headers,
+        data,
+        disableRedirects: true,
+        connectTimeout: 3e4,
+        readTimeout: TIMEOUT_MS,
+        responseType: "text"
+      });
+    }
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(data),
+      signal,
+      redirect: "error",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store"
+    });
+    return { status: response.status, data: response.ok ? await response.text() : null };
+  }
+  function parseVision({ status, data }) {
+    if (status >= 300 && status < 400) return { failure: "\u5DF2\u62D2\u7EDD\u91CD\u5B9A\u5411" };
+    if (!Number.isInteger(status) || status < 200 || status >= 300) {
+      return { failure: Number.isInteger(status) ? "HTTP " + status : "\u8BF7\u6C42\u5931\u8D25" };
+    }
+    if (typeof data === "string" && !data.trim()) return { failure: "\u7A7A\u7ED3\u679C" };
+    return readContent(data);
+  }
+  function readContent(data) {
+    try {
+      const json = typeof data === "string" ? JSON.parse(data) : data;
+      const content = json?.choices?.[0]?.message?.content;
+      if (typeof content !== "string" || !content.trim()) return { failure: "\u7A7A\u7ED3\u679C" };
+      return { markdown: content, backend: "byo" };
+    } catch {
+      return { failure: "\u975E JSON \u54CD\u5E94" };
+    }
+  }
+  async function requestVision(snapshot2, url, data) {
+    const controller = new AbortController();
+    const { signal } = controller;
+    pending.add(controller);
+    const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), TIMEOUT_MS);
+    try {
+      const stopped = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      const response = await Promise.race([stopped, sendVision(url, snapshot2.key, data, signal)]);
+      return snapshot2 === config ? parseVision(response) : null;
+    } catch (error) {
+      if (snapshot2 !== config) return null;
+      const timeout = error?.name === "TimeoutError" || error?.code === "SocketTimeoutException";
+      return { failure: timeout ? "\u8BF7\u6C42\u8D85\u65F6" : "\u8FDE\u63A5\u5931\u8D25\u6216\u8BF7\u6C42\u88AB\u62E6\u622A" };
+    } finally {
+      clearTimeout(timer);
+      pending.delete(controller);
+    }
+  }
+  async function recognizeByo(file, buf) {
+    const snapshot2 = config;
+    if (!snapshot2?.enabled) return null;
+    const url = byoEndpoint(snapshot2.base);
+    if (!url) return null;
+    const target = new URL(url);
+    const warning = target.protocol === "http:" ? "\nHTTP \u660E\u6587\u4F20\u8F93\uFF0C\u8BF7\u786E\u8BA4\u7F51\u7EDC\u53EF\u4FE1\u3002" : "";
+    if (!window.confirm("\u56FE\u7247\u5C06\u53D1\u9001\u81F3 " + target.host + warning + "\n\u53D1\u9001\u539F\u56FE\u300C" + file.name + "\u300D\uFF1F\u53D6\u6D88\u5C06\u4F7F\u7528\u672C\u5730 OCR\u3002")) return null;
+    try {
+      const data = await visionBody(snapshot2.model, buf);
+      if (config !== snapshot2) return null;
+      return await requestVision(snapshot2, url, data);
+    } catch {
+      return { failure: "\u56FE\u7247\u8BFB\u53D6\u5931\u8D25" };
+    }
+  }
+
   // src/gfm-table.js
   function gfmTable(rows, formatCell) {
     const width = Math.max(1, ...rows.map((row) => row.length));
@@ -1930,14 +2241,14 @@
     else t = "\n";
     return { t };
   }
-  function emphasisFrag(el, mode, wrap) {
-    const inner = joinFrags(collectFrags(el, mode, [])).trim();
+  function emphasisFrag(el2, mode, wrap) {
+    const inner = joinFrags(collectFrags(el2, mode, [])).trim();
     if (inner === "") return null;
-    const raw = el.textContent || "";
+    const raw = el2.textContent || "";
     return { t: wrap + inner + wrap, lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
   }
-  function codeFrag(el) {
-    const raw = el.textContent || "";
+  function codeFrag(el2) {
+    const raw = el2.textContent || "";
     const c = raw.trim();
     if (c === "") return null;
     const runs = c.match(/`+/g) || [""];
@@ -1945,51 +2256,51 @@
     const body = c.startsWith("`") || c.endsWith("`") ? " " + c + " " : c;
     return { t: fence + body + fence, lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
   }
-  function strikeFrag(el, mode) {
-    return emphasisFrag(el, mode, "~~");
+  function strikeFrag(el2, mode) {
+    return emphasisFrag(el2, mode, "~~");
   }
-  function linkFrag(el, mode) {
-    let href = el.getAttribute("href") || "";
+  function linkFrag(el2, mode) {
+    let href = el2.getAttribute("href") || "";
     if (/^\s*(javascript|vbscript|data):/i.test(href)) href = "";
-    const raw = el.textContent || "";
-    const inner = joinFrags(collectFrags(el, mode, [])).trim();
+    const raw = el2.textContent || "";
+    const inner = joinFrags(collectFrags(el2, mode, [])).trim();
     if (inner === "") return null;
-    if (el.querySelector("img") && /^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(inner)) {
+    if (el2.querySelector("img") && /^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(inner)) {
       return { t: "[" + inner + "](" + escUrl(href) + ")", lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
     }
     return { t: "[" + inner.replace(/\]/g, "\\]") + "](" + escUrl(href) + ")", lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
   }
-  function imgFrag(el) {
-    const alt = (el.getAttribute("alt") || "").replace(/\s+/g, " ");
-    const src = el.getAttribute("src") || "";
+  function imgFrag(el2) {
+    const alt = (el2.getAttribute("alt") || "").replace(/\s+/g, " ");
+    const src = el2.getAttribute("src") || "";
     return { t: "![" + alt.replace(/\]/g, "%5D") + "](" + escUrl(src) + ")", lead: false, trail: false };
   }
   var FRAG_TAGS = /* @__PURE__ */ new Map([
-    ["BR", (el, mode) => brFrag(mode)],
-    ["STRONG", (el, mode) => emphasisFrag(el, mode, "**")],
-    ["B", (el, mode) => emphasisFrag(el, mode, "**")],
-    ["EM", (el, mode) => emphasisFrag(el, mode, "*")],
-    ["I", (el, mode) => emphasisFrag(el, mode, "*")],
-    ["CODE", (el) => codeFrag(el)],
-    ["S", (el, mode) => strikeFrag(el, mode)],
-    ["DEL", (el, mode) => strikeFrag(el, mode)],
-    ["STRIKE", (el, mode) => strikeFrag(el, mode)],
-    ["A", (el, mode) => linkFrag(el, mode)],
-    ["IMG", (el) => imgFrag(el)]
+    ["BR", (el2, mode) => brFrag(mode)],
+    ["STRONG", (el2, mode) => emphasisFrag(el2, mode, "**")],
+    ["B", (el2, mode) => emphasisFrag(el2, mode, "**")],
+    ["EM", (el2, mode) => emphasisFrag(el2, mode, "*")],
+    ["I", (el2, mode) => emphasisFrag(el2, mode, "*")],
+    ["CODE", (el2) => codeFrag(el2)],
+    ["S", (el2, mode) => strikeFrag(el2, mode)],
+    ["DEL", (el2, mode) => strikeFrag(el2, mode)],
+    ["STRIKE", (el2, mode) => strikeFrag(el2, mode)],
+    ["A", (el2, mode) => linkFrag(el2, mode)],
+    ["IMG", (el2) => imgFrag(el2)]
   ]);
-  function fragFor(el, mode, out) {
-    const handler = FRAG_TAGS.get(el.tagName);
+  function fragFor(el2, mode, out) {
+    const handler = FRAG_TAGS.get(el2.tagName);
     if (handler) {
-      const frag = handler(el, mode);
+      const frag = handler(el2, mode);
       if (frag) out.push(frag);
       return;
     }
-    collectFrags(el, mode, out);
+    collectFrags(el2, mode, out);
   }
   function inlineTrim(node, mode) {
     return joinFrags(collectFrags(node, mode, [])).trim();
   }
-  function blockifyContainer(el, ctx) {
+  function blockifyContainer(el2, ctx) {
     const blocks = [];
     let frags = [];
     const flush = () => {
@@ -1997,7 +2308,7 @@
       frags = [];
       if (t !== "") blocks.push(t);
     };
-    for (const child of Array.from(el.childNodes)) {
+    for (const child of Array.from(el2.childNodes)) {
       if (child.nodeType === 3) {
         const raw = child.textContent;
         const t = normWs(raw);
@@ -2015,40 +2326,40 @@
     flush();
     return blocks;
   }
-  function headingBlock(el, level) {
-    const inner = inlineTrim(el, "br");
+  function headingBlock(el2, level) {
+    const inner = inlineTrim(el2, "br");
     return inner === "" ? [] : ["#".repeat(level) + " " + inner];
   }
   function wrapBlock(s, prefix) {
     return s === "" ? [] : [(prefix || "") + s];
   }
-  function preBlock(el) {
-    const body = el.textContent.replace(/^\n|\n$/g, "");
+  function preBlock(el2) {
+    const body = el2.textContent.replace(/^\n|\n$/g, "");
     const runs = body.match(/`+/g) || [""];
     const fence = "`".repeat(Math.max(3, Math.max(...runs.map((s) => s.length)) + 1));
     return [fence + "\n" + body + "\n" + fence];
   }
   var BLOCK_EL = /* @__PURE__ */ new Map([
-    ["H1", (el) => headingBlock(el, 1)],
-    ["H2", (el) => headingBlock(el, 2)],
-    ["H3", (el) => headingBlock(el, 3)],
-    ["H4", (el) => headingBlock(el, 4)],
-    ["H5", (el) => headingBlock(el, 5)],
-    ["H6", (el) => headingBlock(el, 6)],
-    ["P", (el) => wrapBlock(inlineTrim(el, "newline"))],
-    ["UL", (el, ctx) => wrapBlock(listElToMd(el, 0, ctx))],
-    ["OL", (el, ctx) => wrapBlock(listElToMd(el, 0, ctx))],
-    ["BLOCKQUOTE", (el, ctx) => wrapBlock(quoteElToMd(el, ctx))],
-    ["TABLE", (el, ctx) => wrapBlock(tableToMd(el, ctx))],
-    ["PRE", (el) => preBlock(el)],
+    ["H1", (el2) => headingBlock(el2, 1)],
+    ["H2", (el2) => headingBlock(el2, 2)],
+    ["H3", (el2) => headingBlock(el2, 3)],
+    ["H4", (el2) => headingBlock(el2, 4)],
+    ["H5", (el2) => headingBlock(el2, 5)],
+    ["H6", (el2) => headingBlock(el2, 6)],
+    ["P", (el2) => wrapBlock(inlineTrim(el2, "newline"))],
+    ["UL", (el2, ctx) => wrapBlock(listElToMd(el2, 0, ctx))],
+    ["OL", (el2, ctx) => wrapBlock(listElToMd(el2, 0, ctx))],
+    ["BLOCKQUOTE", (el2, ctx) => wrapBlock(quoteElToMd(el2, ctx))],
+    ["TABLE", (el2, ctx) => wrapBlock(tableToMd(el2, ctx))],
+    ["PRE", (el2) => preBlock(el2)],
     ["HR", () => ["---"]],
     ["BR", () => [""]],
-    ["LI", (el) => wrapBlock(inlineTrim(el, "newline"), "- ")]
+    ["LI", (el2) => wrapBlock(inlineTrim(el2, "newline"), "- ")]
   ]);
-  function blockOfEl(el, ctx) {
-    const handler = BLOCK_EL.get(el.tagName);
-    if (handler) return handler(el, ctx);
-    return blockifyContainer(el, ctx).filter((b) => b !== "");
+  function blockOfEl(el2, ctx) {
+    const handler = BLOCK_EL.get(el2.tagName);
+    if (handler) return handler(el2, ctx);
+    return blockifyContainer(el2, ctx).filter((b) => b !== "");
   }
   function listElToMd(listEl, indent, ctx) {
     const isOL = listEl.tagName === "OL";
@@ -2154,8 +2465,8 @@
     if (!ctx.warnings.includes(w)) ctx.warnings.push(w);
   }
   var MAX_COLSPAN = 100;
-  function spanOf(el, name) {
-    const n = parseInt(el.getAttribute(name) || "1", 10);
+  function spanOf(el2, name) {
+    const n = parseInt(el2.getAttribute(name) || "1", 10);
     return Number.isFinite(n) && n > 1 ? Math.min(n, MAX_COLSPAN) : 1;
   }
   function cellToMd(c, ctx) {
@@ -2221,61 +2532,61 @@
     for (const k in SUB_TEX) t = t.split(k).join(SUB_TEX[k]);
     return t;
   }
-  function ommlIs(el, local) {
-    return !!(el && el.nodeType === 1 && el.localName === local && el.namespaceURI === OMML_NS);
+  function ommlIs(el2, local) {
+    return !!(el2 && el2.nodeType === 1 && el2.localName === local && el2.namespaceURI === OMML_NS);
   }
-  function ommlChild(el, local) {
-    for (const c of Array.from(el.children)) if (ommlIs(c, local)) return c;
+  function ommlChild(el2, local) {
+    for (const c of Array.from(el2.children)) if (ommlIs(c, local)) return c;
     return null;
   }
-  function ommlChildren(el, parts, df) {
-    for (const c of Array.from(el.children)) ommlParts(c, parts, df);
+  function ommlChildren(el2, parts, df) {
+    for (const c of Array.from(el2.children)) ommlParts(c, parts, df);
   }
-  function ommlFracTex(el) {
-    const num = ommlChild(el, "num"), den = ommlChild(el, "den");
+  function ommlFracTex(el2) {
+    const num = ommlChild(el2, "num"), den = ommlChild(el2, "den");
     return "\\frac{" + (num ? ommlConcat(num) : "") + "}{" + (den ? ommlConcat(den) : "") + "}";
   }
-  function ommlScript(el, parts, subName, supName) {
-    const base = ommlChild(el, "e");
-    const sub = subName ? ommlChild(el, subName) : null;
-    const sup = supName ? ommlChild(el, supName) : null;
+  function ommlScript(el2, parts, subName, supName) {
+    const base = ommlChild(el2, "e");
+    const sub = subName ? ommlChild(el2, subName) : null;
+    const sup = supName ? ommlChild(el2, supName) : null;
     let out = base ? ommlConcat(base) : "";
     if (subName) out += "_{" + (sub ? ommlConcat(sub) : "") + "}";
     if (supName) out += "^{" + (sup ? ommlConcat(sup) : "") + "}";
     parts.push(out);
   }
-  function ommlRad(el, parts) {
-    const deg = ommlChild(el, "deg"), e = ommlChild(el, "e");
+  function ommlRad(el2, parts) {
+    const deg = ommlChild(el2, "deg"), e = ommlChild(el2, "e");
     const d = deg ? ommlConcat(deg) : "";
     const baseT = e ? ommlConcat(e) : "";
     parts.push(d !== "" ? "\\sqrt[" + d + "]{" + baseT + "}" : "\\sqrt{" + baseT + "}");
   }
-  function ommlDelim(el, parts, df) {
-    const lc = el.getAttribute("m:begChr") || el.getAttribute("begChr") || "(";
-    const rc = el.getAttribute("m:endChr") || el.getAttribute("endChr") || ")";
-    const inner = ommlChild(el, "e");
+  function ommlDelim(el2, parts, df) {
+    const lc = el2.getAttribute("m:begChr") || el2.getAttribute("begChr") || "(";
+    const rc = el2.getAttribute("m:endChr") || el2.getAttribute("endChr") || ")";
+    const inner = ommlChild(el2, "e");
     parts.push(lc + (inner ? ommlConcat(inner, df) : "") + rc);
   }
   var OMML_HANDLERS = /* @__PURE__ */ new Map([
-    ["t", (el, parts) => parts.push(texText(el.textContent))],
+    ["t", (el2, parts) => parts.push(texText(el2.textContent))],
     ["r", ommlChildren],
     ["oMath", ommlChildren],
     ["oMathPara", ommlChildren],
-    ["f", (el, parts) => parts.push(ommlFracTex(el))],
-    ["sSup", (el, parts) => ommlScript(el, parts, null, "sup")],
-    ["sSub", (el, parts) => ommlScript(el, parts, "sub", null)],
-    ["sSubSup", (el, parts) => ommlScript(el, parts, "sub", "sup")],
+    ["f", (el2, parts) => parts.push(ommlFracTex(el2))],
+    ["sSup", (el2, parts) => ommlScript(el2, parts, null, "sup")],
+    ["sSub", (el2, parts) => ommlScript(el2, parts, "sub", null)],
+    ["sSubSup", (el2, parts) => ommlScript(el2, parts, "sub", "sup")],
     ["rad", ommlRad],
     ["d", ommlDelim]
   ]);
-  function ommlParts(el, parts, df) {
-    const isOmml = el && el.nodeType === 1 && el.namespaceURI === OMML_NS;
-    const handler = isOmml ? OMML_HANDLERS.get(el.localName) : void 0;
+  function ommlParts(el2, parts, df) {
+    const isOmml = el2 && el2.nodeType === 1 && el2.namespaceURI === OMML_NS;
+    const handler = isOmml ? OMML_HANDLERS.get(el2.localName) : void 0;
     if (handler) {
-      handler(el, parts, df);
+      handler(el2, parts, df);
       return;
     }
-    const raw = texText(el.textContent || "").replace(/\s+/g, " ").trim();
+    const raw = texText(el2.textContent || "").replace(/\s+/g, " ").trim();
     if (raw !== "") {
       parts.push(raw);
       if (df) {
@@ -2283,7 +2594,7 @@
       }
       return;
     }
-    for (const c of Array.from(el.children)) ommlParts(c, parts, df);
+    for (const c of Array.from(el2.children)) ommlParts(c, parts, df);
   }
   function ommlConcat(node, df) {
     const parts = [];
@@ -3244,75 +3555,6 @@ ${xlsxRowsToMd(kept)}`);
     return String(text == null ? "" : text).replace(CJK_OCR_SPACE_RE, "$1$2$3");
   }
 
-  // src/ui/native.js
-  function nativePluginObject() {
-    const cap = typeof window === "undefined" ? null : window.Capacitor;
-    const plugins = cap && cap.Plugins;
-    return plugins && plugins.Doc2mdNative || null;
-  }
-  function nativeSavePlugin() {
-    const p = nativePluginObject();
-    return p && typeof p.saveText === "function" ? p : null;
-  }
-  var HAPTIC_KEY = "doc2md-haptic";
-  function nativeHapticPlugin() {
-    const p = nativePluginObject();
-    return p && typeof p.haptic === "function" ? p : null;
-  }
-  function isHapticEnabled() {
-    try {
-      return localStorage.getItem(HAPTIC_KEY) !== "0";
-    } catch {
-      return true;
-    }
-  }
-  function setHapticEnabled(on) {
-    const enabled = Boolean(on);
-    try {
-      localStorage.setItem(HAPTIC_KEY, enabled ? "1" : "0");
-    } catch {
-    }
-    return enabled;
-  }
-  function triggerHaptic() {
-    if (!isHapticEnabled()) return;
-    const plugin = nativeHapticPlugin();
-    if (!plugin) return;
-    try {
-      Promise.resolve(plugin.haptic()).catch(() => {
-      });
-    } catch {
-    }
-  }
-  function nativeBinaryPlugin() {
-    const p = nativePluginObject();
-    const usable = p && typeof p.beginBinary === "function" && typeof p.appendBinary === "function" && typeof p.endBinary === "function";
-    return usable ? p : null;
-  }
-  function isNativeRuntime() {
-    const cap = typeof window === "undefined" ? null : window.Capacitor;
-    return Boolean(cap && typeof cap.getPlatform === "function" && cap.getPlatform() !== "web");
-  }
-  function isAndroidRuntime() {
-    const cap = window.Capacitor;
-    return typeof cap?.getPlatform === "function" && cap.getPlatform() === "android";
-  }
-  var NATIVE_LIMIT = {
-    noPlugin: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u52A0\u8F7D\u4FDD\u5B58\u63D2\u4EF6\uFF0C\u6587\u4EF6\u672A\u4FDD\u5B58",
-    /* 卡 055（P1=A）**口径更正**：zip **已经能存**（原生二进制分块写入）⇒ 这句只在「原生壳里没有二进制
-     * 写入能力」时出现（老 APK / 插件未注册）。接线后「暂不支持 zip」已是**假话** ⇒ 改成如实说**能力边界**
-     * 并指路；卡 011 洞 B 的意图（不静默 + 给替代路径）不变。 */
-    zip: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\uFF08APK\uFF09\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u6539\u7528\u300C\u{1F5BC} \u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09\u300D"
-  };
-  var DOWNLOAD_SUBDIR = "WenZhuanMD";
-  var DOWNLOAD_DIR_PATH = "Download/" + DOWNLOAD_SUBDIR;
-  var DOWNLOAD_DIR_DISPLAY = "\u4E0B\u8F7D/" + DOWNLOAD_SUBDIR;
-  var NATIVE_SAVED = "\u5DF2\u4FDD\u5B58\u5230\u300C" + DOWNLOAD_DIR_DISPLAY + "\u300D\uFF1A";
-  function baseName(fileName) {
-    return (fileName || "doc2md").replace(/\.[^.]+$/, "") || "doc2md";
-  }
-  var MARKDOWN_MIME = "text/markdown;charset=utf-8";
-
   // src/ui/diag.js
   var DIAG_MAX = 200;
   var diagLog = [];
@@ -3675,7 +3917,7 @@ ${xlsxRowsToMd(kept)}`);
     loadError = null;
     return { ok: true, state: snapshot() };
   }
-  async function persist() {
+  async function persist2() {
     const b = pickBackend();
     if (backendKind === "web") return { ok: false, error: "unsupported" };
     return b.save(JSON.stringify(state));
@@ -3709,7 +3951,7 @@ ${xlsxRowsToMd(kept)}`);
   async function commit(nextRecords) {
     const prev = state.records.slice();
     state = { schemaVersion: SCHEMA_VERSION, keepHistory: state.keepHistory, records: nextRecords };
-    const saved = await persist();
+    const saved = await persist2();
     if (saved.ok) return { ok: true };
     state = { schemaVersion: SCHEMA_VERSION, keepHistory: state.keepHistory, records: prev };
     return { ok: false, error: saved.error || "write-failed" };
@@ -3757,7 +3999,7 @@ ${xlsxRowsToMd(kept)}`);
     if (!support.supported) return { ok: false, error: "unsupported" };
     const prev = state.keepHistory;
     state = { schemaVersion: SCHEMA_VERSION, keepHistory: on === true, records: state.records.slice() };
-    const saved = await persist();
+    const saved = await persist2();
     if (saved.ok) return { ok: true };
     state = { schemaVersion: SCHEMA_VERSION, keepHistory: prev, records: state.records.slice() };
     return { ok: false, error: saved.error || "write-failed" };
@@ -3827,11 +4069,11 @@ ${xlsxRowsToMd(kept)}`);
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 3e3);
   }
-  function renderHighlightedText(el, text, query) {
+  function renderHighlightedText(el2, text, query) {
     const src = String(text || "");
     const q = String(query || "").trim();
     if (!q) {
-      el.textContent = src;
+      el2.textContent = src;
       return;
     }
     const lower = src.toLowerCase();
@@ -3849,7 +4091,7 @@ ${xlsxRowsToMd(kept)}`);
       idx = lower.indexOf(needle, start);
     }
     if (start < src.length) frag.appendChild(document.createTextNode(src.slice(start)));
-    el.replaceChildren(frag);
+    el2.replaceChildren(frag);
   }
   var PREVIEW_MAX_CHARS = 1024 * 1024;
   var PREVIEW_CUT_HINT = "\uFF08\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09";
@@ -3925,14 +4167,14 @@ ${xlsxRowsToMd(kept)}`);
     }
     return svg;
   }
-  function renderNotice(el, msg, iconName) {
-    if (!el) return;
+  function renderNotice(el2, msg, iconName) {
+    if (!el2) return;
     const text = msg || "";
-    el.textContent = "";
+    el2.textContent = "";
     if (!text) return;
     const icon = iconName ? createSvgIcon(iconName) : null;
-    if (icon) el.appendChild(icon);
-    el.appendChild(document.createTextNode(text));
+    if (icon) el2.appendChild(icon);
+    el2.appendChild(document.createTextNode(text));
   }
   function noticeIconOf(msg, isError, iconName) {
     if (iconName) return iconName;
@@ -3958,11 +4200,11 @@ ${xlsxRowsToMd(kept)}`);
   var toastEl = null;
   var toastTimer = null;
   function visibleObstacleTop(sel) {
-    const el = document.querySelector(sel);
-    if (!el || el.hidden) return null;
-    const cs = getComputedStyle(el);
+    const el2 = document.querySelector(sel);
+    if (!el2 || el2.hidden) return null;
+    const cs = getComputedStyle(el2);
     if (cs.display === "none" || cs.visibility === "hidden") return null;
-    const r = el.getBoundingClientRect();
+    const r = el2.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight) return null;
     return r.top;
   }
@@ -3979,13 +4221,13 @@ ${xlsxRowsToMd(kept)}`);
     lightOk: { bg: "#1f2937", fg: "#f9fafb", border: "1px solid rgba(255,255,255,.12)" },
     darkOk: { bg: "#e5e9f2", fg: "#12254b", border: "1px solid rgba(181,202,255,.4)" }
   };
-  function applyToastColors(el, isError) {
+  function applyToastColors(el2, isError) {
     const isLight = document.documentElement.dataset.theme === "light";
     const key = (isLight ? "light" : "dark") + (isError ? "Error" : "Ok");
     const p = TOAST_PALETTE[key];
-    el.style.background = p.bg;
-    el.style.color = p.fg;
-    el.style.border = p.border;
+    el2.style.background = p.bg;
+    el2.style.color = p.fg;
+    el2.style.border = p.border;
   }
   function showToast(msg, isError, iconName) {
     if (typeof document === "undefined" || !document.body) return;
@@ -4176,14 +4418,14 @@ ${xlsxRowsToMd(kept)}`);
   function assetFailSlot(card) {
     const found = card.querySelector("[data-asset-fail]");
     if (found) return found;
-    const el = document.createElement("div");
-    el.className = "warnings";
-    el.setAttribute("data-asset-fail", "");
+    const el2 = document.createElement("div");
+    el2.className = "warnings";
+    el2.setAttribute("data-asset-fail", "");
     const body = card.querySelector(".card-body");
     const actions = card.querySelector(".card-actions");
-    if (body && actions) body.insertBefore(el, actions);
-    else (body || card).appendChild(el);
-    return el;
+    if (body && actions) body.insertBefore(el2, actions);
+    else (body || card).appendChild(el2);
+    return el2;
   }
   function reportAssetFailures(btn, failed, mode) {
     const card = btn && btn.closest ? btn.closest(".card") : null;
@@ -4306,16 +4548,16 @@ ${xlsxRowsToMd(kept)}`);
         failed.push(a.name + "\uFF08\u5185\u5BB9\u4E3A\u7A7A\uFF09");
         continue;
       }
-      const dataUrl = "data:" + (a.type || "image/png") + ";base64," + bytesToB64(bytes);
-      map.set(a.name, dataUrl);
-      map.set(escAssetName(a.name), dataUrl);
+      const dataUrl2 = "data:" + (a.type || "image/png") + ";base64," + bytesToB64(bytes);
+      map.set(a.name, dataUrl2);
+      map.set(escAssetName(a.name), dataUrl2);
     }
     return map;
   }
   function embedImagesIntoMd(md, map) {
     return String(md == null ? "" : md).replace(/\]\(([^)]+)\)/g, (m, target) => {
-      const dataUrl = map.get(target);
-      return dataUrl ? "](" + dataUrl + ")" : m;
+      const dataUrl2 = map.get(target);
+      return dataUrl2 ? "](" + dataUrl2 + ")" : m;
     });
   }
   async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row) {
@@ -4447,7 +4689,7 @@ ${xlsxRowsToMd(kept)}`);
     return String(input.getAttribute("type") || "").trim().toLowerCase() === "checkbox";
   }
   function dropMediaContainers(root) {
-    for (const el of Array.from(root.querySelectorAll("video, audio, source, track"))) el.remove();
+    for (const el2 of Array.from(root.querySelectorAll("video, audio, source, track"))) el2.remove();
     for (const pic of Array.from(root.querySelectorAll("picture"))) {
       const img = pic.querySelector("img");
       if (img) pic.replaceWith(img);
@@ -4456,11 +4698,11 @@ ${xlsxRowsToMd(kept)}`);
   }
   function stripResourceAttrs(root) {
     const targets = root.querySelectorAll("[poster], [srcset], [sizes], [src]");
-    for (const el of targets) {
-      el.removeAttribute("poster");
-      el.removeAttribute("srcset");
-      el.removeAttribute("sizes");
-      if (el.tagName !== "IMG") el.removeAttribute("src");
+    for (const el2 of targets) {
+      el2.removeAttribute("poster");
+      el2.removeAttribute("srcset");
+      el2.removeAttribute("sizes");
+      if (el2.tagName !== "IMG") el2.removeAttribute("src");
     }
   }
   function blockUnsafeImages(root) {
@@ -4708,26 +4950,26 @@ ${xlsxRowsToMd(kept)}`);
     button.addEventListener("click", () => advanceSegment(state3, wrap, status, button));
     return wrap;
   }
-  function mountPreview(el, text, opts) {
-    if (!el) throw new Error("mountPreview \u9700\u8981\u5BB9\u5668\u5143\u7D20");
+  function mountPreview(el2, text, opts) {
+    if (!el2) throw new Error("mountPreview \u9700\u8981\u5BB9\u5668\u5143\u7D20");
     const raw = String(text == null ? "" : text);
-    el.innerHTML = "";
+    el2.innerHTML = "";
     if (!raw.trim()) {
-      el.innerHTML = EMPTY_HTML;
-      return el.innerHTML;
+      el2.innerHTML = EMPTY_HTML;
+      return el2.innerHTML;
     }
     const limited = truncateSource(raw);
     const budget = opts && opts.segmentChars || SEGMENT_TEXT_CHARS;
     const state3 = { source: limited.text, budget, pos: 0, defs: collectRefDefinitions(limited.text), note: "" };
-    el.innerHTML = renderNextSegment(state3);
-    if (state3.pos < state3.source.length) el.appendChild(makeMoreControl(state3));
+    el2.innerHTML = renderNextSegment(state3);
+    if (state3.pos < state3.source.length) el2.appendChild(makeMoreControl(state3));
     if (limited.cut) {
       const cut = document.createElement("p");
       cut.className = "md-cut";
       cut.textContent = CUT_HINT;
-      el.appendChild(cut);
+      el2.appendChild(cut);
     }
-    return el.innerHTML;
+    return el2.innerHTML;
   }
 
   // src/ui/viewer.js
@@ -5531,28 +5773,28 @@ ${xlsxRowsToMd(kept)}`);
       }
     }
   }
-  function queueResultEnter(el, enter) {
+  function queueResultEnter(el2, enter) {
     const { batch, index } = enter;
-    markRowEnter(el, index, batch);
-    resultsEl.appendChild(el);
-    syncResultEnterClock([{ el, index }]);
+    markRowEnter(el2, index, batch);
+    resultsEl.appendChild(el2);
+    syncResultEnterClock([{ el: el2, index }]);
   }
-  function markRowEnter(el, index, batch) {
+  function markRowEnter(el2, index, batch) {
     if (prefersReducedMotion()) return;
     const elapsed = performance.now() - batch.start;
     const delay = Math.max(0, Math.min(index * ROW_STAGGER_MS, ROW_STAGGER_CAP) - elapsed);
     const remaining = batch.budget - elapsed - delay;
     if (remaining < 60) return;
     const duration = Math.min(ROW_ENTER_MS, remaining);
-    el.classList.add("row-enter");
-    el.style.animationDelay = delay + "ms";
-    el.style.animationDuration = duration + "ms";
+    el2.classList.add("row-enter");
+    el2.style.animationDelay = delay + "ms";
+    el2.style.animationDuration = duration + "ms";
     const done = () => {
-      el.classList.remove("row-enter");
-      el.style.removeProperty("animation-delay");
-      el.style.removeProperty("animation-duration");
+      el2.classList.remove("row-enter");
+      el2.style.removeProperty("animation-delay");
+      el2.style.removeProperty("animation-duration");
     };
-    el.addEventListener("animationend", done, { once: true });
+    el2.addEventListener("animationend", done, { once: true });
     setTimeout(done, delay + duration + 200);
   }
   function createResultRow(file, result) {
@@ -5589,8 +5831,23 @@ ${xlsxRowsToMd(kept)}`);
     const type = result.meta.type || "?";
     diag("convert", (result.error ? "fail" : "ok") + " type=" + type + " ms=" + (result.meta.elapsedMs || 0));
   }
-  function renderResult(file, result) {
-    createResultRow(file, result);
+  function renderResult(file, result, retry) {
+    const row = createResultRow(file, result);
+    const body = row.el.querySelector(".result-row-body");
+    if (result.meta.backend === "byo") body.appendChild(makeEl("div", "row-sub", "BYO \u8BC6\u522B\u6210\u529F"));
+    if (result.meta.byoFailed && retry) {
+      const button = makeEl("button", "row-action byo-retry", "\u91CD\u8BD5 BYO");
+      button.type = "button";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          await retry();
+        } finally {
+          button.disabled = false;
+        }
+      });
+      body.appendChild(button);
+    }
     updateResultsChrome();
     diagConvert(result);
   }
@@ -5623,25 +5880,25 @@ ${xlsxRowsToMd(kept)}`);
       reset: byId("historyReset")
     };
   }
-  function showOnly(el, show) {
-    if (el) el.hidden = !show;
+  function showOnly(el2, show) {
+    if (el2) el2.hidden = !show;
   }
   function unsupportedNote(support2) {
     if (!support2 || support2.supported) return "";
     return support2.reason === "web" ? "\u6D4F\u89C8\u5668\u7248\u4E0D\u4FDD\u5B58\u5386\u53F2\uFF1BAPK \u53EF\u7528\u3002" : "\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF08\u9700 Android 10+\uFF09\u3002";
   }
   function paintEmptyStates(state3, shownCount, total) {
-    const el = filesEls();
+    const el2 = filesEls();
     const kind = emptyKind(state3, shownCount, total);
-    showOnly(el.list, kind === "list");
-    showOnly(el.errorBox, kind === "error");
-    showOnly(el.cleared, kind === "cleared");
-    showOnly(el.empty, kind === "never");
-    if (kind === "error" && el.errorSub) {
-      el.errorSub.textContent = "\u5386\u53F2\u6587\u4EF6\u53EF\u80FD\u5DF2\u635F\u574F\uFF08" + (state3.error || "unknown") + "\uFF09\uFF1B\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002";
+    showOnly(el2.list, kind === "list");
+    showOnly(el2.errorBox, kind === "error");
+    showOnly(el2.cleared, kind === "cleared");
+    showOnly(el2.empty, kind === "never");
+    if (kind === "error" && el2.errorSub) {
+      el2.errorSub.textContent = "\u5386\u53F2\u6587\u4EF6\u53EF\u80FD\u5DF2\u635F\u574F\uFF08" + (state3.error || "unknown") + "\uFF09\uFF1B\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u4E0D\u53D7\u5F71\u54CD\u3002";
     }
-    if (kind === "never" && el.emptySub) {
-      el.emptySub.textContent = unsupportedNote(state3.support) || "\u8F6C\u6362\u5E76\u4FDD\u5B58\u540E\uFF0C\u8BB0\u5F55\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\uFF08\u6700\u591A 200 \u6761\uFF09\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF0C\u6E05\u9664\u8BB0\u5F55\u4E0D\u4F1A\u5220\u9664\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u3002";
+    if (kind === "never" && el2.emptySub) {
+      el2.emptySub.textContent = unsupportedNote(state3.support) || "\u8F6C\u6362\u5E76\u4FDD\u5B58\u540E\uFF0C\u8BB0\u5F55\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\uFF08\u6700\u591A 200 \u6761\uFF09\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF0C\u6E05\u9664\u8BB0\u5F55\u4E0D\u4F1A\u5220\u9664\u5DF2\u4E0B\u8F7D\u7684\u6587\u4EF6\u3002";
     }
   }
   function emptyKind(state3, shownCount, total) {
@@ -5656,44 +5913,44 @@ ${xlsxRowsToMd(kept)}`);
     if (total > 0) return "\u5171 " + total + " \u9879 \xB7 \u4FDD\u5B58\u5728 " + DOWNLOAD_DIR_PATH + unknown;
     return "\u5171 0 \u9879";
   }
-  function paintMeta(el, shownCount, total) {
-    if (el.meta) el.meta.textContent = filesMetaText(shownCount, total);
+  function paintMeta(el2, shownCount, total) {
+    if (el2.meta) el2.meta.textContent = filesMetaText(shownCount, total);
   }
-  function paintSearchButton(el) {
-    if (!el.searchBtn) return;
-    el.searchBtn.hidden = !(state2.activeTabName === "files" || state2.activeTabName === "convert" && resultRows.length > 0);
-    el.searchBtn.setAttribute("aria-expanded", String(!searchPage.hidden));
+  function paintSearchButton(el2) {
+    if (!el2.searchBtn) return;
+    el2.searchBtn.hidden = !(state2.activeTabName === "files" || state2.activeTabName === "convert" && resultRows.length > 0);
+    el2.searchBtn.setAttribute("aria-expanded", String(!searchPage.hidden));
   }
-  function paintRetry(el, supported) {
-    if (!el.retry) return;
-    el.retry.hidden = !(supported && checkFailed);
+  function paintRetry(el2, supported) {
+    if (!el2.retry) return;
+    el2.retry.hidden = !(supported && checkFailed);
   }
-  function paintKeep(el, state3, supported) {
-    if (el.keepSwitch) {
-      el.keepSwitch.setAttribute("aria-checked", String(state3.keepHistory !== false));
-      el.keepSwitch.setAttribute("aria-disabled", String(!supported));
-      el.keepSwitch.disabled = !supported;
+  function paintKeep(el2, state3, supported) {
+    if (el2.keepSwitch) {
+      el2.keepSwitch.setAttribute("aria-checked", String(state3.keepHistory !== false));
+      el2.keepSwitch.setAttribute("aria-disabled", String(!supported));
+      el2.keepSwitch.disabled = !supported;
     }
-    if (!el.keepSub) return;
-    el.keepSub.textContent = supported ? "\u6700\u591A " + LIMIT + " \u6761\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF1B\u8D85\u8FC7\u4E0A\u9650\u81EA\u52A8\u6DD8\u6C70\u6700\u65E7\u8BB0\u5F55" : unsupportedNote(state3.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
+    if (!el2.keepSub) return;
+    el2.keepSub.textContent = supported ? "\u6700\u591A " + LIMIT + " \u6761\uFF1B\u53EA\u5B58\u8BB0\u5F55\uFF0C\u4E0D\u5B58\u6587\u4EF6\uFF1B\u8D85\u8FC7\u4E0A\u9650\u81EA\u52A8\u6DD8\u6C70\u6700\u65E7\u8BB0\u5F55" : unsupportedNote(state3.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
   }
-  function paintClear(el, state3, supported, total) {
-    if (el.clearBtn) {
+  function paintClear(el2, state3, supported, total) {
+    if (el2.clearBtn) {
       const usable = supported && total > 0;
-      el.clearBtn.setAttribute("aria-disabled", String(!usable));
-      el.clearBtn.disabled = !usable;
+      el2.clearBtn.setAttribute("aria-disabled", String(!usable));
+      el2.clearBtn.disabled = !usable;
     }
-    if (!el.clearSub) return;
-    el.clearSub.textContent = supported ? "\u53EA\u5220\u9664 App \u5185\u7684\u8BB0\u5F55\uFF0C\u4E0D\u4F1A\u5220\u9664\u5DF2\u7ECF\u4E0B\u8F7D\u7684\u6587\u4EF6" : unsupportedNote(state3.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
+    if (!el2.clearSub) return;
+    el2.clearSub.textContent = supported ? "\u53EA\u5220\u9664 App \u5185\u7684\u8BB0\u5F55\uFF0C\u4E0D\u4F1A\u5220\u9664\u5DF2\u7ECF\u4E0B\u8F7D\u7684\u6587\u4EF6" : unsupportedNote(state3.support) || "\u5F53\u524D\u4E0D\u53EF\u7528";
   }
   function paintChrome(state3, shownCount, total) {
-    const el = filesEls();
+    const el2 = filesEls();
     const supported = Boolean(state3.support && state3.support.supported);
-    paintMeta(el, shownCount, total);
-    paintSearchButton(el);
-    paintRetry(el, supported);
-    paintKeep(el, state3, supported);
-    paintClear(el, state3, supported, total);
+    paintMeta(el2, shownCount, total);
+    paintSearchButton(el2);
+    paintRetry(el2, supported);
+    paintKeep(el2, state3, supported);
+    paintClear(el2, state3, supported, total);
   }
   var FILE_SVG = {
     md: '<svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M19 8v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7z"/><path d="M9 13h6M9 16.5h4"/></svg>',
@@ -5791,18 +6048,18 @@ ${xlsxRowsToMd(kept)}`);
     fresh.forEach((row, i) => markRowEnter(row, i, batch));
   }
   function renderFilesPanel(state3) {
-    const el = filesEls();
-    if (!el.panel) return;
+    const el2 = filesEls();
+    if (!el2.panel) return;
     const all = state3.records || [];
     const supported = Boolean(state3.support && state3.support.supported);
-    if (el.list) el.list.innerHTML = "";
+    if (el2.list) el2.list.innerHTML = "";
     const rows = [];
     const enterBatch = { start: performance.now(), budget: ROW_ENTER_BUDGET_MS };
-    if (el.list && all.length) {
+    if (el2.list && all.length) {
       for (const rec of all) {
         const row = renderRecordRow(rec, supported);
         rows.push(row);
-        el.list.append(row);
+        el2.list.append(row);
       }
     }
     staggerFilesIfNeeded(rows, enterBatch);
@@ -5838,17 +6095,17 @@ ${xlsxRowsToMd(kept)}`);
     return state3;
   }
   function paintSessionResult() {
-    const el = document.getElementById("sessionResult");
-    if (!el) return;
+    const el2 = document.getElementById("sessionResult");
+    if (!el2) return;
     if (!sessionLast) {
-      el.hidden = true;
-      el.onclick = null;
+      el2.hidden = true;
+      el2.onclick = null;
       return;
     }
-    el.hidden = false;
-    el.classList.toggle("muted", !sessionLast.recorded);
-    el.textContent = "\u672C\u6B21\uFF1A" + (sessionLast.name || "\uFF08\u672A\u547D\u540D\uFF09") + (sessionLast.recorded ? " \xB7 \u5DF2\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u5B9A\u4F4D" : " \xB7 \u672A\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u67E5\u770B\u539F\u56E0");
-    el.onclick = onSessionResultClick;
+    el2.hidden = false;
+    el2.classList.toggle("muted", !sessionLast.recorded);
+    el2.textContent = "\u672C\u6B21\uFF1A" + (sessionLast.name || "\uFF08\u672A\u547D\u540D\uFF09") + (sessionLast.recorded ? " \xB7 \u5DF2\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u5B9A\u4F4D" : " \xB7 \u672A\u8BB0\u5165\u5386\u53F2 \xB7 \u70B9\u6B64\u67E5\u770B\u539F\u56E0");
+    el2.onclick = onSessionResultClick;
   }
   function onSessionResultClick() {
     if (!sessionLast) return;
@@ -5912,7 +6169,7 @@ ${xlsxRowsToMd(kept)}`);
   function showSearchPage(show) {
     searchPage.hidden = !show;
     document.body.classList.toggle("search-open", show);
-    for (const el of searchBackground) el.inert = show;
+    for (const el2 of searchBackground) el2.inert = show;
     paintSearchButton(filesEls());
   }
   function openSearchPage() {
@@ -6046,8 +6303,8 @@ ${xlsxRowsToMd(kept)}`);
     await openMdRecord(plugin, rec);
   }
   function closeClearDialog() {
-    const el = filesEls();
-    if (el.dialog) el.dialog.hidden = true;
+    const el2 = filesEls();
+    if (el2.dialog) el2.dialog.hidden = true;
     const trigger = document.getElementById("clearHistoryBtn");
     if (trigger && typeof trigger.focus === "function") trigger.focus();
   }
@@ -6068,22 +6325,22 @@ ${xlsxRowsToMd(kept)}`);
   function openClearDialog() {
     const state3 = getState();
     if (!state3.support.supported || !state3.records.length) return;
-    const el = filesEls();
-    if (!el.dialog) return;
-    el.dialog.hidden = false;
+    const el2 = filesEls();
+    if (!el2.dialog) return;
+    el2.dialog.hidden = false;
     const confirmBtn = document.getElementById("clearConfirm");
     if (confirmBtn && typeof confirmBtn.focus === "function") confirmBtn.focus();
   }
   function keepDialogKey(e) {
-    const el = filesEls();
-    if (!el.dialog || el.dialog.hidden) return;
+    const el2 = filesEls();
+    if (!el2.dialog || el2.dialog.hidden) return;
     if (e.key === "Escape") {
       e.preventDefault();
       closeClearDialog();
       return;
     }
     if (e.key !== "Tab") return;
-    const focusables = el.dialog.querySelectorAll("button");
+    const focusables = el2.dialog.querySelectorAll("button");
     if (!focusables.length) return;
     const first = focusables[0];
     const last = focusables[focusables.length - 1];
@@ -6176,32 +6433,32 @@ ${xlsxRowsToMd(kept)}`);
       return { ok: false, error: "append-failed" };
     });
   }
-  function wireHistoryControls(el) {
-    if (el.goConvertCleared) el.goConvertCleared.addEventListener("click", () => state2.activateTab("convert"));
-    if (el.reset) el.reset.addEventListener("click", () => resetHistory().catch(() => {
+  function wireHistoryControls(el2) {
+    if (el2.goConvertCleared) el2.goConvertCleared.addEventListener("click", () => state2.activateTab("convert"));
+    if (el2.reset) el2.reset.addEventListener("click", () => resetHistory().catch(() => {
     }));
-    if (el.keepSwitch) el.keepSwitch.addEventListener("click", () => toggleKeep());
-    if (el.clearBtn) el.clearBtn.addEventListener("click", () => openClearDialog());
-    if (el.retry) el.retry.addEventListener("click", () => refreshFilesPanel().catch(() => {
+    if (el2.keepSwitch) el2.keepSwitch.addEventListener("click", () => toggleKeep());
+    if (el2.clearBtn) el2.clearBtn.addEventListener("click", () => openClearDialog());
+    if (el2.retry) el2.retry.addEventListener("click", () => refreshFilesPanel().catch(() => {
     }));
   }
-  function wireClearDialog(el) {
+  function wireClearDialog(el2) {
     const cancel = document.getElementById("clearCancel");
     if (cancel) cancel.addEventListener("click", () => closeClearDialog());
     const confirm = document.getElementById("clearConfirm");
     if (confirm) confirm.addEventListener("click", () => confirmClear());
-    if (!el.dialog) return;
-    el.dialog.addEventListener("keydown", keepDialogKey);
-    el.dialog.addEventListener("click", (e) => {
-      if (e.target === el.dialog) closeClearDialog();
+    if (!el2.dialog) return;
+    el2.dialog.addEventListener("keydown", keepDialogKey);
+    el2.dialog.addEventListener("click", (e) => {
+      if (e.target === el2.dialog) closeClearDialog();
     });
   }
   function initHistoryUI() {
-    const el = filesEls();
-    if (!el.panel) return;
-    wireSearchPage(el.searchBtn);
-    wireHistoryControls(el);
-    wireClearDialog(el);
+    const el2 = filesEls();
+    if (!el2.panel) return;
+    wireSearchPage(el2.searchBtn);
+    wireHistoryControls(el2);
+    wireClearDialog(el2);
     refreshFilesPanel().catch(() => {
     });
   }
@@ -6531,13 +6788,13 @@ ${xlsxRowsToMd(kept)}`);
     return tabButtons().find((t) => t.getAttribute("aria-selected") === "true") || null;
   }
   function hasHorizontalScroller(target) {
-    let el = target;
-    while (el && el !== document.body && el !== document.documentElement) {
-      if (el.scrollWidth > el.clientWidth + 2) {
-        const ox = getComputedStyle(el).overflowX;
+    let el2 = target;
+    while (el2 && el2 !== document.body && el2 !== document.documentElement) {
+      if (el2.scrollWidth > el2.clientWidth + 2) {
+        const ox = getComputedStyle(el2).overflowX;
         if (ox === "auto" || ox === "scroll") return true;
       }
-      el = el.parentElement;
+      el2 = el2.parentElement;
     }
     return false;
   }
@@ -6862,7 +7119,7 @@ ${xlsxRowsToMd(kept)}`);
       b.setAttribute("aria-pressed", b.dataset.themeSet === themeChoice ? "true" : "false");
     }
   }
-  function applyTheme(choice, persist2) {
+  function applyTheme(choice, persist3) {
     themeChoice = THEME_CHOICES.includes(choice) ? choice : "system";
     const resolved = resolveTheme(themeChoice);
     document.documentElement.dataset.theme = resolved;
@@ -6870,7 +7127,7 @@ ${xlsxRowsToMd(kept)}`);
     if (metaScheme) metaScheme.setAttribute("content", resolved);
     syncSystemBars(resolved);
     paintThemeButtons();
-    if (persist2) {
+    if (persist3) {
       try {
         localStorage.setItem(THEME_KEY, themeChoice);
       } catch {
@@ -6970,8 +7227,8 @@ ${xlsxRowsToMd(kept)}`);
     return "handled";
   }
   function paintSaveLocation() {
-    const el = document.getElementById("saveLocationVal");
-    if (el) el.textContent = DOWNLOAD_DIR_PATH;
+    const el2 = document.getElementById("saveLocationVal");
+    if (el2) el2.textContent = DOWNLOAD_DIR_PATH;
   }
   function initHapticSwitch() {
     const sw = document.getElementById("hapticSwitch");
@@ -7629,6 +7886,20 @@ ${p.text}
   var OCR_CJK_MIN = 20;
   var OCR_LATIN_MAX = 0.4;
   async function imageConvert(file, buf) {
+    const remote = await recognizeByo(file, buf);
+    if (remote?.backend) return remote;
+    if (!remote?.failure) return tesseractConvert(file, buf);
+    const reason = "BYO \u5931\u8D25\uFF08" + remote.failure + "\uFF09";
+    try {
+      const local = await tesseractConvert(file, buf);
+      local.warnings.unshift(reason + " \u2192 \u5DF2\u56DE\u9000\u81F3\u672C\u5730 Tesseract");
+      local.byoFailed = true;
+      return local;
+    } catch (error) {
+      throw new Error(reason + "\uFF0C\u672C\u5730 Tesseract \u56DE\u9000\u4E5F\u5931\u8D25\uFF1A" + error.message, { cause: error });
+    }
+  }
+  async function tesseractConvert(file, buf) {
     const worker = await getOcrWorker();
     const blob = new Blob([buf], { type: file.type || "image/png" });
     const prepared = await prepareOcrImage(blob);
@@ -7768,6 +8039,7 @@ ${p.text}
   async function runConverter(type, file, buf, meta, t0) {
     const res = await registry[type](file, buf);
     meta.backend = res.backend || null;
+    if (res.byoFailed) meta.byoFailed = true;
     meta.warnings = Array.isArray(res.warnings) ? res.warnings : [];
     meta.truncated = !!res.truncated;
     if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
@@ -7837,7 +8109,7 @@ ${p.text}
   async function processOne(file) {
     try {
       const result = await convert(file);
-      renderResult(file, result);
+      renderResult(file, result, () => handleFiles([file]));
       return result;
     } catch (e) {
       const result = {
@@ -7849,6 +8121,7 @@ ${p.text}
       return result;
     }
   }
+  initByo();
   dropzone.addEventListener("click", () => fileInput.click());
   window.addEventListener("dragover", (e) => {
     e.preventDefault();

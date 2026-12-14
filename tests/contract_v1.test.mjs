@@ -13471,3 +13471,190 @@ test('卡 098：正式包云端 CI 构建与包内二进制白名单', async (t)
     assert.ok(releaseMd.includes('云端 CI 出包通道（卡 098'), 'RELEASE.md 须登记云端 CI 出包通道');
   });
 });
+// C4 例外独立验证。网络负例不接触公网，图片使用仓内合成样例。
+test('契约组 BYO：图片 OCR 配置、逐次授权与失败回退', async (t) => {
+  const lan = [192, 168, 1, 10].join('.');
+  const bad = [
+    'http://example.com', 'http://8.8.8.8', 'http://[2001:db8::1]', 'http://134744072',
+    'http://0xc0a80101', 'http://2130706433', 'http://0177.0.0.1', 'http://127.1',
+    'http://user@127.0.0.1', 'https://user@example.com', 'http://host.local', 'http://machine',
+    'http://[::ffff:7f00:1]', 'http://127.0.0.1.example.com', 'http://127.0.0.1.',
+    'http://10.example.com', 'http://[2001:4860:4860::8888]', 'http://100.128.0.1', 'http://172.32.0.1', 'file:///tmp', 'http://127.0.0.1?secret',
+  ];
+  for (const [i, url] of bad.entries()) {
+    await t.test('A4 拒绝歧义或不安全地址 ' + (i + 1), async () => {
+      const { byoEndpoint } = await import('../src/ocr-byo.js');
+      assert.equal(byoEndpoint(url), null);
+    });
+  }
+  await t.test('A4 允许内网、回环、链路本地、共享地址与 HTTPS', async () => {
+    const { byoEndpoint } = await import('../src/ocr-byo.js');
+    for (const host of [lan, [10,0,0,1].join('.'), [172,31,255,254].join('.'), '127.0.0.1',
+      '169.254.2.1', '100.64.0.1', '100.127.255.254', '[::1]', '[fe80::1]', '[fd00::1]']) {
+      assert.equal(byoEndpoint('http://' + host + ':8080/v1/'), 'http://' + host + ':8080/v1/chat/completions');
+    }
+    assert.equal(byoEndpoint('https://host.example/api/v1'), 'https://host.example/api/v1/chat/completions');
+  });
+
+  const browser = await launchBrowser(await loadPlaywright());
+  const server = await startServer(ROOT);
+  t.after(async () => { await browser.close(); await server.close(); });
+  const img = nodePath.join(DATA, 'sample.png');
+  const base = 'http://127.0.0.1:9876/v1';
+  const target = base + '/chat/completions';
+  const makePage = async (sub) => {
+    const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 390, height: 844 } });
+    sub.after(() => page.close());
+    const requests = [];
+    await page.route('**/*', async route => {
+      const url = route.request().url();
+      if (new URL(url).origin === server.base) return route.continue();
+      requests.push(url);
+      if (url === target) return route.fulfill({ status: 302, headers: {
+        'Access-Control-Allow-Origin': '*', Location: 'https://example.com/forbidden' } });
+      return route.abort();
+    });
+    await page.addInitScript(() => {
+      window.prompts = [];
+      window.calls = [];
+      window.confirm = (msg) => { window.prompts.push(msg); return !window.cancelByo; };
+      const original = window.fetch;
+      window.fetch = async (url, opts) => {
+        if (new URL(url, location.href).origin === location.origin) return original(url, opts);
+        const data = JSON.parse(opts.body);
+        window.calls.push({ url, method: opts.method, redirect: opts.redirect, model: data.model,
+          auth: opts.headers.Authorization === 'Bearer ' + window.testSecret,
+          image: data.messages[0].content.some(x => x.image_url?.url?.startsWith('data:image/png;base64,')) });
+        if (window.reply === 'redirect') return original(url, opts);
+        if (window.reply === 'timeout') throw new DOMException('timeout','TimeoutError');
+        if (window.reply === 'pending') return new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(opts.signal.reason)));
+        if (typeof window.reply === 'number') return new Response('error', {status: window.reply});
+        if (window.reply === 'no-content') return new Response(null, {status:204});
+        if (window.reply === 'invalid') return new Response('<html>');
+        return Response.json({choices:[{message:{content: window.reply === 'empty' ? ' ' : 'OCR OK'}}]});
+      };
+    });
+    await page.goto(server.base);
+    assert.equal(await page.locator('#byoSwitch').count(), 1);
+    return {page, requests};
+  };
+  const configure = (page) => page.evaluate(url => {
+    const el = id => document.getElementById(id);
+    el('byoBase').value = url;
+    el('byoModel').value = 'vision';
+    window.testSecret = crypto.randomUUID();
+    el('byoKey').value = window.testSecret;
+    el('byoSave').click();
+    el('byoSwitch').click();
+  }, base);
+  const run = (page, reply) => page.evaluate(async mode => {
+    window.reply = mode;
+    const blob = await (await fetch('/tests/data/sample.png')).blob();
+    return window.__doc2md.convert(new File([blob], 'sample.png', {type: blob.type}));
+  }, reply);
+  await t.test('A1 设置默认空、主界面隐藏、本地识别零调用', async sub => {
+    const {page, requests} = await makePage(sub);
+    assert.equal(await page.locator('#byoSwitch').getAttribute('aria-checked'), 'false');
+    assert.equal(await page.locator('#panel-convert').getByText(/BYO|AI 识别/).count(), 0);
+    assert.deepEqual(await page.locator('#byoBase,#byoKey,#byoModel').evaluateAll(els =>
+      els.map(e=>!e.value && !!e.placeholder)), [true,true,true]);
+    assert.equal((await run(page)).meta.backend, 'tesseract');
+    assert.deepEqual(await page.evaluate(()=>[localStorage.getItem('doc2md-byo'), calls.length, prompts.length]), [null,0,0]);
+    assert.deepEqual(requests, []);
+  });
+  await t.test('A2/A5/A6/A7 保存脱敏、指定单端点、逐图确认、拒绝与同页切回', async sub => {
+    const {page, requests} = await makePage(sub);
+    await configure(page);
+    await page.reload();
+    assert.ok(await page.evaluate(()=>{
+      window.testSecret = JSON.parse(localStorage.getItem('doc2md-byo')).key;
+      const input = document.getElementById('byoKey');
+      return !input.value && input.placeholder.endsWith(testSecret.slice(-4)) &&
+        !document.body.innerHTML.includes(testSecret) && !document.body.innerText.includes('全部在本机完成');
+    }));
+    for (let i=0;i<2;i++) assert.equal((await run(page)).markdown,'OCR OK');
+    const expect = {url:target, method:'POST', redirect:'error',model:'vision',auth:true,image:true};
+    assert.deepEqual(await page.evaluate(()=>calls), [expect,expect]);
+    await page.evaluate(()=>{ window.cancelByo=true; });
+    const cancel = await run(page);
+    assert.equal(cancel.meta.backend,'tesseract');
+    const questions = await page.evaluate(()=>prompts);
+    assert.equal(questions.length,3);
+    assert.ok(questions.every(q=>q.includes('图片将发送至 127.0.0.1:9876')));
+    await page.evaluate(()=>document.getElementById('byoSwitch').click());
+    assert.equal((await run(page)).markdown,cancel.markdown);
+    assert.deepEqual(await page.evaluate(()=>[calls.length,prompts.length]),[2,3]);
+    assert.deepEqual(requests,[]);
+  });
+  await t.test('A3 错误逐类回退、结果卡可重试且后续文件继续', async sub => {
+    const {page} = await makePage(sub);
+    await configure(page);
+    for (const [mode, label] of [[401,'401'],[403,'403'],[429,'429'],['invalid','非 JSON'],['empty','空结果'],['timeout','超时'],['no-content','空结果']]) {
+      const res=await run(page,mode);
+      assert.equal(res.meta.backend,'tesseract');
+      assert.match(res.markdown,/HELLO/);
+      assert.ok(res.meta.warnings[0].includes(label),res.meta.warnings[0]);
+    }
+    await page.evaluate(()=>{ window.reply=429; });
+    await page.setInputFiles('#fileInput',[img,nodePath.join(DATA,'sample.txt')]);
+    await page.locator('#results .result-row').nth(1).waitFor();
+    const notice=page.locator('#results .warnings').first();
+    assert.ok(await notice.isVisible());
+    assert.match(await notice.innerText(),/BYO 失败.*429.*已回退.*Tesseract/);
+    await page.evaluate(()=>{ window.reply=null; });
+    await page.getByRole('button',{name:'重试 BYO'}).click();
+    await page.getByText('BYO 识别成功',{exact:true}).first().waitFor({timeout:5000});
+    assert.equal(await page.evaluate(()=>prompts.length),9);
+  });
+  await t.test('A2/A4 非法配置在保存和重载时均拒绝，清除后无残留', async sub => {
+    const {page, requests} = await makePage(sub);
+    const unsafe = {base:'http://10.example.com', model:'vision', key:'', enabled:true};
+    await page.evaluate(config => {
+      document.getElementById('byoBase').value = config.base;
+      document.getElementById('byoModel').value = config.model;
+      document.getElementById('byoSave').click();
+    }, unsafe);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('doc2md-byo')),null);
+    await page.evaluate(config=>localStorage.setItem('doc2md-byo',JSON.stringify(config)),unsafe);
+    await page.reload();
+    assert.equal((await run(page)).meta.backend,'tesseract');
+    assert.deepEqual(await page.evaluate(()=>[calls.length,prompts.length]),[0,0]);
+    assert.deepEqual(requests,[]);
+    await configure(page);
+    await page.evaluate(()=>document.getElementById('byoClear').click());
+    assert.ok(await page.evaluate(()=>!localStorage.getItem('doc2md-byo') &&
+      !document.getElementById('byoKey').value && !document.getElementById('byoKey').placeholder.includes(testSecret.slice(-4))));
+  });
+  await t.test('A4 Web 302 不发第二跳、Android 原生禁重定向', async sub => {
+    const {page, requests} = await makePage(sub);
+    await configure(page);
+    const result=await run(page,'redirect');
+    assert.equal(result.meta.backend,'tesseract');
+    assert.deepEqual(requests,[target]);
+    await page.evaluate(()=>{
+      window.nativeCalls=[];
+      window.Capacitor={getPlatform:()=> 'android',Plugins:{CapacitorHttp:{request:async options=>{
+        nativeCalls.push([options.url,options.disableRedirects,options.method]);
+        if(nativeCalls.length===1)return {status:302,headers:{Location:'https://example.com/forbidden'}};
+        return {status:200,data:{choices:[{message:{content:'native OK'}}]}};
+      }}}};
+    });
+    assert.equal((await run(page)).meta.backend,'tesseract');
+    assert.equal((await run(page)).markdown,'native OK');
+    assert.deepEqual(await page.evaluate(()=>nativeCalls),[[target,true,'POST'],[target,true,'POST']]);
+    assert.equal(await page.evaluate(()=>calls.length),1);
+  });
+  await t.test('A6 关闭时终止在途请求，换主机不继承旧 Key',async sub=>{
+    const {page}=await makePage(sub);
+    await configure(page);
+    const pending=run(page,'pending');
+    await page.waitForFunction(()=>calls.length===1,null,{timeout:5000});
+    await page.evaluate(()=>document.getElementById('byoSwitch').click());
+    assert.equal((await pending).meta.backend,'tesseract');
+    await page.evaluate(()=>{
+      document.getElementById('byoBase').value='https://another.example/v1';
+      document.getElementById('byoSave').click();
+    });
+    assert.ok(await page.evaluate(()=>!JSON.parse(localStorage.getItem('doc2md-byo')).key));
+  });
+});
