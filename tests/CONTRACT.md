@@ -1714,3 +1714,15 @@ line2
 | 098-A1/A2/A3 | `.github/workflows/release-build.yml` 仅由 `workflow_dispatch` 与 `push.tags: ['v*']` 触发（不含 `pull_request`）；固定 JDK 21 与 Android SDK 36 / build-tools `36.0.0`；干净树自证 `jniLibs/` 与 `assets/ocr/` 不存在；keystore 仅落 `$RUNNER_TEMP` 且 `if: always()` 删除；不向工作树写 `keystore.properties`、不 `echo` 凭据；运行 `apksigner verify`（只打印 SHA-256 指纹）、`apk-version-check`、`apk-artifact-check`、`upload-artifact` 且不自动 `gh release create`；`android/app/build.gradle` 保留 `doc2mdVersionCode` 派生并支持 `DOC2MD_KEYSTORE_*` + `DOC2MD_REQUIRE_SIGNING=1`。 |
 | 098-A4 | `checkApkArtifact` 对干净 APK（`lib/**` 与 `assets/ocr/**` 为空且 ≤ 25 MB）返回 `pass`；注入 `.so`（`lib/arm64-v8a/libonnxruntime.so`）或 `.ort`（`assets/ocr/det-int8.ort`）返回 `mismatch` 并点名文件；超出体积上限返回 `mismatch`。 |
 | 098-A6 | `docs/RELEASE-CHECKLIST.md` 同时包含「云端 CI 构建路径」与「本地构建路径（回退保留）」，`docs/RELEASE.md` 登记云端出包通道。 |
+
+### 卡 102 分页 `.scrim` 收紧与加挂 XS（`B136` + `B021` + `B024`）
+
+参照系 `360×800` CSS px：「文件」「设置」两页无悬浮 CTA，`.scrim` 高度收紧至 `calc(var(--nav-h) + var(--safe-bottom) + 32px)`、底部留白 `calc(var(--nav-h) + var(--safe-bottom) + 48px)`，确保滚底末项（文件页末卡 / 设置页版本行）完整露出且不被遮罩压暗；「转换」页（有悬浮 CTA）保持 `+132px` 与 `0px/24px/42px` 渐变停点不变。同卡加挂 `src/docx.js` 的 `docxAltFromName`（`descr` 不去扩展名、`name` 仅去已知图片扩展名，B021）与 `extForContentType` 三映射（`svg+xml→svg`、`x-emf→emf`、`x-wmf→wmf`，B024）；既有断言零改动。
+
+| 编号 | 断言 |
+|---|---|
+| 102-A1/A2 | 360×800 下切到「文件」「设置」两页，`.scrim` 计算高度 = `96px`（safe=0）/ `120px`（`--safe-area-inset-bottom: 24px`），保持 `position: fixed` / `pointer-events: none` / `0 < z < 9`；负例改回 `+132px` 时高度为 `196px` 必红。 |
+| 102-A3 | 「转换」页有结果态时 `.scrim` 高度保持 `196px`（safe=0）/ `220px`（safe=24）；深/浅两套 `--scrim-bg` 停点保持 `0px / 24px / 42px`。 |
+| 102-A4 | 深/浅主题下，「文件」页（18 条可滚列表）与「设置」页滚至最底，末项（`#filesList .file-row` / `#panel-settings .row`）`bottom <= scrim.top + 1` 且完整落在视口内；负例将 `.content` `padding-bottom` 置为 `0px` 时末项越过 `scrim.top` 必红。 |
+| 102-X1 | `docxAltFromName` 对非空 `descr` 不剥离扩展名（如 `Figure 3.1`、`diagram.v2`、`photo.png` 原样保留）；仅 `descr` 空回落 `name` 时剥离已知图片扩展名（png/jpg/jpeg/gif/webp/svg/tif/tiff/emf/wmf 等），非图片后缀（如 `Figure 3.1`、`report.v2`）原样保留。 |
+| 102-X2 | `extForContentType` 补齐 `image/svg+xml → svg`、`image/x-emf → emf`、`image/x-wmf → wmf` 三映射，既有 `jpeg → jpg`、`tiff → tif` 及其他子类型原样不变。 |

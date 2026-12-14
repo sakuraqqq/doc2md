@@ -13658,3 +13658,205 @@ test('契约组 BYO：图片 OCR 配置、逐次授权与失败回退', async (t
     assert.ok(await page.evaluate(()=>!JSON.parse(localStorage.getItem('doc2md-byo')).key));
   });
 });
+
+/* ── 卡 102：分页 .scrim 收紧与底部留白（B136）+ 加挂 XS（B021 / B024）──
+ * 参照系 360×800；覆盖 A1/A2 文件与设置页 .scrim 收紧（safe=0/24 + 负例）、
+ * A3 转换页 .scrim 保持与渐变停点、A4 深浅两页滚底完整露出与负例、
+ * X1 docxAltFromName（B021）、X2 extForContentType 三映射（B024）。 */
+test('卡 102：分页 .scrim 收紧与加挂 XS（B136 / B021 / B024）', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+    await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+
+    const readScrim = async () =>
+      page.evaluate(() => {
+        const scrim = document.querySelector('.scrim');
+        const cs = scrim ? getComputedStyle(scrim) : null;
+        return {
+          exists: Boolean(scrim),
+          height: cs ? parseFloat(cs.height) : -1,
+          pos: cs?.position,
+          pe: cs?.pointerEvents,
+          z: cs ? parseInt(cs.zIndex, 10) : -1,
+          tab: document.body.dataset.tab || '',
+        };
+      });
+
+    await t.test('102-A1/A2 文件页与设置页 .scrim 收紧（safe=0→96px / safe=24→120px，含负例）', async () => {
+      for (const [tabId, tabName] of [['#tab-files', 'files'], ['#tab-settings', 'settings']]) {
+        await page.click(tabId);
+        await page.waitForTimeout(80);
+        const s0 = await readScrim();
+        assert.equal(s0.exists, true, `${tabName} 缺少 .scrim`);
+        assert.equal(s0.tab, tabName, `未切到 ${tabName}：${s0.tab}`);
+        assert.equal(s0.height, 96, `${tabName} safe=0 时 .scrim 高度应为 96px，实测 ${s0.height}px`);
+        assert.equal(s0.pos, 'fixed', `${tabName} .scrim 须为 position:fixed`);
+        assert.equal(s0.pe, 'none', `${tabName} .scrim 须为 pointer-events:none`);
+        assert.ok(s0.z > 0 && s0.z < 9, `${tabName} .scrim z-index 越界：${s0.z}`);
+
+        await page.evaluate(() => document.documentElement.style.setProperty('--safe-area-inset-bottom', '24px'));
+        const s24 = await readScrim();
+        await page.evaluate(() => document.documentElement.style.removeProperty('--safe-area-inset-bottom'));
+        assert.equal(s24.height, 120, `${tabName} safe=24 时 .scrim 高度应为 120px，实测 ${s24.height}px`);
+
+        // 负例：改回 +132px ⇒ 高度变 196px（≠ 96px），必红
+        const negH = await page.evaluate(() => {
+          const el = document.querySelector('.scrim');
+          el.style.height = 'calc(var(--nav-h) + var(--safe-bottom) + 132px)';
+          const h = parseFloat(getComputedStyle(el).height);
+          el.style.height = '';
+          return h;
+        });
+        assert.equal(negH, 196, `${tabName} 负例未复现 +132px 高度：${negH}`);
+      }
+    });
+
+    await t.test('102-A3 转换页 .scrim 保持 196px 与渐变停点 0px/24px/42px（深/浅两套）', async () => {
+      await page.click('#tab-convert');
+      await page.setInputFiles('#fileInput', [{
+        name: 'scrim-102-check.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('# Scrim 102\n\nConvert tab keeps +132px scrim.\n'),
+      }]);
+      await page.locator('#results .result-row').first().waitFor({ state: 'visible', timeout: 10000 });
+      const s0 = await readScrim();
+      assert.equal(s0.tab, 'convert', `当前非转换页：${s0.tab}`);
+      assert.equal(s0.height, 196, `转换页 safe=0 时 .scrim 高度应保持 196px，实测 ${s0.height}px`);
+
+      await page.evaluate(() => document.documentElement.style.setProperty('--safe-area-inset-bottom', '24px'));
+      const s24 = await readScrim();
+      await page.evaluate(() => document.documentElement.style.removeProperty('--safe-area-inset-bottom'));
+      assert.equal(s24.height, 220, `转换页 safe=24 时 .scrim 高度应保持 220px，实测 ${s24.height}px`);
+
+      const tpl = fs.readFileSync(nodePath.join(ROOT, 'src', 'template.html'), 'utf8');
+      const stops = [...tpl.matchAll(/--scrim-bg:\s*linear-gradient\(([^;]+)\);/g)].map((m) => m[1]);
+      assert.equal(stops.length, 2, `深/浅两套 --scrim-bg 应各出现 1 次，实测 ${stops.length}`);
+      for (const expr of stops) {
+        assert.match(expr, /0px.*24px.*42px/, `--scrim-bg 停点偏离 0px/24px/42px：${expr}`);
+      }
+    });
+
+    await t.test('102-A4 滚到底最后内容完整露出（深/浅 × 文件页末卡 / 设置页版本行，含负例）', async () => {
+      await page.evaluate(async () => {
+        const h = window.__doc2md.history;
+        h.__reset();
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        const now = Date.now();
+        for (let i = 1; i <= 18; i++) {
+          await h.append({
+            name: `scrim-file-${String(i).padStart(2, '0')}.md`,
+            uri: `content://card102/file-${i}`,
+            bytes: 1024 + i,
+            kind: 'md',
+            createdAt: now - i * 1000,
+          });
+        }
+        await h.refresh();
+      });
+
+      const checkBottomExposed = async (tabId, selector, label) => {
+        await page.click(tabId);
+        await page.waitForTimeout(80);
+        const m = await page.evaluate((sel) => {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          const el = [...document.querySelectorAll(sel)].at(-1);
+          const scrim = document.querySelector('.scrim');
+          if (!el || !scrim) return null;
+          const r = el.getBoundingClientRect();
+          const s = scrim.getBoundingClientRect();
+          return {
+            top: +r.top.toFixed(1),
+            bottom: +r.bottom.toFixed(1),
+            scrimTop: +s.top.toFixed(1),
+            innerH: window.innerHeight,
+            scrollable: document.documentElement.scrollHeight > window.innerHeight,
+          };
+        }, selector);
+        assert.ok(m, `${label} 缺少目标元素或 .scrim`);
+        assert.equal(m.scrollable, true, `${label} 页面未产生可滚动高度`);
+        assert.ok(m.top >= 0 && m.bottom <= m.innerH, `${label} 末项未完整在视口内：${JSON.stringify(m)}`);
+        assert.ok(m.bottom <= m.scrimTop + 1, `${label} 末项被 .scrim 遮挡：bottom=${m.bottom} > scrimTop=${m.scrimTop}`);
+      };
+
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((th) => { document.documentElement.dataset.theme = th; }, theme);
+        await page.waitForTimeout(60);
+        await checkBottomExposed('#tab-files', '#filesList .file-row', `${theme}/文件页`);
+        await checkBottomExposed('#tab-settings', '#panel-settings .row', `${theme}/设置页`);
+      }
+
+      // 负例：把底部 padding-bottom 减到 0 ⇒ 两页末项均落入 .scrim 之下（bottom > scrimTop + 1）
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+      for (const [tabId, selector, label] of [
+        ['#tab-files', '#filesList .file-row', '文件页'],
+        ['#tab-settings', '#panel-settings .row', '设置页'],
+      ]) {
+        await page.click(tabId);
+        await page.waitForTimeout(60);
+        const neg = await page.evaluate((sel) => {
+          const content = document.querySelector('.content');
+          content.style.paddingBottom = '0px';
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          const r = [...document.querySelectorAll(sel)].at(-1).getBoundingClientRect();
+          const s = document.querySelector('.scrim').getBoundingClientRect();
+          content.style.paddingBottom = '';
+          return { bottom: +r.bottom.toFixed(1), scrimTop: +s.top.toFixed(1) };
+        }, selector);
+        assert.ok(neg.bottom > neg.scrimTop + 1, `${label} 负例未红：paddingBottom=0 后末项仍未越过 scrimTop：${JSON.stringify(neg)}`);
+      }
+    });
+
+    await t.test('102-X1 docxAltFromName：descr 不去扩展名，仅 name 回落去已知图片扩展名（B021）', async () => {
+      const mod = await import('../src/docx.js');
+      assert.equal(typeof mod.docxAltFromName, 'function', 'src/docx.js 须导出 docxAltFromName');
+      const { docxAltFromName } = mod;
+      // descr 路径：绝不去扩展名
+      assert.equal(docxAltFromName({ descr: 'Figure 3.1', name: 'pic.png' }), 'Figure 3.1');
+      assert.equal(docxAltFromName({ descr: 'diagram.v2', name: 'pic.jpg' }), 'diagram.v2');
+      assert.equal(docxAltFromName({ descr: 'photo.png', name: 'ignored.jpg' }), 'photo.png');
+      // name 回落路径：只去已知图片扩展名（大小写不敏感）
+      for (const [raw, want] of [
+        ['photo.png', 'photo'],
+        ['scan.JPEG', 'scan'],
+        ['cover.jpg', 'cover'],
+        ['anim.gif', 'anim'],
+        ['hero.webp', 'hero'],
+        ['vector.svg', 'vector'],
+        ['fax.tif', 'fax'],
+        ['archive.tiff', 'archive'],
+        ['office.emf', 'office'],
+        ['legacy.wmf', 'legacy'],
+        ['Figure 3.1', 'Figure 3.1'],
+        ['report.v2', 'report.v2'],
+        ['notes.final', 'notes.final'],
+        ['', ''],
+      ]) {
+        assert.equal(docxAltFromName({ descr: '  ', name: raw }), want, `name=${raw} 期望 ${want}`);
+      }
+    });
+
+    await t.test('102-X2 extForContentType：补 svg+xml / x-emf / x-wmf 三映射，既有映射不变（B024）', async () => {
+      const mod = await import('../src/docx.js');
+      assert.equal(typeof mod.extForContentType, 'function', 'src/docx.js 须导出 extForContentType');
+      const { extForContentType } = mod;
+      for (const [ct, want] of [
+        ['image/svg+xml', 'svg'],
+        ['image/x-emf', 'emf'],
+        ['image/x-wmf', 'wmf'],
+        ['image/jpeg', 'jpg'],
+        ['image/tiff', 'tif'],
+        ['image/png', 'png'],
+        ['image/webp', 'webp'],
+        ['', 'png'],
+      ]) {
+        assert.equal(extForContentType(ct), want, `ct=${ct} 期望 ${want}`);
+      }
+    });
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});

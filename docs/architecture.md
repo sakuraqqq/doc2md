@@ -37,7 +37,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 | `pdf.js` | PDF 转换器 | pdfjs 加载、逐页文本层/OCR 判断（单页 <10 字符或质量占比 <40%）、page N/M 进度、单页 OCR 兜底 |
 | `cjk.js` | 中文文本后处理 | collapseCjkSpaces（OCR 词间空格合并：CJK↔CJK/中文标点/数字；CJK↔拉丁保留、不跨行；零依赖纯函数，可 Node 单跑） |
 | `xlsx.js` | XLSX 转换器 | zipEntry（中央目录 + DecompressionStream）、xlsxSheetNames（workbook.xml 自读）、表格格式化、截断口径 |
-| `docx.js` | DOCX 转换器 | fflate 解包/重打包、OMML→LaTeX（占位令牌法）、图片阈值抽取（≤100KB 内嵌/＞→meta.assets）、alt 口径 |
+| `docx.js` | DOCX 转换器 | fflate 解包/重打包、OMML→LaTeX（占位令牌法）、图片全量抽取（→ `meta.assets`，阈值 0，见契约组 I；2026-12-15 修订：废止旧阈值内嵌描述）、alt 口径 |
 | `convert.js` | 注册表/统一入口 | registry = { pdf, docx, xlsx, image, text }、convert()（护栏/嗅探调度/meta 同步） |
 | `preflight.js` | 解析前提示 | UI 直接注册提示钩子，避免反向导入转换器。原入口 `convert.js` 继续导出 `setPreflightHook` |
 | `ui/index.js` | UI | 重导出 setStatus/fmtSize/renderResult/downloadMd/downloadZip 等，导入 `ui/shell.js` 初始化界面 |
@@ -104,7 +104,7 @@ async function convert(file /* File */) -> Promise<{
 
 ### 4.2 docx —— A线已实现 ✅（mammoth 1.12.2 vendor 分文件；拍板 2026-09-04：保留 GFM 表格）
 - 路径：`mammoth.convertToHtml({ arrayBuffer })` → HTML（含 `<table>` 元素）→ 复用 §4.1 的 `htmlToMarkdown`（GFM 表格：表头行 + `| --- |` 分隔行）；`result.messages` 非空 → 转 warnings。
-- 图片处理：v1 不对 docx 内图片做 OCR/外链，mammoth 默认忽略图片即符合零外发；warnings 注明「已忽略 N 张图片」。
+- 图片处理（契约组 I · 2026-09-07 方案 A 定版；2026-12-15 对齐修订，~~原 v1 忽略图片旧描述已废止~~）：阈值 0 全量抽取至 `meta.assets`，Markdown 内写入相对路径引用 `![alt](assets/<docBase>-<N>.<ext>)`，导出侧提供二选一（单文件内嵌 / zip 随附件）；alt 取 `descr` 优先、空 `descr` 回落 `name`（仅去已知图片扩展名）。
 - 契约：C6（GFM 表格结构断言，gfmTableIssues）+ keyTokens（`DOC2MD-DOCX-OK-2026` 等）——共享 htmlToMarkdown 的 TXT/HTML 回归由 text-html 契约用例保障。
 
 ### 4.3 pdf —— B线已实现 ✅（pdf.js 3.11.174 vendor 分文件 + tesseract OCR 降级）
@@ -221,12 +221,11 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 | 大拖放区 | 手机全宽、高度 ≥300px | `#dropzone { min-height: 300px }` |
 | 中屏布局让位 | 卡片元信息换行、不横向溢出 | `main max-width 960px` + flex-wrap + `≤600px` 断点 |
 
-### 8.4 Capacitor 套壳可行性（只记录，未实施；是否做等拍板）
+### 8.4 Capacitor 套壳现状（2026-12-15 对齐修订，~~原「只记录未实施」旧描述已废止~~）
 
-- 路径：`npm i @capacitor/core @capacitor/cli` → `npx cap add android|ios` → `npx cap sync` → Android Studio / Xcode 打包。
-- 兼容性：Capacitor = 本地 WebView 容器，**零外发型单文件 App 完全兼容**（无服务端、无 CDN）；PWA 资源（manifest/SW）在容器内保留（SW 在 WebView 内通常生效或可绕过）。
-- 代价：需要原生工具链（Android Studio ≥1GB / macOS + Xcode）、签名与商店发布流程、版本维护成本；与 PWA（零打包成本）相比收益在「商店分发 + 原生能力（分享/文件系统）」。
-- v1 决策建议：**先 PWA 验证**（本阶段），Capacitor 视 PWA 上线后反馈再拍板。**本仓库未安装任何 Capacitor 依赖**（范围外变更需拍板）。
+- 现状：本仓库已安装 Capacitor 依赖并将 Android 原生工程纳入版本控制，具体依赖与工程结构以 `package.json` 与 `android/` 为准（不在此处缓存版本号或计数）。
+- 兼容性：Capacitor 作为本地 WebView 容器，与零外发型离线 Web 产物完全兼容（无服务端、无 CDN）；构建时由 `tools/build.mjs` 同步交付面至 `www/` 供原生打包。
+- 原生能力边界：Android 侧系统打开方式（intent-filter）与转换历史库规格分别见 §9 与 §10。
 
 ## 9. 打开方式（系统 intent-filter · 卡 059 / B018）
 

@@ -18,13 +18,18 @@ const OMML_NS = _OOXML_SCHEMA + 'officeDocument/2006/math';
 const W_NS = _OOXML_SCHEMA + 'wordprocessingml/2006/main';
 const PIC_NS = _OOXML_SCHEMA + 'drawingml/2006/picture';
 
-function extForContentType(ct) {
+const IMAGE_EXT_MAP = {
+  jpeg: 'jpg',
+  tiff: 'tif',
+  'svg+xml': 'svg',
+  'x-emf': 'emf',
+  'x-wmf': 'wmf',
+};
+export function extForContentType(ct) {
   const m = /^image\/([\w.+-]+)$/i.exec(String(ct || ''));
   const t = m ? m[1].toLowerCase() : 'png';
-  // 扁平 if（t12：no-nested-conditional——jpeg/tiff 别名归一，其余原样）
-  if (t === 'jpeg') return 'jpg';
-  if (t === 'tiff') return 'tif';
-  return t;
+  // 卡 102 · B024：表驱动归一常见 MIME 子类型（含 svg+xml / x-emf / x-wmf），其余原样
+  return IMAGE_EXT_MAP[t] || t;
 }
 function docxSafeBase(name) {
   const b = String(name || 'doc').replace(/\.docx$/i, '');
@@ -39,10 +44,13 @@ function docxSafeBase(name) {
 function docxCollapseWs(s) {
   return String(s || '').replace(/\s+/g, ' ').trim();
 }
-function docxAltFromName(entry) {
-  const n = docxCollapseWs(entry.descr) || docxCollapseWs(entry.name);
-  if (!n) return '';
-  return n.replace(/\.[A-Za-z0-9]{1,8}$/, '');
+// 已知图片扩展名（卡 102 · B021：仅在 descr 为空回落 name 时剥离，避免误伤 "Figure 3.1" 等非扩展名点号）
+const DOCX_IMG_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|tiff?|bmp|emf|wmf|ico|avif)$/i;
+export function docxAltFromName(entry) {
+  const descr = docxCollapseWs(entry?.descr);
+  if (descr) return descr;
+  const name = docxCollapseWs(entry?.name);
+  return name ? name.replace(DOCX_IMG_EXT_RE, '') : '';
 }
 // Unicode 上/下标字符 → LaTeX 标记（Word 常直接存 x² 样式的上标字符进 m:t）
 const SUP_TEX = { '⁰': '^0', '¹': '^1', '²': '^2', '³': '^3', '⁴': '^4', '⁵': '^5', '⁶': '^6', '⁷': '^7', '⁸': '^8', '⁹': '^9', 'ⁿ': '^n', 'ᵃ': '^a', 'ᵇ': '^b', 'ᶜ': '^c', 'ᵈ': '^d', 'ᵉ': '^e', 'ᶠ': '^f', 'ᵍ': '^g', 'ʰ': '^h', 'ⁱ': '^i', 'ʲ': '^j', 'ᵏ': '^k', 'ˡ': '^l', 'ᵐ': '^m', 'ᵒ': '^o', 'ᵖ': '^p', 'ʳ': '^r', 'ˢ': '^s', 'ᵗ': '^t', 'ᵘ': '^u', 'ᵛ': '^v', 'ʷ': '^w', 'ˣ': '^x', 'ʸ': '^y', 'ᶻ': '^z' };

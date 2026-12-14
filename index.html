@@ -912,6 +912,11 @@
     transition: opacity var(--dur-base) var(--ease-standard);
   }
   body[data-tab="convert"]:not(.has-results) .scrim { opacity: 0; }
+  /* 卡 102 · B136：「文件」「设置」两页无悬浮 CTA，遮罩收紧至胶囊导航栏顶边上方 32px */
+  body[data-tab="files"] .scrim,
+  body[data-tab="settings"] .scrim {
+    height: calc(var(--nav-h) + var(--safe-bottom) + 32px);
+  }
 
   /* ── 顶栏：品牌 20 / 本地标签带状态点 ── */
   .appbar { min-height: calc(var(--safe-top) + 60px); padding: calc(8px + var(--safe-top)) 20px 7px;
@@ -926,6 +931,10 @@
   /* ── 内容与切页：旧面板 120ms 退场（绝对定位，不挤新面板），新面板 160ms 入场 ── */
   .content { position: relative; padding: 14px var(--content-pad-x) calc(var(--nav-h) + var(--safe-bottom) + 186px);
     --content-pad-x: 22px; }
+  body[data-tab="files"] .content,
+  body[data-tab="settings"] .content {
+    padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 48px);
+  }
   .tabpanel.active { animation: none; }
   .tabpanel.leaving { position: absolute; top: 0; left: var(--content-pad-x); right: var(--content-pad-x); pointer-events: none; }
   @media (max-width: 619px) { .content { --content-pad-x: 20px; } }
@@ -2505,12 +2514,17 @@
   var OMML_NS = _OOXML_SCHEMA + "officeDocument/2006/math";
   var W_NS = _OOXML_SCHEMA + "wordprocessingml/2006/main";
   var PIC_NS = _OOXML_SCHEMA + "drawingml/2006/picture";
+  var IMAGE_EXT_MAP = {
+    jpeg: "jpg",
+    tiff: "tif",
+    "svg+xml": "svg",
+    "x-emf": "emf",
+    "x-wmf": "wmf"
+  };
   function extForContentType(ct) {
     const m = /^image\/([\w.+-]+)$/i.exec(String(ct || ""));
     const t = m ? m[1].toLowerCase() : "png";
-    if (t === "jpeg") return "jpg";
-    if (t === "tiff") return "tif";
-    return t;
+    return IMAGE_EXT_MAP[t] || t;
   }
   function docxSafeBase(name) {
     const b = String(name || "doc").replace(/\.docx$/i, "");
@@ -2519,10 +2533,12 @@
   function docxCollapseWs(s) {
     return String(s || "").replace(/\s+/g, " ").trim();
   }
+  var DOCX_IMG_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|tiff?|bmp|emf|wmf|ico|avif)$/i;
   function docxAltFromName(entry) {
-    const n = docxCollapseWs(entry.descr) || docxCollapseWs(entry.name);
-    if (!n) return "";
-    return n.replace(/\.[A-Za-z0-9]{1,8}$/, "");
+    const descr = docxCollapseWs(entry?.descr);
+    if (descr) return descr;
+    const name = docxCollapseWs(entry?.name);
+    return name ? name.replace(DOCX_IMG_EXT_RE, "") : "";
   }
   var SUP_TEX = { "\u2070": "^0", "\xB9": "^1", "\xB2": "^2", "\xB3": "^3", "\u2074": "^4", "\u2075": "^5", "\u2076": "^6", "\u2077": "^7", "\u2078": "^8", "\u2079": "^9", "\u207F": "^n", "\u1D43": "^a", "\u1D47": "^b", "\u1D9C": "^c", "\u1D48": "^d", "\u1D49": "^e", "\u1DA0": "^f", "\u1D4D": "^g", "\u02B0": "^h", "\u2071": "^i", "\u02B2": "^j", "\u1D4F": "^k", "\u02E1": "^l", "\u1D50": "^m", "\u1D52": "^o", "\u1D56": "^p", "\u02B3": "^r", "\u02E2": "^s", "\u1D57": "^t", "\u1D58": "^u", "\u1D5B": "^v", "\u02B7": "^w", "\u02E3": "^x", "\u02B8": "^y", "\u1DBB": "^z" };
   var SUB_TEX = { "\u2080": "_0", "\u2081": "_1", "\u2082": "_2", "\u2083": "_3", "\u2084": "_4", "\u2085": "_5", "\u2086": "_6", "\u2087": "_7", "\u2088": "_8", "\u2089": "_9", "\u2090": "_a", "\u2091": "_e", "\u2095": "_h", "\u1D62": "_i", "\u2C7C": "_j", "\u2096": "_k", "\u2097": "_l", "\u2098": "_m", "\u2099": "_n", "\u2092": "_o", "\u209A": "_p", "\u1D63": "_r", "\u209B": "_s", "\u209C": "_t", "\u1D64": "_u", "\u1D65": "_v", "\u2093": "_x" };

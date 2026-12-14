@@ -912,6 +912,11 @@
     transition: opacity var(--dur-base) var(--ease-standard);
   }
   body[data-tab="convert"]:not(.has-results) .scrim { opacity: 0; }
+  /* 卡 102 · B136：「文件」「设置」两页无悬浮 CTA，遮罩收紧至胶囊导航栏顶边上方 32px */
+  body[data-tab="files"] .scrim,
+  body[data-tab="settings"] .scrim {
+    height: calc(var(--nav-h) + var(--safe-bottom) + 32px);
+  }
 
   /* ── 顶栏：品牌 20 / 本地标签带状态点 ── */
   .appbar { min-height: calc(var(--safe-top) + 60px); padding: calc(8px + var(--safe-top)) 20px 7px;
@@ -926,6 +931,10 @@
   /* ── 内容与切页：旧面板 120ms 退场（绝对定位，不挤新面板），新面板 160ms 入场 ── */
   .content { position: relative; padding: 14px var(--content-pad-x) calc(var(--nav-h) + var(--safe-bottom) + 186px);
     --content-pad-x: 22px; }
+  body[data-tab="files"] .content,
+  body[data-tab="settings"] .content {
+    padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 48px);
+  }
   .tabpanel.active { animation: none; }
   .tabpanel.leaving { position: absolute; top: 0; left: var(--content-pad-x); right: var(--content-pad-x); pointer-events: none; }
   @media (max-width: 619px) { .content { --content-pad-x: 20px; } }
