@@ -6,6 +6,7 @@
  *    live FileList，async 首个 await 挂起后引用已丢（多选只转首个、状态误报 0 个）。
  *  - SW 注册失败静默（不 console.error，见契约 C2「无 console error」）。
  */
+import { initByo } from './ocr-byo.js';
 import { convert, registry, MAX_BYTES } from './convert.js';
 import { collapseCjkSpaces } from './cjk.js';
 import { htmlToMarkdown } from './html2md.js';
@@ -92,7 +93,7 @@ export async function handleFiles(files) {
 async function processOne(file) {
   try {
     const result = await convert(file);
-    renderResult(file, result);
+    renderResult(file, result, () => handleFiles([file]));
     return result;
   } catch (e) {
     const result = {
@@ -104,6 +105,8 @@ async function processOne(file) {
     return result;
   }
 }
+
+initByo();
 
 /* 拖放 + 选择 */
 dropzone.addEventListener('click', () => fileInput.click());

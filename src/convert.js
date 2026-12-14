@@ -2,6 +2,7 @@
  * 契约：见 docs/architecture.md §2（convert(file) → { markdown, meta, error? }；转换器可 throw，顶层捕获转 error）。
  * 决策史（保留）：meta.truncated 契约同步（审查报告 §1.5）、meta.assets 抽取清单（t6 ⑨a）。
  */
+import { recognizeByo } from './ocr-byo.js';
 import { sniff, decodeText } from './sniff.js';
 import { htmlToMarkdown } from './html2md.js';
 import { docxConvert } from './docx.js';
@@ -23,6 +24,21 @@ const OCR_LATIN_MAX = 0.4; // 中文场景里拉丁占比高于此 → 疑似版
 
 /** image 转换器（OCR 域：worker 单例 + 置信度提示 + 方向重试；contract §4.5） */
 async function imageConvert(file, buf) {
+  const remote = await recognizeByo(file, buf);
+  if (remote?.backend) return remote;
+  if (!remote?.failure) return tesseractConvert(file, buf);
+  const reason = 'BYO 失败（' + remote.failure + '）';
+  try {
+    const local = await tesseractConvert(file, buf);
+    local.warnings.unshift(reason + ' → 已回退至本地 Tesseract');
+    local.byoFailed = true;
+    return local;
+  } catch (error) {
+    throw new Error(reason + '，本地 Tesseract 回退也失败：' + error.message, { cause: error });
+  }
+}
+
+async function tesseractConvert(file, buf) {
   const worker = await getOcrWorker();
   const blob = new Blob([buf], { type: file.type || 'image/png' });
   // v0.1.6（2026-09-15 用户拍板）：大图先缩到长边 1500px 再识别（只缩不放；失败回退原图，见 src/ocr.js）
@@ -222,6 +238,7 @@ function withTruncationNotice(markdown, warnings) {
 async function runConverter(type, file, buf, meta, t0) {
   const res = await registry[type](file, buf);
   meta.backend = res.backend || null;
+  if (res.byoFailed) meta.byoFailed = true;
   meta.warnings = Array.isArray(res.warnings) ? res.warnings : [];
   meta.truncated = !!res.truncated; // 契约字段同步（审查报告 §1.5：转换器截断结果落地）
   if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;

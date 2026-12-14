@@ -40,7 +40,8 @@
 | C1 | 转换结果包含关键内容（keyTokens，逐令牌） | `markdown.includes(tok)` | 🔴 红（见第 7 节：环境 + B 线未实现） |
 | C2 | 无 console error（`console.error` + `pageerror`） | 集合为空 | 🔴 红 |
 | C3 | 转换耗时（外部计时，convert 调用起止） | `< 500ms` | 🔴 红（口径见拍板点 T-1；**t23 补充**：image 用例按 T-1 冷启动豁免设 per-case `thresholdMs: 5000` 豁免窗口（lazy-init 本地模型加载无法用外部计时分离；主口径 <500ms 保留——预热后/二次 OCR 计时））· **2026-09-19 改按 T-1「B′」执行（原 5000ms 豁免窗口作废，保留作历史）**：image 用例**同页跑两次** —— 第 1 次冷启动**只判「没卡死」**（防呆 `coldCeilingMs: 20000`，**非性能判据**），第 2 次（**预热后**）按**主口径 `<500ms`** 断言。依据 = 2026-09-18 实测该窗口偶发超时（10,194 ms；Linux 侧控制变量：基线全绿 / 补丁 B1 红 B2 绿 ⇒ flaky，与补丁无关） |
-| C4 | 零外发：请求全部同源 `http://127.0.0.1:*`（红线 #1） | 集合为空 | 🔴 红 |
+| C4 | 默认转换零外发，C、N 的非本地请求断言保持不变 | 集合为空 | 默认路径 |
+| C4-BYO | 仅用户配置并开启后，逐张确认的单独图片可发给指定的单一端点，不跟随重定向 | 契约组 BYO，取消、关闭及未配置均零调用，失败可见并回退 Tesseract | 专项路径 |
 | C5 | `convert` 不返回 `error`（转换器可 throw 但 UI 入口不得崩） | `error === undefined` | 🔴 红 |
 | C6 | docx 保留 GFM 表格（仅 docx 用例附加）：表格行 ≥2 行 + 表头分隔行（`| --- |`）+ 表头单元格文本「项目」「状态」 | `gfmTableIssues()` 为空（纯函数，见 contract_v1.test.mjs） | 🟢 绿（宿主浏览器实测 docx 输出 `| 项目 | 状态 |` + `| --- | --- |`，DD-11 附录） |
 | C7 | **成功转换用例附加**（ZCode A 批 ①，先红）：`meta.elapsedMs > 0`——成功路径必须回填耗时（失败/护栏路径不计） | `> 0` | 🔴 红（t20 实测：成功路径 meta.elapsedMs=0——convert.js 成功 return 的 meta 未写 elapsedMs（仅 done() 失败路径更新，恒 0）；修复方向=t21 成功路径 `meta.elapsedMs = Math.round(performance.now() - t0)`） |
