@@ -1,0 +1,4 @@
+v0.2.3（203）
+- 新增 F-Droid Fastlane 元数据（中英文简介、更新日志与真机截图）
+- 升级内置 DOMPurify 3.4.17 → 3.5.1（修复 GHSA-hrxw-jjj6-2g2j），Service Worker 缓存升级至 v6
+- 正式包改为干净云端 CI 构建，增加包内二进制白名单与 25 MB 体积上限校验

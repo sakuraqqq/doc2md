@@ -1,0 +1,10 @@
+doc2md converts documents (PDF, DOCX, XLSX, images via OCR, TXT, and HTML) to Markdown on your device.
+
+* All conversion and OCR run locally on your device. Your files are never uploaded, transmitted or sent anywhere.
+* The app works fully offline. The OCR engine and its language data are bundled inside the app.
+* No ads, no analytics, no crash reporting, no telemetry.
+* The app requests a single Android permission, INTERNET. It does not access your location, camera, microphone, contacts or messages, and does not scan your storage - it only reads the document you explicitly pick.
+* At runtime it performs no requests to external services. Some bundled libraries ship with default CDN paths in their source; those defaults are overridden to same-origin, in-app paths.
+* The same app is also published as a static web app that runs entirely in your browser and can be self-hosted.
+
+The interface is currently in Chinese.
