@@ -8212,11 +8212,34 @@ ${p.text}
     const detail = note ? " \u2014\u2014 " + note.replace(/^已截断：/, "") : "";
     return "<!-- doc2md: \u5185\u5BB9\u5DF2\u622A\u65AD" + detail + " -->\n\n" + markdown;
   }
+  var SHA256_LABEL = /\bSHA[- ]?256\b/i;
+  var OCR_HEX_LOOKALIKES = { l: "1", I: "1", O: "0", o: "0", S: "5", s: "5", G: "6", Z: "2", z: "2", "\xA2": "c", "\u20AC": "e" };
+  function isOcrHash(token, text, start, adjacentLabel) {
+    if (!/\d/.test(token)) return false;
+    if (/^[0-9a-fA-F]+$/.test(token)) return /[a-fA-F]/.test(token);
+    if (token.length !== 64) return false;
+    const end = start + token.length;
+    if (!adjacentLabel && !SHA256_LABEL.test(text.slice(Math.max(0, start - 200), start)) && !SHA256_LABEL.test(text.slice(end, end + 200))) return false;
+    let changes = 0;
+    const hex = token.replace(/[lIOoSsGZz¢€]/g, (c) => {
+      changes++;
+      return OCR_HEX_LOOKALIKES[c];
+    });
+    return changes <= 2 && /^[0-9a-fA-F]+$/.test(hex) && /[a-fA-F]/.test(hex);
+  }
   function countOcrHashes(texts) {
     let count = 0;
     for (const text of texts) {
-      for (const [token] of text.matchAll(/\b[0-9a-fA-F]{32,}\b/g)) {
-        if (/\d/.test(token) && /[a-fA-F]/.test(token)) count++;
+      const lines = Array.from(text.matchAll(/[^\r\n]+/g), (m) => ({
+        body: m[0],
+        start: m.index,
+        label: SHA256_LABEL.test(m[0])
+      })).filter((line) => line.body.trim());
+      for (const [i, line] of lines.entries()) {
+        const adjacentLabel = lines[i - 1]?.label || lines[i + 1]?.label;
+        for (const match of line.body.matchAll(/[\w¢€]{32,}/g)) {
+          if (isOcrHash(match[0], text, line.start + match.index, adjacentLabel)) count++;
+        }
       }
     }
     return count;

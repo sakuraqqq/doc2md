@@ -234,12 +234,38 @@ function withTruncationNotice(markdown, warnings) {
   return '<!-- doc2md: 内容已截断' + detail + ' -->\n\n' + markdown;
 }
 
+const SHA256_LABEL = /\bSHA[- ]?256\b/i;
+const OCR_HEX_LOOKALIKES = { l: '1', I: '1', O: '0', o: '0', S: '5', s: '5', G: '6', Z: '2', z: '2', '¢': 'c', '€': 'e' };
+
+// 只在检测副本上归一。原串须有数字，避免把纯字母串中的 l 等当成数字。
+function isOcrHash(token, text, start, adjacentLabel) {
+  if (!/\d/.test(token)) return false;
+  if (/^[0-9a-fA-F]+$/.test(token)) return /[a-fA-F]/.test(token);
+  if (token.length !== 64) return false;
+  const end = start + token.length;
+  if (!adjacentLabel && !SHA256_LABEL.test(text.slice(Math.max(0, start - 200), start))
+      && !SHA256_LABEL.test(text.slice(end, end + 200))) return false;
+  let changes = 0;
+  const hex = token.replace(/[lIOoSsGZz¢€]/g, c => {
+    changes++;
+    return OCR_HEX_LOOKALIKES[c];
+  });
+  return changes <= 2 && /^[0-9a-fA-F]+$/.test(hex) && /[a-fA-F]/.test(hex);
+}
+
 /** 只检查最终采纳的 OCR 文本，逐页计数，避免混入 PDF 文本层或影响方向重试。 */
 function countOcrHashes(texts) {
   let count = 0;
   for (const text of texts) {
-    for (const [token] of text.matchAll(/\b[0-9a-fA-F]{32,}\b/g)) {
-      if (/\d/.test(token) && /[a-fA-F]/.test(token)) count++;
+    const lines = Array.from(text.matchAll(/[^\r\n]+/g), m => ({
+      body: m[0], start: m.index, label: SHA256_LABEL.test(m[0]),
+    })).filter(line => line.body.trim());
+    for (const [i, line] of lines.entries()) {
+      const adjacentLabel = lines[i - 1]?.label || lines[i + 1]?.label;
+      // 整串只判一次，防止把形近字符两侧的 hex 片段分别计数。
+      for (const match of line.body.matchAll(/[\w¢€]{32,}/g)) {
+        if (isOcrHash(match[0], text, line.start + match.index, adjacentLabel)) count++;
+      }
     }
   }
   return count;

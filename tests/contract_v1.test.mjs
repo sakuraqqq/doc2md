@@ -14110,6 +14110,31 @@ test('卡 103：OCR 疑似哈希与校验值提示', async (t) => {
       assert.deepEqual(await image(text), [], text);
     }
   });
+  const misread = '2cf24dba5fb0a30e26e83b2ac5b9e29e1bl61e5c1fa7425e73043362938b9824';
+  await t.test('A1-b 真机 SHA-256 第 35 位误识为 l，只提示，不纠正正文', async () => {
+    checkNotice(await image('REAL SHA-256 (hello)\n\n' + misread + '\n\nlength = 64'), 1);
+    assert.deepEqual(await image(misread), []);
+  });
+  await t.test('A1-b 标签前后 200 字符或相邻非空行，覆盖全部形近字符及串首尾', async () => {
+    for (const c of 'lIOoSsGZz¢€') {
+      checkNotice(await image('sha256 ' + c + hex(62) + 'O'), 1);
+    }
+    const pad = ' '.repeat(193);
+    checkNotice(await image('SHA 256' + pad + misread), 1);
+    checkNotice(await image(misread + pad + 'sHa-256'), 1);
+    const far = 'x'.repeat(220);
+    checkNotice(await image('SHA256 ' + far + '\n \n' + misread), 1);
+    checkNotice(await image(misread + '\n\n' + far + ' SHA-256'), 1);
+    assert.deepEqual(await image('SHA-256 ' + pad + misread + pad + ' SHA 256'), []);
+    assert.deepEqual(await image('SHA256\n' + far + '\n' + misread), []);
+  });
+  await t.test('A1-b 拒绝长度越界、超额或未知字符、纯数字与纯字母', async () => {
+    for (const token of [misread.slice(1), misread + 'a', '¢' + misread, misread + '€',
+      hex(61) + 'lOZ', hex(63) + 'Q', hex(63) + 'g', '1'.repeat(64), 'a'.repeat(64),
+      '1'.repeat(63) + 'O', 'a'.repeat(63) + '€', 'a'.repeat(63) + 'l']) {
+      assert.deepEqual(await image('SHA-256: ' + token), [], token);
+    }
+  });
   await t.test('A2 保留低置信度提示，只统计重试后选定的文本', async () => {
     const low = { text: hex(40), confidence: 50 };
     checkNotice(await image(low.text, [low, { text: hex(64), confidence: 20 }]), 1,
@@ -14126,6 +14151,16 @@ test('卡 103：OCR 疑似哈希与校验值提示', async (t) => {
     checkNotice(await notices.allInnerTexts(), 1);
   });
 
+  await t.test('A1-b/A2 同一结果中 11 个严格命中和 5 个近似命中，界面只提示一次共 16 个', async () => {
+    const text = Array.from({ length: 16 }, (_, i) => 'SHA-256: ' + (i < 5 ? misread : hex(64))).join('\n');
+    await page.evaluate(text => { window.ocrQueue = [{ text, confidence: 98 }]; }, text);
+    const rows = page.locator('#results .result-row');
+    const row = rows.nth(await rows.count());
+    await page.setInputFiles('#fileInput', nodePath.join(DATA, 'sample.png'));
+    await row.waitFor();
+    checkNotice(await row.locator('.warnings').allInnerTexts(), 16);
+    assert.equal(await row.locator('textarea.md').inputValue(), text);
+  });
   // 第一页真文本层，后续短文本页由既有质量门送 OCR。
   const print = await browser.newPage();
   const pdf = async texts => {
