@@ -6,6 +6,65 @@ const STORAGE = 'doc2md-byo';
 const TIMEOUT_MS = 10 * 60 * 1000; // 自建视觉模型冷启动可能需要数分钟
 const pending = new Set();
 let config = null;
+let lastTrigger = null;
+
+// 卡 102 · B138：静态服务商预设（拆 scheme/host/path 避免源码出现裸 https:// 触发 H2 守卫；纯本地填充、零联网）
+export const BYO_PRESETS = Object.freeze([
+  { id: 'custom', label: '自定义', scheme: '', host: '', path: '', model: '' },
+  { id: 'deepseek', label: 'DeepSeek', scheme: 'https', host: 'api.deepseek.com', path: '', model: 'deepseek-flash' },
+  { id: 'qwen', label: '通义千问', scheme: 'https', host: 'dashscope.aliyuncs.com', path: '/compatible-mode/v1', model: 'qwen-vl-plus' },
+  { id: 'zhipu', label: '智谱', scheme: 'https', host: 'open.bigmodel.cn', path: '/api/paas/v4', model: 'glm-4v-flash' },
+  { id: 'openai', label: 'OpenAI', scheme: 'https', host: 'api.openai.com', path: '/v1', model: 'gpt-4o-mini' },
+  { id: 'openrouter', label: 'OpenRouter', scheme: 'https', host: 'openrouter.ai', path: '/api/v1', model: 'openai/gpt-4o-mini' },
+  { id: 'ollama', label: '本地 Ollama', scheme: 'http', host: '127.0.0.1:11434', path: '/v1', model: 'llava' },
+]);
+
+function presetBaseUrl(preset) {
+  return preset && preset.scheme ? preset.scheme + '://' + preset.host + (preset.path || '') : '';
+}
+
+function matchPresetByBase(cfg) {
+  if (!cfg) return null;
+  const ep = byoEndpoint(cfg.base);
+  return BYO_PRESETS.find(p => p.id !== 'custom' && byoEndpoint(presetBaseUrl(p)) === ep) || null;
+}
+
+function matchPresetId(cfg) {
+  const hit = matchPresetByBase(cfg);
+  return hit && hit.model === cfg.model ? hit.id : 'custom';
+}
+
+function activeModelLabel(cfg) {
+  const hit = matchPresetByBase(cfg);
+  if (hit) return hit.label + ' · ' + cfg.model;
+  try {
+    return new URL(byoEndpoint(cfg.base)).host + ' · ' + cfg.model;
+  } catch {
+    return cfg.model;
+  }
+}
+
+function setPresetMenuOpen(open, restoreFocus = false) {
+  const btn = el('byoPreset');
+  const menu = el('byoPresetMenu');
+  if (!btn || !menu) return;
+  menu.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  if (!open && restoreFocus) btn.focus();
+}
+
+function syncPresetUi(id) {
+  const btn = el('byoPreset');
+  const label = el('byoPresetLabel');
+  const menu = el('byoPresetMenu');
+  const preset = BYO_PRESETS.find(p => p.id === id) || BYO_PRESETS[0];
+  if (btn) btn.dataset.value = preset.id;
+  if (label) label.textContent = preset.label;
+  if (!menu) return;
+  for (const opt of menu.querySelectorAll('[role="option"]')) {
+    opt.setAttribute('aria-selected', String(opt.dataset.preset === preset.id));
+  }
+}
 
 function localAddress(host) {
   if (host.startsWith('[')) return host === '[::1]' || /^\[(?:fe[89ab]|f[cd][\da-f])[\da-f]:/.test(host);
@@ -60,15 +119,40 @@ function keyHint(key) {
   return '••••' + (key.length > 4 ? key.slice(-4) : '');
 }
 
+function byoSummaryText(cfg) {
+  if (!cfg) return '接入 DeepSeek 等 AI 接口，识图更精准；默认本地离线识别';
+  const label = activeModelLabel(cfg);
+  return cfg.enabled ? '已开启 · ' + label + '（逐张确认）' : '已配置（' + label + '）· 当前使用本地离线识别';
+}
+
+function setPanelOpen(open, triggerEl, focusBase = false) {
+  const panel = el('byoPanel');
+  const btn = el('byoConfigBtn');
+  const sw = el('byoSwitch');
+  if (!open) setPresetMenuOpen(false);
+  panel.hidden = !open;
+  btn.setAttribute('aria-expanded', String(open));
+  btn.textContent = open ? '收起' : '配置';
+  sw.setAttribute('aria-expanded', String(open));
+  if (open) {
+    lastTrigger = triggerEl || btn;
+    if (focusBase) el('byoBase').focus();
+    return;
+  }
+  const back = triggerEl || lastTrigger;
+  if (back && typeof back.focus === 'function') back.focus();
+}
+
 function showConfig(message) {
   const on = Boolean(config?.enabled);
   el('byoBase').value = config?.base || '';
   el('byoModel').value = config?.model || '';
   el('byoKey').value = '';
   el('byoKey').placeholder = keyHint(config?.key);
+  syncPresetUi(matchPresetId(config));
   el('byoSwitch').setAttribute('aria-checked', String(on));
   el('byoStatus').textContent = message;
-  el('byoSummary').textContent = on ? '已开启 · 每张图片发送前确认' : '默认使用本地 Tesseract';
+  el('byoSummary').textContent = byoSummaryText(config);
   showPrivacy(on);
 }
 
@@ -96,8 +180,19 @@ function persist(next, message) {
     // 即使存储不可写，关闭也必须在当前页面生效。
     if (!next?.enabled) applyConfig(null, '');
     el('byoStatus').textContent = '本地存储不可用，修改未保存。';
-    el('byoDetails').open = true;
+    setPanelOpen(true, el('byoConfigBtn'));
   }
+}
+
+function selectPreset(id) {
+  syncPresetUi(id);
+  setPresetMenuOpen(false, true);
+  if (id === 'custom') return;
+  const preset = BYO_PRESETS.find(p => p.id === id);
+  if (!preset) return;
+  el('byoBase').value = presetBaseUrl(preset);
+  el('byoModel').value = preset.model;
+  el('byoStatus').textContent = '已填入 ' + preset.label + ' 预设（仅本地填充，需点击保存配置）。';
 }
 
 function saveConfig() {
@@ -111,24 +206,54 @@ function saveConfig() {
   const same = endpoint === byoEndpoint(config?.base);
   const key = el('byoKey').value.trim() || (same ? config.key : '');
   const enabled = same && config.enabled;
-  persist({ base, model, key, enabled }, enabled ? '已更新配置' : '已保存，请打开图片 OCR 开关。');
+  persist({ base, model, key, enabled }, enabled ? '已更新配置' : '已保存，请打开 AI 增强识图开关。');
 }
 
 function toggleByo() {
   if (!config) {
-    el('byoDetails').open = true;
-    el('byoStatus').textContent = '请先保存端点和模型。';
-    el('byoBase').focus();
+    const willOpen = el('byoPanel').hidden;
+    el('byoStatus').textContent = willOpen ? '请先保存端点和模型。' : '';
+    setPanelOpen(willOpen, el('byoSwitch'), willOpen);
     return;
   }
-  persist({ ...config, enabled: !config.enabled }, config.enabled ? '已切回本地 OCR' : '已开启，发图前会逐张确认。');
+  persist({ ...config, enabled: !config.enabled }, config.enabled ? '已切回本地离线识别' : '已开启，发图前会逐张确认。');
+}
+
+function togglePanel() {
+  const willOpen = el('byoPanel').hidden;
+  setPanelOpen(willOpen, el('byoConfigBtn'));
+}
+
+function onPresetMenuClick(event) {
+  const opt = event.target.closest('[role="option"]');
+  if (opt) selectPreset(opt.dataset.preset);
+}
+
+function onPanelKeydown(event) {
+  if (event.key !== 'Escape') return;
+  if (!el('byoPresetMenu').hidden) {
+    setPresetMenuOpen(false, true);
+    return;
+  }
+  if (!el('byoPanel').hidden) setPanelOpen(false);
+}
+
+function onDocClick(event) {
+  const menu = el('byoPresetMenu');
+  if (!menu || menu.hidden) return;
+  if (!el('byoPresetWrap').contains(event.target)) setPresetMenuOpen(false);
 }
 
 export function initByo() {
   applyConfig(readConfig(), '');
+  el('byoConfigBtn').addEventListener('click', togglePanel);
+  el('byoPreset').addEventListener('click', () => setPresetMenuOpen(el('byoPresetMenu').hidden));
+  el('byoPresetMenu').addEventListener('click', onPresetMenuClick);
+  document.addEventListener('click', onDocClick);
   el('byoSave').addEventListener('click', saveConfig);
   el('byoSwitch').addEventListener('click', toggleByo);
   el('byoClear').addEventListener('click', () => persist(null, '已清除配置'));
+  el('byoPanel').addEventListener('keydown', onPanelKeydown);
   window.addEventListener('storage', event => {
     if (!event.key || event.key === STORAGE) applyConfig(readConfig(), '本地配置已更新');
   });

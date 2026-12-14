@@ -13856,6 +13856,192 @@ test('卡 102：分页 .scrim 收紧与加挂 XS（B136 / B021 / B024）', async
         assert.equal(extForContentType(ct), want, `ct=${ct} 期望 ${want}`);
       }
     });
+
+    await t.test('102-B137 BYO 设置区同块交互：未配置可展开可收起并回焦，已配置/已启用/清除/刷新状态一致', async () => {
+      const p = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+      try {
+        await p.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+        await p.click('#tab-settings');
+        await p.waitForTimeout(80);
+
+        // 同块结构：不再使用独立 <details id="byoDetails"> 与开关抢入口，改由 #byoPanel + #byoConfigBtn 协同
+        const init = await p.evaluate(() => ({
+          hasOldDetails: Boolean(document.getElementById('byoDetails')),
+          hasPanel: Boolean(document.getElementById('byoPanel')),
+          panelHidden: document.getElementById('byoPanel')?.hidden,
+          hasConfigBtn: Boolean(document.getElementById('byoConfigBtn')),
+          swChecked: document.getElementById('byoSwitch')?.getAttribute('aria-checked'),
+          swExpanded: document.getElementById('byoSwitch')?.getAttribute('aria-expanded'),
+          swControls: document.getElementById('byoSwitch')?.getAttribute('aria-controls'),
+        }));
+        assert.equal(init.hasOldDetails, false, '不应保留旧独立 <details id="byoDetails">');
+        assert.equal(init.hasPanel, true, '缺少同块配置面板 #byoPanel');
+        assert.equal(init.panelHidden, true, '初始未配置态 #byoPanel 应收起');
+        assert.equal(init.hasConfigBtn, true, '缺少配置入口按钮 #byoConfigBtn');
+        assert.equal(init.swChecked, 'false', '未配置态开关应为 off');
+        assert.equal(init.swExpanded, 'false', '初始 aria-expanded 应为 false');
+        assert.equal(init.swControls, 'byoPanel', 'aria-controls 应指向 byoPanel');
+
+        // 未配置点开关 ⇒ 展开同块面板、提示先保存、开关保持 off
+        await p.click('#byoSwitch');
+        await p.waitForTimeout(60);
+        const afterOpen = await p.evaluate(() => ({
+          panelHidden: document.getElementById('byoPanel')?.hidden,
+          swChecked: document.getElementById('byoSwitch')?.getAttribute('aria-checked'),
+          swExpanded: document.getElementById('byoSwitch')?.getAttribute('aria-expanded'),
+          status: document.getElementById('byoStatus')?.textContent?.trim() || '',
+        }));
+        assert.equal(afterOpen.panelHidden, false, '未配置点开关后应展开 #byoPanel');
+        assert.equal(afterOpen.swChecked, 'false', '未配置点开关后 aria-checked 应仍为 false');
+        assert.equal(afterOpen.swExpanded, 'true', '展开后 aria-expanded 应为 true');
+        assert.match(afterOpen.status, /保存|端点/, '展开后应提示先保存端点和模型：' + afterOpen.status);
+
+        // 再点同一开关 ⇒ 能收起且焦点回到 #byoSwitch（B137-A1 核验）
+        await p.click('#byoSwitch');
+        await p.waitForTimeout(60);
+        const afterClose = await p.evaluate(() => ({
+          panelHidden: document.getElementById('byoPanel')?.hidden,
+          swExpanded: document.getElementById('byoSwitch')?.getAttribute('aria-expanded'),
+          activeId: document.activeElement?.id || '',
+        }));
+        assert.equal(afterClose.panelHidden, true, '未配置再点同一开关应能收起 #byoPanel');
+        assert.equal(afterClose.swExpanded, 'false', '收起后 aria-expanded 应回到 false');
+        assert.equal(afterClose.activeId, 'byoSwitch', '收起后焦点应回到 #byoSwitch，实测：' + afterClose.activeId);
+
+        // 通过 #byoConfigBtn 展开 → 填写并保存 → 开关可切换已启用/已配置未启用，刷新一致，清除回归未配置
+        await p.click('#byoConfigBtn');
+        await p.fill('#byoBase', 'http://127.0.0.1:11434/v1');
+        await p.fill('#byoModel', 'llava');
+        await p.click('#byoSave');
+        await p.waitForTimeout(60);
+        assert.equal(await p.locator('#byoSwitch').getAttribute('aria-checked'), 'false', '保存后未开开关前仍为 off');
+
+        await p.click('#byoSwitch');
+        await p.waitForTimeout(60);
+        assert.equal(await p.locator('#byoSwitch').getAttribute('aria-checked'), 'true', '已配置后点开关应开启');
+        assert.match(await p.locator('#byoSummary').innerText(), /已开启.*llava/, '开启后摘要应展示当前生效服务商/模型名称');
+
+        await p.reload({ waitUntil: 'domcontentloaded' });
+        await p.click('#tab-settings');
+        assert.equal(await p.locator('#byoSwitch').getAttribute('aria-checked'), 'true', '刷新后已开启状态应保持');
+
+        await p.click('#byoSwitch');
+        await p.waitForTimeout(60);
+        assert.equal(await p.locator('#byoSwitch').getAttribute('aria-checked'), 'false', '再次点开关应关闭');
+        assert.match(await p.locator('#byoSummary').innerText(), /本地离线识别/, '关闭后摘要应回退本地离线识别');
+        // 配置保留：无需重填可直接再开
+        await p.click('#byoSwitch');
+        await p.waitForTimeout(60);
+        assert.equal(await p.locator('#byoSwitch').getAttribute('aria-checked'), 'true', '关闭后配置应保留，再点可直接开启');
+
+        await p.click('#byoConfigBtn');
+        await p.click('#byoClear');
+        await p.waitForTimeout(60);
+        assert.equal(await p.locator('#byoSwitch').getAttribute('aria-checked'), 'false', '清除后应回到 off');
+        assert.equal(await p.evaluate(() => localStorage.getItem('doc2md-byo')), null, '清除后 localStorage 应为空');
+      } finally {
+        await p.close();
+      }
+    });
+
+    await t.test('102-B138 BYO 服务商预设：7 项静态填充、Key 保留、可手改、不保存/不开启/零联网', async () => {
+      const { byoEndpoint, BYO_PRESETS } = await import('../src/ocr-byo.js');
+      assert.ok(Array.isArray(BYO_PRESETS) && BYO_PRESETS.length >= 7, '应导出至少 7 项静态 BYO_PRESETS');
+      for (const p of BYO_PRESETS) {
+        if (p.id === 'custom') continue;
+        const base = `${p.scheme}://${p.host}${p.path || ''}`;
+        assert.ok(byoEndpoint(base), `预设 ${p.id} 的 Base URL 未通过 byoEndpoint：${base}`);
+      }
+
+      const p = await browser.newPage({ viewport: { width: 360, height: 800 }, hasTouch: true, colorScheme: 'dark' });
+      const extReqs = [];
+      try {
+        await p.route('**/*', (route) => {
+          const url = route.request().url();
+          if (new URL(url).origin === server.base) return route.continue();
+          extReqs.push(url);
+          return route.abort();
+        });
+        await p.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded' });
+        await p.click('#tab-settings');
+        await p.click('#byoConfigBtn');
+        await p.waitForTimeout(60);
+
+        const meta = await p.evaluate(() => {
+          const btn = document.getElementById('byoPreset');
+          const menu = document.getElementById('byoPresetMenu');
+          const base = document.getElementById('byoBase');
+          const model = document.getElementById('byoModel');
+          const opts = menu ? [...menu.querySelectorAll('[role="option"]')].map((o) => ({ value: o.dataset.preset, text: o.textContent.trim() })) : [];
+          return {
+            exists: Boolean(btn && menu),
+            tagName: btn?.tagName,
+            value: btn?.dataset?.value,
+            menuHidden: menu?.hidden,
+            beforeBase: Boolean(btn && base && (btn.compareDocumentPosition(base) & Node.DOCUMENT_POSITION_FOLLOWING)),
+            modelTag: model?.tagName,
+            modelReadOnly: model?.readOnly,
+            opts,
+          };
+        });
+        assert.equal(meta.exists, true, '缺少自定义下拉 #byoPreset / #byoPresetMenu');
+        assert.equal(meta.tagName, 'BUTTON', '#byoPreset 应为自定义下拉触发按钮（非原生 <select>）');
+        assert.equal(meta.value, 'custom', '默认应选中 custom');
+        assert.equal(meta.menuHidden, true, '初始下拉浮层应收起');
+        assert.equal(meta.beforeBase, true, '#byoPreset 须位于 #byoBase 之前');
+        assert.equal(meta.modelTag, 'INPUT', '#byoModel 须保持可编辑 <input>');
+        assert.equal(meta.modelReadOnly, false, '#byoModel 不可只读');
+        for (const label of ['自定义', 'DeepSeek', '通义千问', '智谱', 'OpenAI', 'OpenRouter', '本地 Ollama']) {
+          assert.ok(meta.opts.some((o) => o.text.includes(label)), `预设下拉缺少「${label}」`);
+        }
+
+        const pickPreset = async (id) => {
+          await p.click('#byoPreset');
+          assert.equal(await p.evaluate(() => document.getElementById('byoPresetMenu').hidden), false, '点击触发框应展开浮层');
+          await p.click(`#byoPresetMenu [data-preset="${id}"]`);
+          assert.equal(await p.evaluate(() => document.getElementById('byoPresetMenu').hidden), true, '选中选项后浮层应自动收起');
+        };
+
+        // 点击外部区域关闭浮层
+        await p.click('#byoPreset');
+        assert.equal(await p.evaluate(() => document.getElementById('byoPresetMenu').hidden), false, '点击触发框应展开浮层');
+        await p.click('#byoSummary');
+        assert.equal(await p.evaluate(() => document.getElementById('byoPresetMenu').hidden), true, '点击外部区域应关闭浮层');
+
+        // 先填 Key，选 DeepSeek ⇒ 自动填 Base URL + deepseek-flash（非 deepseek-v4-pro），Key 不动
+        await p.fill('#byoKey', 'sk-keep-my-key');
+        await pickPreset('deepseek');
+        const ds = await p.evaluate(() => ({
+          base: document.getElementById('byoBase').value,
+          model: document.getElementById('byoModel').value,
+          key: document.getElementById('byoKey').value,
+          label: document.getElementById('byoPresetLabel').textContent.trim(),
+          stored: localStorage.getItem('doc2md-byo'),
+          sw: document.getElementById('byoSwitch').getAttribute('aria-checked'),
+        }));
+        assert.equal(ds.label, 'DeepSeek', '触发框文案应更新为 DeepSeek');
+        assert.equal(ds.base, 'https://api.deepseek.com', 'DeepSeek Base URL 不符：' + ds.base);
+        assert.equal(ds.model, 'deepseek-flash', 'DeepSeek Vision 模型应为 deepseek-flash：' + ds.model);
+        assert.equal(ds.key, 'sk-keep-my-key', '选预设不得清空或覆盖 Key');
+        assert.equal(ds.stored, null, '选预设不得自动写入 localStorage');
+        assert.equal(ds.sw, 'false', '选预设不得自动开启开关');
+
+        // 选本地 Ollama ⇒ 必须是 http://127.0.0.1:11434/v1（不能用 localhost）
+        await pickPreset('ollama');
+        assert.equal(await p.locator('#byoBase').inputValue(), 'http://127.0.0.1:11434/v1', 'Ollama 预设须使用 127.0.0.1 回环 IP');
+
+        // 手改 Model 后选「自定义」⇒ 保留当前内容不清空
+        await p.fill('#byoModel', 'my-custom-vision');
+        await pickPreset('custom');
+        assert.equal(await p.locator('#byoBase').inputValue(), 'http://127.0.0.1:11434/v1', '选自定义应保留 Base URL');
+        assert.equal(await p.locator('#byoModel').inputValue(), 'my-custom-vision', '选自定义应保留手改 Model');
+        assert.equal(await p.locator('#byoKey').inputValue(), 'sk-keep-my-key', '选自定义应保留 Key');
+        assert.equal(await p.evaluate(() => localStorage.getItem('doc2md-byo')), null, '全程不得写入 localStorage');
+        assert.deepEqual(extReqs, [], '选预设与手改全程不得发起任何外域网络请求');
+      } finally {
+        await p.close();
+      }
+    });
   } finally {
     try { await browser?.close(); } finally { await server.close(); }
   }

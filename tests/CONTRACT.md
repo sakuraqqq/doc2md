@@ -1726,3 +1726,5 @@ line2
 | 102-A4 | 深/浅主题下，「文件」页（18 条可滚列表）与「设置」页滚至最底，末项（`#filesList .file-row` / `#panel-settings .row`）`bottom <= scrim.top + 1` 且完整落在视口内；负例将 `.content` `padding-bottom` 置为 `0px` 时末项越过 `scrim.top` 必红。 |
 | 102-X1 | `docxAltFromName` 对非空 `descr` 不剥离扩展名（如 `Figure 3.1`、`diagram.v2`、`photo.png` 原样保留）；仅 `descr` 空回落 `name` 时剥离已知图片扩展名（png/jpg/jpeg/gif/webp/svg/tif/tiff/emf/wmf 等），非图片后缀（如 `Figure 3.1`、`report.v2`）原样保留。 |
 | 102-X2 | `extForContentType` 补齐 `image/svg+xml → svg`、`image/x-emf → emf`、`image/x-wmf → wmf` 三映射，既有 `jpeg → jpg`、`tiff → tif` 及其他子类型原样不变。 |
+| 102-B137 | BYO 设置区同块交互（移除独立 `<details id="byoDetails">`，改由 `#byoConfigBtn` + `#byoSwitch` + `#byoPanel` 协同）：未配置点开关展开面板并提示先保存、再点同一开关可收起且焦点回 `#byoSwitch`；已配置/已启用切换、刷新持久化与清除回退一致。 |
+| 102-B138 | 表单顶部 `#byoPreset` 自定义下拉浮层（`#byoPresetMenu`，支持点外部/Esc 关闭与选中高亮）提供 7 项静态服务商预设（自定义 / DeepSeek / 通义千问 / 智谱 / OpenAI / OpenRouter / 本地 Ollama），全部 Base URL 通过 `byoEndpoint()`（Ollama 为 `http://127.0.0.1:11434/v1`，DeepSeek 为 `deepseek-flash`）；选预设只填 Base URL 与 Model、Key 不动；手改后选自定义保留内容；全程不写 `localStorage`、不自动开开关、零外域请求。 |
