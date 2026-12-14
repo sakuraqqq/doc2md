@@ -8,7 +8,6 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -61,11 +60,6 @@ import java.util.Set;
 // com/getcapacitor/** 里根本没有 DownloadListener / onDownloadStart（整个桥都不接手下载）。
 // 而本插件的 saveText() 走原生 MediaStore 就能落盘 —— 这就是"同一个环节、换原生实现"的证明。
 //
-// load() 里的 SELFTEST 是**阶段 0 的临时验证钩子**（阶段 1 必须拆掉）：因为真机侧的 WebView DevTools
-// 通道（chrome://inspect / adb forward）在本机环境走不通，所以让插件在加载时自证一次"原生写 Downloads"，
-// 结果打进 logcat（tag=Doc2mdNative，行首 SELFTEST_OK / SELFTEST_FAIL / SELFTEST_SKIP）。
-// 用 SharedPreferences 做**一次性**标记，避免每次启动都往用户 Downloads 里丢文件。
-//
 // 注：本文件**故意只用 // 行注释**（不用 /* */ 块注释）——zh-CN Windows 上 javac 的默认编码可能不是
 // UTF-8，块注释里的中文若被错位解码可能把 */ 吃掉导致编译失败；行注释没有这个风险。
 // 所有**字符串字面量一律 ASCII**（面向开发者/控制台），进一步保证任何编码意外都不会产出乱码。
@@ -74,8 +68,6 @@ public class Doc2mdNativePlugin extends Plugin {
 
     private static final String TAG = "Doc2mdNative";
     private static Doc2mdNativePlugin themeInstance = null;
-    private static final String PREFS = "doc2md";
-    private static final String PREF_SELFTEST_DONE = "native_selftest_done";
     // 卡 044：保存落点 = Download/WenZhuanMD/（新建子目录，不再平铺在 Download 根）。
     // 两个 API 分支（29+ MediaStore / 24-28 公开目录）【共用】这一个目录名常量 —— 不许各写一份字面量。
     private static final String DOWNLOAD_SUBDIR = "WenZhuanMD";
@@ -91,11 +83,9 @@ public class Doc2mdNativePlugin extends Plugin {
     private String binName;
     private long binBytes;
 
-    // 阶段 0 临时验证钩子（阶段 1 拆）：插件加载即自测一次"写 Downloads"，把结果打进 logcat。
     @Override
     public void load() {
         themeInstance = this;
-        runSelftestOnce();
         // 卡 059 退回（F6）：冷启动的 launch intent 在这里**只发起一次后台读取**；紧接着 BridgeActivity.load()
         // 会把它再交给 handleOnNewIntent（8.5.2 L51）—— startOpenRead 按「action+uri」去重，保证只读一次。
         try {
@@ -103,22 +93,6 @@ public class Doc2mdNativePlugin extends Plugin {
             startOpenRead(act == null ? null : act.getIntent());
         } catch (Throwable t) {
             Log.w(TAG, "PENDING_LAUNCH_FAIL " + t);
-        }
-    }
-
-    // 阶段 0 的临时验证钩子（卡 008）：只跑一次，结果打进 logcat。
-    private void runSelftestOnce() {
-        try {
-            SharedPreferences sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            if (sp.getBoolean(PREF_SELFTEST_DONE, false)) {
-                Log.i(TAG, "SELFTEST_SKIP already done");
-                return;
-            }
-            JSObject r = writeTextToDownloads("doc2md-native-selftest.md", "# native selftest\n", "text/markdown");
-            sp.edit().putBoolean(PREF_SELFTEST_DONE, true).apply();
-            Log.i(TAG, "SELFTEST_OK " + r.toString());
-        } catch (Throwable t) {
-            Log.e(TAG, "SELFTEST_FAIL " + t);
         }
     }
 
@@ -1526,7 +1500,7 @@ public class Doc2mdNativePlugin extends Plugin {
         return new File(dir, base + " (" + System.currentTimeMillis() + ")" + ext);
     }
 
-    // 共享实现（saveText 与 load() 自测都走这里）。
+    // 文本写入 Downloads 的实现（saveText 走这里）。
     // API 29+（本项目真机是 Android 16）走 MediaStore.Downloads，无需任何存储权限；
     // API 24-28 退化为公共 Downloads 目录直写（那里需要 WRITE_EXTERNAL_STORAGE，本骨架不申请，
     // 失败时如实抛错 —— 阶段 0 的目标是"把环节替换出来"，权限策略留给阶段 1 拍板）。

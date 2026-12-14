@@ -14221,3 +14221,59 @@ test('卡 103：OCR 疑似哈希与校验值提示', async (t) => {
     assert.deepEqual(await image(content, [], 'byo'), []);
   });
 });
+
+test('卡 104：发版前发布卫生（B071 关 Android Auto Backup + B070 删首启写盘自测）', async (t) => {
+  const MAIN = nodePath.join(ROOT, 'android', 'app', 'src', 'main');
+  const MANIFEST = nodePath.join(MAIN, 'AndroidManifest.xml');
+  const JAVA = nodePath.join(MAIN, 'java', 'io', 'github', 'sakuraqqq', 'doc2md', 'Doc2mdNativePlugin.java');
+
+  const checkBackupManifest = (rawXml) => {
+    const xml = rawXml.replace(/<!--[\s\S]*?-->/g, '');
+    const appTag = xml.match(/<application\b[^>]*>/)?.[0] || '';
+    const errors = [];
+    if (!appTag) errors.push('缺少 <application> 标签');
+    if (!/\bandroid:allowBackup\s*=\s*"false"/.test(appTag)) errors.push('<application> 未声明 android:allowBackup="false"');
+    if (/\ballowBackup\s*=\s*"true"/i.test(xml)) errors.push('manifest 仍含 allowBackup="true"');
+    if (/\bandroid:dataExtractionRules\s*=/.test(xml)) errors.push('manifest 不应新增 android:dataExtractionRules');
+    if (/\bandroid:fullBackupContent\s*=/.test(xml)) errors.push('manifest 不应新增 android:fullBackupContent');
+    return errors;
+  };
+
+  const checkSelftestRemoved = (javaSrc) => {
+    const errors = [];
+    for (const token of ['SELFTEST', 'PREF_SELFTEST_DONE', 'doc2md-native-selftest', 'runSelftestOnce', 'SharedPreferences']) {
+      if (javaSrc.includes(token)) errors.push(`Doc2mdNativePlugin.java 仍含禁用残留：${token}`);
+    }
+    const loadMatch = javaSrc.match(/public\s+void\s+load\s*\(\s*\)\s*\{([\s\S]*?)\n\s{4}\}/);
+    if (!loadMatch) {
+      errors.push('缺少 public void load()');
+    } else if (/writeTextToDownloads|runSelftestOnce/.test(loadMatch[1])) {
+      errors.push('load() 内仍包含写盘/自测调用');
+    }
+    if (!/@PluginMethod\s+public\s+void\s+echo\s*\(\s*PluginCall\s+call\s*\)/.test(javaSrc)) {
+      errors.push('Doc2mdNativePlugin.java 缺少保留的 @PluginMethod public void echo(PluginCall call)');
+    }
+    return errors;
+  };
+
+  await t.test('104-B071-A1 AndroidManifest.xml 关闭 allowBackup 且无备份迁移规则（含负例必红）', () => {
+    const raw = fs.readFileSync(MANIFEST, 'utf8');
+    assert.deepEqual(checkBackupManifest(raw), [], 'B071-A1 manifest 校验失败');
+
+    // 负例必红：改回 true 或删掉属性必须检出
+    const negTrue = raw.replace(/android:allowBackup\s*=\s*"[^"]*"/, 'android:allowBackup="true"');
+    assert.ok(checkBackupManifest(negTrue).length > 0, '负例失效：allowBackup="true" 未被拦截');
+    const negMissing = raw.replace(/\s*android:allowBackup\s*=\s*"[^"]*"/, '');
+    assert.ok(checkBackupManifest(negMissing).length > 0, '负例失效：缺少 allowBackup 未被拦截');
+  });
+
+  await t.test('104-B070-A1 Doc2mdNativePlugin.java 删除首启写盘自测分支与残余符号，保留 echo()（含负例必红）', () => {
+    const java = fs.readFileSync(JAVA, 'utf8');
+    assert.deepEqual(checkSelftestRemoved(java), [], 'B070-A1 Java 校验失败');
+
+    // 负例必红：回填自测标识或删掉 echo() 必须检出
+    assert.ok(checkSelftestRemoved(java + '\n// PREF_SELFTEST_DONE').length > 0, '负例失效：回填 PREF_SELFTEST_DONE 未被拦截');
+    const negNoEcho = java.replace(/public\s+void\s+echo\s*\(/, 'public void echoRemoved(');
+    assert.ok(checkSelftestRemoved(negNoEcho).length > 0, '负例失效：删除 echo() 未被拦截');
+  });
+});
