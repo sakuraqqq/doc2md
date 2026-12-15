@@ -192,7 +192,12 @@ async function saveSelected() {
   batchSavePending = true;
   syncBatchActions();
   try {
-    await saveAllArtifacts(rows.map((row) => ({ text: row.text, fileName: row.file.name, row })));
+    await saveAllArtifacts(rows.map((row) => ({
+      text: row.text,
+      fileName: row.file.name,
+      assets: row.result?.meta?.assets || [],
+      row,
+    })));
   } catch {
     setStatus('批量保存失败', true);
   } finally {

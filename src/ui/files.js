@@ -567,11 +567,26 @@ function toggleKeep() {
     })
     .catch(() => setStatus('保留开关保存失败', true));
 }
-/** 批量保存汇总句（纯函数；R2-03 的原因后缀不得丢） */
-export function saveSummary(ok, failed, where, note) {
-  const base = failed === 0
-    ? '已保存 ' + ok + ' 个 .md 到「' + where + '」'
-    : '已保存 ' + ok + ' 个 / ' + failed + ' 个失败（共 ' + (ok + failed) + ' 个）';
+function batchDetailText(counts) {
+  if (!counts || (!counts.embedded && !counts.zip)) return '';
+  const parts = [];
+  if (counts.md > 0) parts.push(counts.md + ' 个 .md');
+  if (counts.embedded > 0) parts.push(counts.embedded + ' 个内嵌图片 .md');
+  if (counts.zip > 0) parts.push(counts.zip + ' 个含图 .zip');
+  return parts.join('、');
+}
+/** 批量保存汇总句（纯函数；无附件时保持原口径，R2-03 的原因后缀不得丢） */
+export function saveSummary(ok, failed, where, note, counts) {
+  const detail = batchDetailText(counts);
+  let base;
+  if (failed === 0) {
+    base = detail
+      ? '已保存 ' + ok + ' 个文件（' + detail + '）到「' + where + '」'
+      : '已保存 ' + ok + ' 个 .md 到「' + where + '」';
+  } else {
+    const okPart = detail ? ok + ' 个（' + detail + '）' : ok + ' 个';
+    base = '已保存 ' + okPart + ' / ' + failed + ' 个失败（共 ' + (ok + failed) + ' 个）';
+  }
   return note ? base + ' · ' + note : base;
 }
 async function resetHistory() {

@@ -73,35 +73,89 @@ export function downloadMd(text, fileName) {
 export function downloadMarkdown(text, fileName, row) {
   return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
 }
-/* ── 卡 044：一次点击「全部保存」（多文件结果） ──────────────────────────────────
- * 范围（卡面写死）：**只覆盖「逐个保存 .md 产物」这条路径** —— 循环复用 `persistMarkdown`；
- *   ⛔ 本入口不新增 zip 能力（zip 另有二进制通道：downloadZip + saveZipNative，卡 055 —— 一处只做一件事）
- *   ⛔ 不碰图片内嵌 / EMBED_MAX_BYTES 那条分支（超限照现状，那是另案）。
- * 为什么复用而不是自己拼：`persistMarkdown` 已把「原生 / 浏览器 / 原生无插件」三个出口都处理过，
- *   本函数只负责「点一次 + 汇总一句」，⛔ 不另造第二套写文件实现（卡面 A4）。
- * 落点文案：原生 =「下载/WenZhuanMD」（与 A6 口径一致）；浏览器 =「浏览器下载目录」
- *   （浏览器把文件交给下载栏管，⛔ 不冒充成有子目录）。 */
-export async function saveAllArtifacts(items) {
-  const list = items || [];
-  let ok = 0;
-  let failed = 0;
-  for (const it of list) {
-    try {
-      const how = await persistMarkdown(it.text, it.fileName, MARKDOWN_MIME, it.row);
-      if (how === 'blocked') failed += 1;
-      else ok += 1;
-    } catch {
-      failed += 1; // 单件失败不拖累其余（与 R9-1「逐文件隔离」同口径）
-    }
+/* ── 卡 044 + 卡 107（B143）：一次点击「全部保存」（多文件结果） ──────────────────────
+ * 无附件项：照旧复用 `persistMarkdown` 存 `.md`。
+ * 带附件项（卡 107 · B143 拍板）：内嵌 `.md` 优先（≤20 MB 且均为 web 可显示图片），
+ *   超限 / 含 WMF·EMF 等不可内嵌类型 / 内嵌失败时自动回落含 `assets/` 的 `.zip`；
+ *   全程经无 `btn`、无逐件震动的共享 helper，批量收尾震动 ≤1 次（卡 093）；
+ *   缺图或老 APK 缺二进制插件等失败项显式记失败并标 error，不写裸 `.md`、不写 `row.savedMarkdown`。 */
+const WEB_IMAGE_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/gif',
+  'image/webp',
+  'image/bmp',
+  'image/svg+xml',
+  'image/avif',
+]);
+const NON_EMBED_EXT_RE = /\.(?:wmf|emf|tiff?|eps|pict|pct)$/i;
+function isEmbeddableAsset(asset) {
+  if (!asset || !asset.blob) return false;
+  const type = String(asset.type || asset.blob.type || '').toLowerCase().split(';')[0].trim();
+  if (!WEB_IMAGE_MIMES.has(type)) return false;
+  return !NON_EMBED_EXT_RE.test(String(asset.name || ''));
+}
+function canEmbedAssets(assets) {
+  return assetsTotalBytes(assets) <= embedMaxBytes && assets.every(isEmbeddableAsset);
+}
+async function tryBuildEmbeddedMd(text, assets) {
+  if (!canEmbedAssets(assets)) return null;
+  const failed = [];
+  try {
+    const map = await buildEmbedMap(assets, failed);
+    return failed.length ? null : embedImagesIntoMd(text, map);
+  } catch {
+    return null;
   }
-  if (ok > 0) triggerHaptic();
-  const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : '浏览器下载目录';
+}
+async function persistBatchWithAssets(item, assets) {
+  const embedded = await tryBuildEmbeddedMd(item.text, assets);
+  if (embedded !== null) {
+    const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row);
+    return how === 'blocked' ? 'failed' : 'embedded';
+  }
+  const zipRes = await persistZip(item.text, item.fileName, assets, { strictAssets: true, haptic: false });
+  if (zipRes.how === 'blocked-zip') return 'blocked-zip';
+  return zipRes.how === 'failed' ? 'failed' : 'zip';
+}
+async function persistBatchItem(item) {
+  const assets = item.assets || item.row?.result?.meta?.assets || [];
+  if (assets.length) return persistBatchWithAssets(item, assets);
+  const how = await persistMarkdown(item.text, item.fileName, MARKDOWN_MIME, item.row);
+  return how === 'blocked' ? 'failed' : 'md';
+}
+function consumeRecordSkipNote() {
   const note = uiState.recordSkipNote;
   uiState.recordSkipNote = '';
-  const msg = uiState.saveSummary(ok, failed, where, note);
-  setStatus(msg, failed > 0 || Boolean(note));
-  if (isNativeRuntime()) showToast(msg, failed > 0);
-  return { ok, failed };
+  return note;
+}
+function joinBatchNote(note, blockedZip) {
+  return [note, blockedZip > 0 ? '当前版本不支持保存 zip' : ''].filter(Boolean).join(' · ');
+}
+export async function saveAllArtifacts(items) {
+  const counts = { md: 0, embedded: 0, zip: 0, failed: 0, blockedZip: 0 };
+  for (const it of items || []) {
+    try {
+      const kind = await persistBatchItem(it);
+      if (kind === 'blocked-zip') {
+        counts.failed += 1;
+        counts.blockedZip += 1;
+      } else {
+        counts[kind] += 1;
+      }
+    } catch {
+      counts.failed += 1; // 单件失败不拖累其余（与 R9-1「逐文件隔离」同口径）
+    }
+  }
+  const ok = counts.md + counts.embedded + counts.zip;
+  if (ok > 0) triggerHaptic();
+  const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : '浏览器下载目录';
+  const note = joinBatchNote(consumeRecordSkipNote(), counts.blockedZip);
+  const msg = uiState.saveSummary(ok, counts.failed, where, note, counts);
+  setStatus(msg, counts.failed > 0 || Boolean(note));
+  if (isNativeRuntime()) showToast(msg, counts.failed > 0);
+  return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
 }
 /* ── 卡 042（`R9-5`）：导出的「缺图」从静默 → 有信号 ────────────────────────────────
  * 病（改前实测）：资产（图片）读取失败时，zip 与内嵌两条路径的 `catch` 都是空的 —— zip 少一张图、
@@ -156,7 +210,7 @@ function reportAssetFailures(btn, failed, mode) {
  *   （每块 base64 ≈ 0.68 MB），不随 zip 字节线性放大（整块方案在契约上限 20 MB 时约 5 份副本同时在内存）。
  * ⚠️ 成功回话必须用**插件回报的真实文件名**（MediaStore 重名会改成 `x.zip (1)`）—— 卡 055 的 B3。 */
 const ZIP_CHUNK = 512 * 1024;
-async function saveZipNative(plugin, bytes, filename) {
+async function saveZipNative(plugin, bytes, filename, opts = {}) {
   let started = false;
   try {
     await plugin.beginBinary({ filename, mime: 'application/zip' });
@@ -167,7 +221,7 @@ async function saveZipNative(plugin, bytes, filename) {
     const res = await plugin.endBinary({ commit: true });
     started = false; // 已正常收尾 ⇒ 不再回滚
     nativeNotice(NATIVE_SAVED + ((res && res.filename) || filename));
-    triggerHaptic();
+    if (opts.haptic !== false) triggerHaptic();
     // 卡 060 / A3：zip 记录在 endBinary commit 之后写（kind=zip；失败不影响文件已保存这一事实）。
     // F1：等历史提交完再返回（批量保存不并发覆盖）。
     await uiState.recordHistory(res, 'zip');
@@ -182,6 +236,31 @@ async function saveZipNative(plugin, bytes, filename) {
     }
     throw e;
   }
+}
+/** 按钮短闪失败态（单件导出复用；无 btn 时静默跳过防 TypeError）。 */
+function flashButtonFail(btn, label) {
+  if (!btn) return;
+  const old = btn.textContent;
+  btn.textContent = label;
+  setTimeout(() => { btn.textContent = old; }, 1500);
+}
+async function writeZipOutput(nativePlugin, out, haptic) {
+  if (nativePlugin) {
+    await saveZipNative(nativePlugin, out.z, out.name, { haptic });
+    return 'native';
+  }
+  anchorDownload(new Blob([out.z], { type: 'application/zip' }), out.name);
+  return 'anchor';
+}
+/** 共享无 btn / 可控震动的 zip 落盘通道（供批量兜底与单件复用）。 */
+async function persistZip(text, fileName, assets, opts = {}) {
+  const nativePlugin = isNativeRuntime() ? nativeBinaryPlugin() : null;
+  if (isNativeRuntime() && !nativePlugin) return { how: 'blocked-zip', failedAssets: [] };
+  const failedAssets = [];
+  const out = await buildZipBytes(text, fileName, assets, failedAssets);
+  if (opts.strictAssets && failedAssets.length) return { how: 'failed', failedAssets };
+  const how = await writeZipOutput(nativePlugin, out, opts.haptic !== false);
+  return { how, failedAssets };
 }
 /** 构建 zip 字节（.md 在根、图片进 assets/）—— 从 downloadZip 抽出（卡 055 的 B1 重构：
  * 加原生分支后该函数复杂度 11 超 lint 上限；抽出后职责分开：本函数只管**字节**，调用方管**去向**）。
@@ -213,21 +292,15 @@ export async function downloadZip(text, fileName, assets, btn) {
   try {
     out = await buildZipBytes(text, fileName, assets, failed);
   } catch {
-    const old = btn.textContent;
-    btn.textContent = '❌ 打包失败';
-    setTimeout(() => { btn.textContent = old; }, 1500);
+    flashButtonFail(btn, '❌ 打包失败');
     return; // 卡 042：「整个打包失败」与「部分资产失败」是两条互斥通道（⛔ 别把整包失败也报成缺图）
   }
-  if (nativePlugin) {
-    try {
-      // B5②：写入失败必须**明说**（⛔ 不静默、⛔ 不显示"成功"）⇒ 与文本路径共用 reportSaveError
-      await saveZipNative(nativePlugin, out.z, out.name);
-    } catch (e) {
-      reportSaveError(e);
-      return;
-    }
-  } else {
-    anchorDownload(new Blob([out.z], { type: 'application/zip' }), out.name);
+  try {
+    // B5②：写入失败必须**明说**（⛔ 不静默、⛔ 不显示"成功"）⇒ 与文本路径共用 reportSaveError
+    await writeZipOutput(nativePlugin, out, true);
+  } catch (e) {
+    reportSaveError(e);
+    return;
   }
   reportAssetFailures(btn, failed, 'zip');
 }
@@ -298,9 +371,7 @@ export async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row)
   try {
     md = embedImagesIntoMd(text, await buildEmbedMap(assets, failed));
   } catch {
-    const old = btn.textContent;
-    btn.textContent = '❌ 内嵌失败';
-    setTimeout(() => { btn.textContent = old; }, 1500);
+    flashButtonFail(btn, '❌ 内嵌失败');
     return;
   }
   // 卡 042：先报「缺图」**再**落盘 —— `#status` 是共享的单通道，⛔ 不许把既有的「保存失败」顶掉

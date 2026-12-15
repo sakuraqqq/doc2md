@@ -58,6 +58,17 @@ export function setStatus(msg, isError, iconName) {
   // 因此只记「类别 + 长度」，⛔ 不落 msg 文本。
   if (msg) diag('status', (isError ? 'error' : 'ok') + ' len=' + String(msg).length);
 }
+function clearIfError(el) {
+  if (!el || !el.classList.contains('error')) return;
+  el.textContent = '';
+  el.classList.remove('error');
+}
+/** 仅清除带 `.error` 类的状态节点，不误清进行中进度或无关成功提示（卡 107 · B135）。 */
+export function clearErrorStatus() {
+  clearIfError(statusEl);
+  clearIfError(document.getElementById('mdViewerStatus'));
+  clearIfError(searchStatus);
+}
 /* ── 视口内提示浮层（A10 · 卡 011 第三轮，用户真机实测打回） ──────────────────────────
  * 为什么不能只靠 `#status`：它在**文档流顶部**（`template.html`：`margin:14px 2px 0; font-size:13px`）。
  *   多文件时页面很长，用户滚到下面点保存，反馈却出现在**页面顶端** ⇒ 视觉上等于没反馈。

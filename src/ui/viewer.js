@@ -3,7 +3,7 @@ import { mountPreview } from '../markdown-preview.js';
 import { mdViewer, mdViewerBody, mdViewerClose, mdViewerCopy, mdViewerDownload, mdViewerExt, mdViewerName, mdViewerPreview, mdViewerRaw, searchInput, searchPage } from './dom.js';
 import { anchorDownload, clearCopiedFlash, flashCopied, fmtSize, truncatePreview } from './fmt.js';
 import { NATIVE_SAVED, nativePluginObject, nativeSavePlugin, triggerHaptic } from './native.js';
-import { copyText, nativeNotice, setStatus, showToast } from './notice.js';
+import { clearErrorStatus, copyText, nativeNotice, setStatus, showToast } from './notice.js';
 import { reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
 
@@ -114,6 +114,7 @@ export function openMarkdownViewer(state, trigger) {
   viewerState.entry = state.entry || (state.external ? 'external' : 'convert');
   viewerTrigger = trigger || document.activeElement;
   if (mdViewerName) mdViewerName.textContent = state.fileName;
+  if (!state.error) clearErrorStatus();
   resetViewerStatus(state.error);
   applyViewerActions(viewerState.entry);
   mdViewer.hidden = false;
@@ -136,6 +137,7 @@ export function closeMarkdownViewer() {
   if (!mdViewer) return;
   mdViewer.hidden = true;
   clearViewerBody();
+  clearErrorStatus();
   searchPage.inert = false;
   document.body.classList.remove('md-viewer-open');
   if (mdViewerExt) mdViewerExt.hidden = true;

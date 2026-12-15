@@ -14454,3 +14454,559 @@ test('卡 105 复制和保存提示、xlsx 格内换行、Android 退后台', as
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+test('卡 107 批量保存附件与历史预览收口（B143/B134/B135）', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const makePage = async (opts = {}) => {
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      if (opts.native !== false) {
+        await page.addInitScript((cfg) => {
+          const probe = window.card107 = {
+            saves: [],
+            zips: [],
+            haptics: 0,
+            copyPendingCalls: 0,
+            savePendingCalls: 0,
+            writtenOriginals: [],
+            clipboard: null,
+            pendingText: null,
+            pendingMode: 'ok',
+          };
+          let binCur = null;
+          const native = {
+            async saveText({ filename, text, mime }) {
+              const id = probe.saves.length + 1;
+              probe.saves.push({ filename, text, mime });
+              return { filename, bytes: new TextEncoder().encode(String(text || '')).length, uri: 'content://media/card107/' + id };
+            },
+            async haptic() { probe.haptics += 1; },
+            async copyPendingOriginal() {
+              probe.copyPendingCalls += 1;
+              return { copied: false, reason: 'no_pending' };
+            },
+            async savePendingOriginal() {
+              probe.savePendingCalls += 1;
+              if (probe.pendingMode === 'no_pending') {
+                throw Object.assign(new Error('no pending file'), { code: 'no_pending_file' });
+              }
+              const raw = String(probe.pendingText || '');
+              const bytes = new TextEncoder().encode(raw).length;
+              const outBytes = probe.pendingMode === 'short' ? Math.max(0, bytes - 1) : bytes;
+              probe.writtenOriginals.push({ filename: 'ext-check.md', text: raw, bytes: outBytes });
+              return { filename: 'ext-check.md', bytes: outBytes };
+            },
+          };
+          if (cfg.binary !== false) {
+            native.beginBinary = async ({ filename, mime }) => {
+              binCur = { filename, mime, chunks: [] };
+            };
+            native.appendBinary = async ({ data }) => {
+              if (!binCur) throw new Error('binary not started');
+              binCur.chunks.push(data);
+            };
+            native.endBinary = async ({ commit }) => {
+              const cur = binCur;
+              binCur = null;
+              if (!commit || !cur) return { ok: false };
+              const parts = cur.chunks.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+              const total = parts.reduce((n, p) => n + p.length, 0);
+              const bytes = new Uint8Array(total);
+              let off = 0;
+              for (const p of parts) { bytes.set(p, off); off += p.length; }
+              const id = probe.zips.length + 1;
+              probe.zips.push({ filename: cur.filename, mime: cur.mime, bytes: Array.from(bytes) });
+              return { filename: cur.filename, bytes: total, uri: 'content://media/card107/zip-' + id };
+            };
+          }
+          window.Capacitor = {
+            getPlatform: () => 'android',
+            Plugins: { Doc2mdNative: native },
+          };
+        }, { binary: opts.binary !== false });
+      }
+      await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded', timeout: 15000 });
+      if (opts.native !== false) {
+        await page.evaluate(async () => {
+          const h = window.__doc2md.history;
+          h.__reset();
+          h.__setBackend('memory', { json: '' });
+          await h.load();
+        });
+      }
+      return page;
+    };
+
+    const withPage = async (opts, run) => {
+      const page = await makePage(opts);
+      try { return await run(page); } finally { await page.close(); }
+    };
+
+    // 合成最小 DOCX（支持 png / wmf 等扩展名与 MIME）
+    const makeDocxInPage = async (page, spec) => {
+      return page.evaluate((s) => {
+        const F = window.fflate;
+        const rawBytes = Uint8Array.from(atob(s.b64), (c) => c.charCodeAt(0));
+        const entries = {};
+        for (const [k, v] of Object.entries(s.parts)) {
+          entries[k] = v === '(BIN)' ? rawBytes : F.strToU8(v);
+        }
+        return Array.from(F.zipSync(entries));
+      }, spec);
+    };
+
+    const pngDocxSpec = () => {
+      const parts = i2DocxParts([{ rid: 'rId11', target: 'media/image1.png', name: 'pic1.png', descr: '图一' }]);
+      parts['word/media/image1.png'] = '(BIN)';
+      return { parts, b64: I2_PNG_B64 };
+    };
+
+    // 合成最小 Placeable WMF 字节（含魔数 0x9AC6CDD7，仅用于测试附件透传，非真实用户内容）
+    const SYNTH_WMF_B64 = Buffer.from([
+      0xd7, 0xcd, 0xc6, 0x9a, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x10, 0x00, 0x10, 0x00, 0x60, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+      0x09, 0x00, 0x00, 0x03, 0x0c, 0x00, 0x00, 0x00,
+    ]).toString('base64');
+
+    const wmfDocxSpec = () => {
+      const parts = i2DocxParts([{ rid: 'rId11', target: 'media/image1.wmf', name: 'formula1.wmf', descr: '公式一' }]);
+      parts['[Content_Types].xml'] = parts['[Content_Types].xml'].replace(
+        '<Default Extension="png" ContentType="image/png"/>',
+        '<Default Extension="wmf" ContentType="image/x-wmf"/>'
+      );
+      parts['word/media/image1.wmf'] = '(BIN)';
+      return { parts, b64: SYNTH_WMF_B64 };
+    };
+
+    await t.test('107-1 B143 按钮文案「全部保存」与内嵌优先批量保存（小 PNG DOCX + 纯文本，0 断链、单次震动、纯文本回归）', () => withPage({}, async (page) => {
+      const btnText = (await page.locator('#batchSave').textContent()).trim();
+      assert.equal(btnText, '全部保存', '批量保存按钮文案应为「全部保存」，实际：' + JSON.stringify(btnText));
+
+      const pngDocx = Buffer.from(await makeDocxInPage(page, pngDocxSpec()));
+      await page.setInputFiles('#fileInput', [
+        { name: 'pic-small.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: pngDocx },
+        { name: 'plain-note.txt', mimeType: 'text/plain', buffer: Buffer.from('# 纯文本\n\n无图内容\n') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 2, null, { timeout: 15000 });
+      await page.click('#selectAllBtn');
+      await page.evaluate(() => { window.card107.haptics = 0; });
+      await page.click('#batchSave');
+      await page.waitForFunction(() => window.card107.saves.length === 2, null, { timeout: 10000 });
+
+      const out = await page.evaluate(() => ({
+        saves: window.card107.saves,
+        zips: window.card107.zips,
+        haptics: window.card107.haptics,
+        status: document.getElementById('status').textContent,
+        statusErr: document.getElementById('status').classList.contains('error'),
+      }));
+      assert.equal(out.zips.length, 0, '小 PNG DOCX 应优先内嵌 md，不应走 zip');
+      assert.equal(out.haptics, 1, '批量保存应只震动 1 次（093 防连震），实际：' + out.haptics);
+      assert.equal(out.statusErr, false, '正常内嵌批量保存不应报错误态：' + out.status);
+      const picMd = out.saves.find((s) => s.filename === 'pic-small.md');
+      const plainMd = out.saves.find((s) => s.filename === 'plain-note.md');
+      assert.ok(picMd, '缺少 pic-small.md');
+      assert.ok(plainMd, '缺少 plain-note.md');
+      assert.ok(picMd.text.includes('](data:image/png;base64,' + I2_PNG_B64 + ')'), '带图 DOCX 应已内嵌 data URI：' + picMd.text);
+      assert.equal(/\]\(assets\//.test(picMd.text), false, '内嵌 md 不得残留 assets/ 断链：' + picMd.text);
+      assert.match(out.status, /内嵌/, '汇总应区分内嵌 md：' + out.status);
+
+      // 纯文本回归（044/060 汇总语义不变）
+      const pure = await page.evaluate(async () => {
+        window.card107.saves.length = 0;
+        window.card107.haptics = 0;
+        const res = await window.__doc2md.__saveAllArtifacts([
+          { text: '# a\n', fileName: 'p1.txt' },
+          { text: '# b\n', fileName: 'p2.txt' },
+        ]);
+        return { res, status: document.getElementById('status').textContent, haptics: window.card107.haptics };
+      });
+      assert.equal(pure.res.ok, 2);
+      assert.equal(pure.res.failed, 0);
+      assert.equal(pure.status, '已保存 2 个 .md 到「下载/WenZhuanMD」');
+      assert.equal(pure.haptics, 1);
+    }));
+
+    await t.test('107-2 B143 超限 / WMF 不可内嵌 / 内嵌失败自动回落 zip + 缺图失败可见（零 TypeError）', () => withPage({}, async (page) => {
+      const pngDocx = Buffer.from(await makeDocxInPage(page, pngDocxSpec()));
+      const wmfDocx = Buffer.from(await makeDocxInPage(page, wmfDocxSpec()));
+      await page.setInputFiles('#fileInput', [
+        { name: 'wmf-sample.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: wmfDocx },
+        { name: 'plain-b.txt', mimeType: 'text/plain', buffer: Buffer.from('纯文本 B\n') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 2, null, { timeout: 15000 });
+      await page.click('#selectAllBtn');
+      await page.evaluate(() => { window.card107.haptics = 0; });
+      await page.click('#batchSave');
+      await page.waitForFunction(() => window.card107.saves.length === 1 && window.card107.zips.length === 1, null, { timeout: 10000 });
+
+      const wmfCheck = await page.evaluate((expectWmfB64) => {
+        const F = window.fflate;
+        const z = window.card107.zips[0];
+        const entries = F.unzipSync(new Uint8Array(z.bytes));
+        const names = Object.keys(entries);
+        const mdKey = names.find((n) => n.endsWith('.md'));
+        const mdText = mdKey ? F.strFromU8(entries[mdKey]) : '';
+        const refs = [...mdText.matchAll(/\]\((assets\/[^)]+)\)/g)].map((m) => m[1]);
+        const missing = refs.filter((r) => !entries[r]);
+        const wmfKey = refs[0];
+        const wmfBytes = wmfKey ? Array.from(entries[wmfKey]) : [];
+        const expectBytes = Array.from(Uint8Array.from(atob(expectWmfB64), (c) => c.charCodeAt(0)));
+        return {
+          zipName: z.filename,
+          names,
+          refs,
+          missing,
+          wmfEqual: wmfBytes.length === expectBytes.length && wmfBytes.every((b, i) => b === expectBytes[i]),
+          status: document.getElementById('status').textContent,
+          statusErr: document.getElementById('status').classList.contains('error'),
+          haptics: window.card107.haptics,
+        };
+      }, SYNTH_WMF_B64);
+
+      assert.equal(wmfCheck.zipName, 'wmf-sample.zip');
+      assert.ok(wmfCheck.refs.length >= 1, 'WMF zip 内的 md 应包含 assets/ 引用');
+      assert.deepEqual(wmfCheck.missing, [], 'WMF zip 存在断链：' + JSON.stringify(wmfCheck.missing));
+      assert.equal(wmfCheck.wmfEqual, true, 'WMF 原字节未保持一致');
+      assert.equal(wmfCheck.statusErr, false, '正常混合保存不应标错：' + wmfCheck.status);
+      assert.equal(wmfCheck.haptics, 1, '混合批量保存应只震动 1 次');
+      assert.match(wmfCheck.status, /\.md.*zip|zip.*\.md/i, '汇总应区分 .md 与 .zip：' + wmfCheck.status);
+
+      // 确认 zip 项未写入 row.savedMarkdown（点「分享 .md」提示先下载 .md）
+      const wmfRow = page.locator('#results .result-row', { hasText: 'wmf-sample.docx' });
+      await wmfRow.locator('.row-menu-btn').click();
+      await page.locator('#actionSheetList button', { hasText: '分享 .md' }).click();
+      assert.match(await page.textContent('#status'), /请先下载 \.md/);
+
+      // 超限（embedMaxBytes 调低）自动回落 zip + 空 blob 内嵌失败回落 zip + 坏 blob 记失败并标错
+      const fallbackCheck = await page.evaluate(async ({ pngBytes, pngB64 }) => {
+        const F = window.fflate;
+        const prevMax = window.__doc2md.embedMaxBytes;
+        window.__doc2md.embedMaxBytes = 10; // 67 B PNG > 10 B ⇒ 超限走 zip
+        window.card107.saves.length = 0;
+        window.card107.zips.length = 0;
+        const conv = await window.__doc2md.convert(new File([new Uint8Array(pngBytes)], 'over-limit.docx'));
+        const overRes = await window.__doc2md.__saveAllArtifacts([
+          { text: conv.markdown, fileName: 'over-limit.docx', assets: conv.meta.assets },
+        ]);
+        const overZip = window.card107.zips[0];
+        const overEntries = overZip ? F.unzipSync(new Uint8Array(overZip.bytes)) : {};
+        const overAsset = conv.meta.assets[0].name;
+        const expectPng = Array.from(Uint8Array.from(atob(pngB64), (c) => c.charCodeAt(0)));
+        const gotPng = overEntries[overAsset] ? Array.from(overEntries[overAsset]) : [];
+        window.__doc2md.embedMaxBytes = prevMax;
+
+        // 空字节 PNG 触发内嵌失败 ⇒ 自动回落 zip
+        window.card107.zips.length = 0;
+        const emptyRow = {};
+        const emptyRes = await window.__doc2md.__saveAllArtifacts([
+          {
+            text: '![e](assets/empty-1.png)\n',
+            fileName: 'empty-img.docx',
+            assets: [{ name: 'assets/empty-1.png', type: 'image/png', blob: new Blob([], { type: 'image/png' }) }],
+            row: emptyRow,
+          },
+        ]);
+
+        // 不可读资产（embed 与 zip 均失败）⇒ 必须记失败且标 error，不写 row.savedMarkdown
+        const brokenRow = {};
+        const brokenBlob = { size: 12, type: 'image/png', arrayBuffer: () => Promise.reject(new Error('read fail')) };
+        const brokenRes = await window.__doc2md.__saveAllArtifacts([
+          { text: 'ok\n', fileName: 'good.txt' },
+          {
+            text: '![bad](assets/bad-1.png)\n',
+            fileName: 'broken-img.docx',
+            assets: [{ name: 'assets/bad-1.png', type: 'image/png', blob: brokenBlob }],
+            row: brokenRow,
+          },
+        ]);
+        return {
+          overRes,
+          overPngOk: gotPng.length === expectPng.length && gotPng.every((b, i) => b === expectPng[i]),
+          emptyRes,
+          emptyZipCount: window.card107.zips.length,
+          emptySavedMd: Boolean(emptyRow.savedMarkdown),
+          brokenRes,
+          brokenSavedMd: Boolean(brokenRow.savedMarkdown),
+          brokenStatus: document.getElementById('status').textContent,
+          brokenErr: document.getElementById('status').classList.contains('error'),
+        };
+      }, { pngBytes: Array.from(pngDocx), pngB64: I2_PNG_B64 });
+
+      assert.equal(fallbackCheck.overRes.ok, 1);
+      assert.equal(fallbackCheck.overRes.failed, 0);
+      assert.equal(fallbackCheck.overPngOk, true, '超限兜底 zip 里的 PNG 字节不一致');
+      assert.equal(fallbackCheck.emptyRes.ok, 1, '空图内嵌失败应自动回落 zip 成功');
+      assert.equal(fallbackCheck.emptyZipCount, 1);
+      assert.equal(fallbackCheck.emptySavedMd, false);
+      assert.equal(fallbackCheck.brokenRes.ok, 1);
+      assert.equal(fallbackCheck.brokenRes.failed, 1);
+      assert.equal(fallbackCheck.brokenSavedMd, false, '失败项不得写入 row.savedMarkdown');
+      assert.equal(fallbackCheck.brokenErr, true, '缺图失败时状态栏必须为 error 态');
+      assert.match(fallbackCheck.brokenStatus, /1 个失败/, '缺图失败汇总应明示失败数：' + fallbackCheck.brokenStatus);
+
+      // 浏览器通道（无 Capacitor，经 <a download>）：小图内嵌 .md、WMF 兜底 .zip，零 TypeError
+      await withPage({ native: false }, async (webPage) => {
+        const downloads = [];
+        webPage.on('download', async (dl) => {
+          const stream = await dl.createReadStream();
+          const chunks = [];
+          for await (const c of stream) chunks.push(c);
+          downloads.push({ name: dl.suggestedFilename(), buf: Buffer.concat(chunks) });
+        });
+        await webPage.setInputFiles('#fileInput', [
+          { name: 'web-png.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: pngDocx },
+          { name: 'web-wmf.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: wmfDocx },
+        ]);
+        await webPage.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 2, null, { timeout: 15000 });
+        await webPage.click('#selectAllBtn');
+        await webPage.click('#batchSave');
+        await webPage.waitForFunction(() => document.getElementById('status').textContent.includes('浏览器下载目录'), null, { timeout: 10000 });
+        for (let i = 0; i < 20 && downloads.length < 2; i += 1) await webPage.waitForTimeout(50);
+        const names = downloads.map((d) => d.name).sort();
+        assert.deepEqual(names, ['web-png.md', 'web-wmf.zip'], '浏览器批量下载产物名不符：' + JSON.stringify(names));
+        const pngOut = downloads.find((d) => d.name === 'web-png.md').buf.toString('utf8');
+        assert.ok(pngOut.includes('](data:image/png;base64,' + I2_PNG_B64 + ')'), '浏览器内嵌 md 缺少 data URI');
+        assert.equal(/\]\(assets\//.test(pngOut), false, '浏览器内嵌 md 不得有 assets/ 断链');
+      });
+    }));
+
+    await t.test('107-3 B143 老 APK 无 nativeBinaryPlugin：小图内嵌可存、zip 兜底可见失败且不写裸 md', () => withPage({ binary: false }, async (page) => {
+      const pngDocx = Buffer.from(await makeDocxInPage(page, pngDocxSpec()));
+      const wmfDocx = Buffer.from(await makeDocxInPage(page, wmfDocxSpec()));
+      await page.setInputFiles('#fileInput', [
+        { name: 'plain-old.txt', mimeType: 'text/plain', buffer: Buffer.from('老版本纯文本\n') },
+        { name: 'png-old.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: pngDocx },
+        { name: 'wmf-old.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: wmfDocx },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 3, null, { timeout: 15000 });
+      await page.click('#selectAllBtn');
+      await page.click('#batchSave');
+      await page.waitForFunction(() => document.getElementById('status').textContent.includes('失败'), null, { timeout: 10000 });
+
+      const out = await page.evaluate(() => ({
+        saveNames: window.card107.saves.map((s) => s.filename),
+        historyNames: window.__doc2md.history.getState().records.map((r) => r.name),
+        status: document.getElementById('status').textContent,
+        statusErr: document.getElementById('status').classList.contains('error'),
+        toast: document.getElementById('toast')?.textContent || '',
+      }));
+      assert.deepEqual(out.saveNames.sort(), ['plain-old.md', 'png-old.md'], '老 APK 不得把 WMF 静默写成裸 md：' + JSON.stringify(out.saveNames));
+      assert.equal(out.historyNames.includes('wmf-old.md') || out.historyNames.includes('wmf-old.zip'), false, '失败项不得写入历史记录');
+      assert.equal(out.statusErr, true, '老 APK 触发 zip 兜底失败必须标 error');
+      assert.match(out.status, /1 个失败/, '汇总应报 1 个失败：' + out.status);
+      assert.match(out.toast, /1 个失败/, '原生 toast 应可见失败：' + out.toast);
+    }));
+
+    await t.test('107-4 B134 文件 Tab 4 行短历史文件复制完整原文 + 超限对照 + 零调用 copyPendingOriginal', () => withPage({}, async (page) => {
+      const shortText = '# 079 检查\n第一行正文\n第二行正文\n第四行结尾';
+      const MB = 1024 * 1024;
+      await page.evaluate(async ({ shortText, bigBytes }) => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async (txt) => { window.card107.clipboard = txt; } },
+        });
+        window.Capacitor.Plugins.Doc2mdNative.readContentUri = async ({ uri }) => {
+          if (uri.endsWith('/short')) return { ok: true, text: shortText, bytes: new TextEncoder().encode(shortText).length, truncated: false };
+          return { ok: true, text: 'preview-head', bytes: 12, truncated: true };
+        };
+        const h = window.__doc2md.history;
+        h.__reset();
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        await h.append({ name: '079-share-check.md', uri: 'content://media/card107/short', bytes: new TextEncoder().encode(shortText).length, kind: 'md' });
+        await h.append({ name: 'big-history.md', uri: 'content://media/card107/big', bytes: bigBytes, kind: 'md' });
+        await h.refresh();
+      }, { shortText, bigBytes: 9 * MB });
+
+      await page.click('#tab-files');
+      await page.locator('#filesList .file-main', { hasText: '079-share-check.md' }).click();
+      assert.equal(await page.isVisible('#mdViewerDownload'), false, '文件 Tab 预览不应显示下载按钮（081 口径）');
+      await page.click('#mdViewerCopy');
+      await page.waitForFunction(() => window.card107.clipboard !== null, null, { timeout: 5000 });
+
+      const shortRes = await page.evaluate(() => ({
+        clipboard: window.card107.clipboard,
+        toast: document.getElementById('toast')?.textContent || '',
+        status: document.getElementById('mdViewerStatus')?.textContent || '',
+        copyPendingCalls: window.card107.copyPendingCalls,
+        savePendingCalls: window.card107.savePendingCalls,
+      }));
+      assert.equal(shortRes.clipboard, shortText, '短历史文件剪贴板未拿到完整原文');
+      assert.equal(shortRes.toast, '已复制原文');
+      assert.doesNotMatch(shortRes.toast + shortRes.status, /文件过大|复制已取消/);
+      assert.equal(shortRes.copyPendingCalls, 0, '文件 Tab 复制不得调用 copyPendingOriginal');
+      assert.equal(shortRes.savePendingCalls, 0, '文件 Tab 不得调用 savePendingOriginal');
+
+      await page.click('#mdViewerClose');
+      await page.locator('#filesList .file-main', { hasText: 'big-history.md' }).click();
+      await page.click('#mdViewerCopy');
+      const bigRes = await page.evaluate(() => ({
+        toast: document.getElementById('toast')?.textContent || '',
+        copyPendingCalls: window.card107.copyPendingCalls,
+      }));
+      assert.equal(bigRes.toast, '文件 9.00 MB，超过复制上限 1 MB，请从已保存原文件打开');
+      assert.equal(bigRes.copyPendingCalls, 0);
+    }));
+
+    await t.test('107-5 B135 错误横幅跨关闭/切 Tab/打开下一份全清 + 保留进度/成功/当前文件错误', () => withPage({}, async (page) => {
+      // ① 关闭查看器清除错误横幅（#status 与 #mdViewerStatus）
+      await page.evaluate(() => { window.card107.pendingMode = 'no_pending'; });
+      await openExternalInPage(page, { name: 'err-first.md', text: '# err\n' });
+      await page.click('#mdViewerDownload');
+      await page.waitForFunction(() => document.getElementById('mdViewerStatus').classList.contains('error'), null, { timeout: 5000 });
+      const errBeforeClose = await page.evaluate(() => ({
+        s: document.getElementById('status').textContent,
+        v: document.getElementById('mdViewerStatus').textContent,
+      }));
+      assert.equal(errBeforeClose.v, '保存失败：文件已失效，请重新打开后再下载');
+      assert.doesNotMatch(errBeforeClose.s + errBeforeClose.v, /no pending file/);
+
+      await page.click('#mdViewerClose');
+      const afterClose = await page.evaluate(() => ({
+        s: document.getElementById('status').textContent,
+        sErr: document.getElementById('status').classList.contains('error'),
+        v: document.getElementById('mdViewerStatus').textContent,
+        vErr: document.getElementById('mdViewerStatus').classList.contains('error'),
+      }));
+      assert.equal(afterClose.s, '', '关闭查看器后 #status 仍残留旧错误：' + afterClose.s);
+      assert.equal(afterClose.sErr, false);
+      assert.equal(afterClose.v, '', '关闭查看器后 #mdViewerStatus 仍残留旧错误：' + afterClose.v);
+      assert.equal(afterClose.vErr, false);
+
+      // ② 切 Tab 清错（重复点当前 Tab 不清；真正切换才清；含 #searchPageStatus）
+      await page.evaluate(() => {
+        const s = document.getElementById('status');
+        s.textContent = '模拟错误';
+        s.className = 'error';
+        const sp = document.getElementById('searchPageStatus');
+        sp.textContent = '搜索错误';
+        sp.classList.add('error');
+      });
+      await page.click('#tab-convert');
+      assert.equal(await page.textContent('#status'), '模拟错误', '重复点击当前 Tab 不应误清错误');
+      await page.click('#tab-files');
+      const afterTab = await page.evaluate(() => ({
+        s: document.getElementById('status').textContent,
+        sErr: document.getElementById('status').classList.contains('error'),
+        sp: document.getElementById('searchPageStatus').textContent,
+        spErr: document.getElementById('searchPageStatus').classList.contains('error'),
+      }));
+      assert.equal(afterTab.s, '', '切 Tab 后 #status 仍残留错误：' + afterTab.s);
+      assert.equal(afterTab.sErr, false);
+      assert.equal(afterTab.sp, '', '切 Tab 后 #searchPageStatus 仍残留错误：' + afterTab.sp);
+      assert.equal(afterTab.spErr, false);
+
+      // ③ 打开下一份正常文件清旧错（不经关闭查看器/切 Tab）
+      await page.click('#tab-convert');
+      await page.setInputFiles('#fileInput', { name: '批量1.txt', mimeType: 'text/plain', buffer: Buffer.from('短内容\n') });
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 1, null, { timeout: 10000 });
+      await page.evaluate(() => {
+        const s = document.getElementById('status');
+        s.textContent = '上一份错误';
+        s.className = 'error';
+        const v = document.getElementById('mdViewerStatus');
+        v.textContent = '上一份错误';
+        v.className = 'md-viewer-status error';
+      });
+      await page.locator('#results .result-row .row-preview').click();
+      const afterNext = await page.evaluate(() => ({
+        s: document.getElementById('status').textContent,
+        sErr: document.getElementById('status').classList.contains('error'),
+        v: document.getElementById('mdViewerStatus').textContent,
+        vErr: document.getElementById('mdViewerStatus').classList.contains('error'),
+      }));
+      assert.equal(afterNext.s, '', '打开下一份正常文件后 #status 仍残留旧错误：' + afterNext.s);
+      assert.equal(afterNext.sErr, false);
+      assert.equal(afterNext.v, '', '打开下一份正常文件后 #mdViewerStatus 仍残留旧错误：' + afterNext.v);
+      assert.equal(afterNext.vErr, false);
+      await page.click('#mdViewerClose');
+
+      // ④ 当前文件错误（showExternalError 先 setStatus 再 openMarkdownViewer）必须仍可见
+      await page.evaluate(() => window.__doc2md.openExternal({ name: 'denied.md', error: 'no_access' }));
+      const curErr = await page.evaluate(() => ({
+        s: document.getElementById('status').textContent,
+        sErr: document.getElementById('status').classList.contains('error'),
+        v: document.getElementById('mdViewerStatus').textContent,
+        vErr: document.getElementById('mdViewerStatus').classList.contains('error'),
+        body: document.getElementById('mdViewerBody').textContent,
+      }));
+      assert.match(curErr.s, /无法读取该文件/, 'showExternalError 当前文件错误不应被误清（#status）');
+      assert.equal(curErr.sErr, true);
+      assert.match(curErr.v, /无法读取该文件/, '当前文件错误在 #mdViewerStatus 必须可见');
+      assert.equal(curErr.vErr, true);
+      assert.match(curErr.body, /无法读取该文件/);
+      await page.click('#mdViewerClose');
+
+      // ⑤ 不得误清正在进行的进度或无关成功提示
+      for (const nonErr of ['正在处理 2 个文件…', '完成：共 2 个文件。']) {
+        await page.evaluate((msg) => {
+          const s = document.getElementById('status');
+          s.textContent = msg;
+          s.className = '';
+        }, nonErr);
+        await page.locator('#results .result-row .row-preview').click();
+        await page.click('#mdViewerClose');
+        await page.click('#tab-files');
+        await page.click('#tab-convert');
+        assert.equal(await page.textContent('#status'), nonErr, '非错误状态被误清：' + nonErr);
+      }
+    }));
+
+    await t.test('107-6 B135 外部入口原文下载真实成功（字节/内容一致）+ 校验失败与失效错误可见', () => withPage({}, async (page) => {
+      const src = '# 原文下载核验\n中文 UTF-8 内容 107\nline 3\n';
+      const srcBytes = Buffer.byteLength(src, 'utf8');
+      await page.evaluate((raw) => {
+        window.card107.pendingText = raw;
+        window.card107.pendingMode = 'ok';
+        const s = document.getElementById('status');
+        s.textContent = '历史残留错';
+        s.className = 'error';
+      }, src);
+
+      await openExternalInPage(page, { name: 'ext-check.md', text: src, size: srcBytes, sizeKnown: true });
+      await page.click('#mdViewerDownload');
+      await page.waitForFunction(() => window.card107.writtenOriginals.length === 1, null, { timeout: 5000 });
+
+      const okState = await page.evaluate(() => ({
+        calls: window.card107.savePendingCalls,
+        written: window.card107.writtenOriginals[0],
+        viewerStatus: document.getElementById('mdViewerStatus').textContent,
+        viewerErr: document.getElementById('mdViewerStatus').classList.contains('error'),
+        toast: document.getElementById('toast')?.textContent || '',
+      }));
+      assert.equal(okState.calls, 1);
+      assert.equal(okState.written.text, src, '写出原文内容与源不一致');
+      assert.equal(okState.written.bytes, srcBytes, '写出字节数与源不一致');
+      assert.equal(okState.viewerErr, false);
+      assert.match(okState.viewerStatus, /已保存原文：ext-check\.md.*字节数校验通过/);
+      assert.match(okState.toast, /已保存原文：ext-check\.md/);
+
+      // 字节数校验不匹配必须报可见错误
+      await page.evaluate(() => { window.card107.pendingMode = 'short'; });
+      await page.click('#mdViewerDownload');
+      await page.waitForFunction(() => document.getElementById('mdViewerStatus').classList.contains('error'), null, { timeout: 5000 });
+      assert.match(await page.textContent('#mdViewerStatus'), /保存校验失败/);
+
+      // pending 失效仍须显示真实中文错误（不被隐藏/清除）
+      await page.evaluate(() => { window.card107.pendingMode = 'no_pending'; });
+      await page.click('#mdViewerDownload');
+      await page.waitForFunction(() => document.getElementById('mdViewerStatus').textContent.includes('文件已失效'), null, { timeout: 5000 });
+      assert.equal(await page.textContent('#mdViewerStatus'), '保存失败：文件已失效，请重新打开后再下载');
+      assert.equal(await page.evaluate(() => document.getElementById('mdViewerStatus').classList.contains('error')), true);
+
+      // 核对原生 Java savePendingOriginal 流式写出与错误码结构
+      const java = fs.readFileSync(nodePath.join(ROOT, 'android/app/src/main/java/io/github/sakuraqqq/doc2md/Doc2mdNativePlugin.java'), 'utf8');
+      const method = java.match(/public void savePendingOriginal\([^]*?\n    }/)?.[0] || '';
+      assert.match(method, /copyUriToDownloads\(/);
+      assert.match(method, /r\.put\("bytes", bytes\)/);
+      assert.match(method, /r\.put\("filename"/);
+      assert.match(method, /"no_pending_file"/);
+    }));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});

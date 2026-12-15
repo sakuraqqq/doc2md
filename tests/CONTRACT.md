@@ -1764,3 +1764,16 @@ line2
 | 105-5 | 再次保存时原文失效，提示重新打开。未知保存错误只显示中文操作建议，状态栏与浮层均不透传异常消息。 |
 | 105-6 | 使用 fflate 生成 XLSX，分别经 `xlsx-self` 和 `read-excel-file` 转换。LF、CRLF、CR 各生成一个 `<br>`，保留竖线转义和水平空白折叠。经 marked 与 DOMPurify 后表格仍为两行三列，每个数据格内分两行。 |
 | 105-7 | 系统返回依次消费当前菜单、对话框、查看器、搜索或非转换 Tab。根层退后台失败时显示中文提示并允许重试，回前台后列表仍在且可再次退后台。进程终止后不恢复会话列表。 |
+
+### 卡 107 批量保存附件与历史预览收口（`B143` / `B134` / `B135`）
+
+B143 批量保存改按「内嵌 `.md` 优先、`.zip` 兜底」处理带附件项（总资产 ≤ 20 MB 且均为 web 可显示图片时优先生成自包含 `.md`，超限、含 WMF/EMF 等不可内嵌资产或内嵌失败时自动回落含 `assets/` 原字节的 `.zip`；无附件项保持纯 `.md` 路径与原汇总文案），`#batchSave` 文案改为「全部保存」；经无 `btn`、无逐件震动的共享 helper 落盘，批量收尾震动 ≤ 1 次，失败项标 `error` 且不写裸 `.md`、不写 `row.savedMarkdown`。B134 在 `108dfc6` 基线上确认短历史文件复制闭环并补齐 4 行短文件完整剪贴板与 `copyPendingOriginal` 零调用回归断言。B135 新增按 `.error` 类精准清理的 `clearErrorStatus()`，挂接关闭查看器、真实切换 Tab、打开下一份无错文件三处，保留当前文件错误（含 `showExternalError` 时序）、进行中进度与无关成功提示，并实测验证外部入口 `savePendingOriginal` 原文下载成功与校验/失效分支。
+
+| 编号 | 断言 |
+|---|---|
+| 107-1 | `#batchSave` 文案为「全部保存」；合成小 PNG DOCX + 纯文本全选批量保存优先产出内嵌 data URI 的自包含 `.md`（零 `assets/` 断链、零 zip、震动仅 1 次、汇总区分内嵌 `.md`）；纯文本批量回归保持原汇总文案「已保存 2 个 .md 到「…」」。 |
+| 107-2 | WMF 不可内嵌附件、超 `embedMaxBytes` 限制、空图内嵌失败均自动回落含 `assets/` 的 `.zip`（解包 0 断链、原字节一致、不写 `row.savedMarkdown`、批量震动 1 次）；不可读资产两路皆败时记失败并置 `#status.error`、不写 `row.savedMarkdown`；Web 浏览器 `<a download>` 通道同口径产出内嵌 `.md` 与兜底 `.zip` 且零 TypeError。 |
+| 107-3 | 老 APK 无 `nativeBinaryPlugin` 时，批量保存中的纯文本与小图内嵌 `.md` 照常保存并记历史；触发 zip 兜底的 WMF 项可见失败（不静默写裸 `.md`、不记历史、`#status` 与 `#toast` 均报失败）。 |
+| 107-4 | 文件 Tab 打开 4 行短历史 `.md`（`079-share-check.md`）点「复制原文」：下载按钮保持隐藏，剪贴板拿到完整原文，不出现「文件过大/复制已取消」，且 `copyPendingOriginal` / `savePendingOriginal` 调用均为 0；9 MB `truncated` 对照仍报 1 MB 上限与已保存原文件提示。 |
+| 107-5 | 错误横幅在关闭查看器、真实切换 Tab（重复点当前 Tab 不清）、直接打开下一份无错文件三个时点全部清除（`#status`、`#mdViewerStatus`、`#searchPageStatus` 无旧错误、无 `no pending file`）；`showExternalError` 当前文件错误、非错误进度（「正在处理…」）与无关成功提示（「完成：共 2 个文件。」）均不被误清。 |
+| 107-6 | 外部入口打开小文本并点「下载原文」：`savePendingOriginal` 真实写出一致内容与字节数并显示校验通过提示；字节数不匹配报「保存校验失败」，`no_pending_file` 报中文失效提示且不被误清；Java `savePendingOriginal` 仍走 `copyUriToDownloads` 流式写盘与结构化错误码。 |
