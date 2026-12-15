@@ -70,3 +70,9 @@ Thumbs.db
 # 锚定到根目录，避免误伤 langs/ 下的正式资产（两者均已入库，ignore 规则对已跟踪文件无影响）
 /eng.traineddata
 /chi_sim.traineddata
+
+# --- 本地运行态与发布下载（2026-12-16 · 卡 109 同批卫生项）---
+#   .local/ : gh CLI 设备登录状态（state/gh/device-id）—— 凭据类，永不入库
+#   /release-dl/ : 维护者从 release-build artifact 下载的发布件（app-release.apk + SHA256SUMS.txt），只在本机核对用
+.local/
+/release-dl/
