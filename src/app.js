@@ -191,23 +191,28 @@ window.__doc2md = {
   },
 };
 
-function listenForAndroidBack() {
+async function listenForAndroidBack() {
   if (!isAndroidRuntime()) return;
   const app = window.Capacitor.Plugins?.App;
-  if (typeof app?.addListener !== 'function' || typeof app.exitApp !== 'function') return;
+  if (typeof app?.addListener !== 'function' || typeof app.minimizeApp !== 'function') return;
 
-  let exiting = false;
+  // minimizeApp 完成时可能仍有连续返回事件，等重新进入前台再解锁。
+  let minimizing = false;
   const onBack = () => {
-    if (exiting || back() !== 'exit') return;
-    exiting = true;
-    app.exitApp().catch(() => {
-      exiting = false;
-      setStatus('退出失败，请重试', true);
+    if (minimizing || back() !== 'exit') return;
+    minimizing = true;
+    app.minimizeApp().catch(() => {
+      minimizing = false;
+      setStatus('退到后台失败，请重试', true);
     });
   };
-  app.addListener('backButton', onBack).catch(() => setStatus('系统返回键接入失败，请重启应用', true));
+  // Android 注入桥直接返回监听句柄，await 同时兼容异步插件。
+  await app.addListener('appStateChange', ({ isActive }) => {
+    if (isActive) minimizing = false;
+  });
+  await app.addListener('backButton', onBack);
 }
-listenForAndroidBack();
+listenForAndroidBack().catch(() => setStatus('系统返回键接入失败，请重启应用', true));
 
 /* 卡 059（B018 / A7.6-A7）：系统「打开方式」——原生壳把 content:// 里的文本交过来。
  * 冷启动：原生侧先暂存（WebView 里的 JS 可能还没订阅，见卡面 §0 已知坑）⇒ 这里启动时主动取一次；

@@ -544,7 +544,7 @@ public class Doc2mdNativePlugin extends Plugin {
             sizeKnown = pendingSizeKnown;
         }
         if (uri == null) {
-            call.reject("no pending file");
+            call.reject("文件已失效，请重新打开后再下载", "no_pending_file");
             return;
         }
         new Thread(() -> {

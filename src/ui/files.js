@@ -467,6 +467,8 @@ function showHistoryMarkdown(rec, res, trigger) {
     text,
     raw: text,
     truncated: res.truncated === true,
+    size: rec.bytes,
+    sizeKnown: true,
     entry: 'files',
     fullText: true,
     defaultMode: 'preview',

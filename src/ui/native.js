@@ -20,6 +20,11 @@ export function nativeSavePlugin() {
   const p = nativePluginObject();
   return p && typeof p.saveText === 'function' ? p : null;
 }
+// 原生异常消息可能含内部细节，只展示已知错误码对应的提示。
+export function saveErrorMessage(error) {
+  if (error?.code === 'no_pending_file') return '保存失败：文件已失效，请重新打开后再下载';
+  return '保存失败，请检查存储空间后重试';
+}
 /** 卡 093（B121）：原生触觉反馈插件；不可用返回 null。判据 = 插件对象存在且 `haptic` 是函数。 */
 const HAPTIC_KEY = 'doc2md-haptic';
 export function nativeHapticPlugin() {

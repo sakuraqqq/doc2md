@@ -9323,6 +9323,7 @@ test('卡 079 返回层级与结果去向', async (t) => {
               App: {
                 async addListener(event, listener) { probe.listeners.push({ event, listener }); },
                 exitApp() { probe.exits += 1; return Promise.resolve(); },
+                async minimizeApp() { probe.minimizes = (probe.minimizes || 0) + 1; },
               },
               Doc2mdNative: {
                 async saveText({ filename, text }) {
@@ -9468,19 +9469,24 @@ test('卡 079 返回层级与结果去向', async (t) => {
       assert.equal(await tab(page), 'tab-convert');
     }));
 
-    await t.test('079-5 Android 监听只注册一次，非根不退出，根层连按只调用一次 exitApp', () => withPage(async (page) => {
+    await t.test('079-5 Android 返回与前台监听各一次，非根不退后台，根层每次前台只 minimizeApp 一次', () => withPage(async (page) => {
       const listeners = await page.evaluate(() => window.card079.listeners.map(({ event }) => event));
-      assert.deepEqual(listeners, ['backButton']);
+      assert.deepEqual(listeners.sort(), ['appStateChange', 'backButton']);
       await page.locator('#tab-settings').click();
-      const onBack = (n) => page.evaluate((count) => {
-        const [{ listener }] = window.card079.listeners;
+      const onBack = (n, active) => page.evaluate(([count, isActive]) => {
+        const events = Object.fromEntries(window.card079.listeners.map(({ event, listener }) => [event, listener]));
+        if (isActive !== undefined) events.appStateChange({ isActive });
+        const listener = events.backButton;
         for (let i = 0; i < count; i += 1) listener({});
-        return window.card079.exits;
-      }, n);
+        return window.card079.minimizes || 0;
+      }, [n, active]);
       assert.equal(await onBack(1), 0);
       assert.equal(await tab(page), 'tab-convert');
       assert.equal(await onBack(2), 1);
       assert.equal(await onBack(1), 1);
+      assert.equal(await onBack(1, false), 1);
+      assert.equal(await onBack(2, true), 2);
+      assert.equal(await page.evaluate(() => window.card079.exits), 0);
     }));
 
     await t.test('079-6 分享与打开复用各结果的已保存 .md，支持批量保存和关闭历史', () => withPage(async (page) => {
@@ -14276,4 +14282,175 @@ test('卡 104：发版前发布卫生（B071 关 Android Auto Backup + B070 删�
     const negNoEcho = java.replace(/public\s+void\s+echo\s*\(/, 'public void echoRemoved(');
     assert.ok(checkSelftestRemoved(negNoEcho).length > 0, '负例失效：删除 echo() 未被拦截');
   });
+});
+
+test('卡 105 复制和保存提示、xlsx 格内换行、Android 退后台', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    browser = await launchBrowser(await loadPlaywright());
+    const withPage = async (run) => {
+      const page = await browser.newPage({ reducedMotion: 'reduce' });
+      try {
+        await page.addInitScript(() => {
+          const probe = window.card105 = { events: {}, attempts: 0, exits: 0 };
+          window.Capacitor = {
+            getPlatform: () => 'android',
+            Plugins: {
+              App: {
+                // Android 注入的原生桥同步返回句柄，079-5 另测 Promise 形态。
+                addListener(event, listener) {
+                  probe.events[event] = listener;
+                  return { async remove() { delete probe.events[event]; } };
+                },
+                async exitApp() { probe.exits++; },
+                async minimizeApp() {
+                  if (++probe.attempts === 1) throw new Error('test failure');
+                },
+              },
+              Doc2mdNative: {},
+            },
+          };
+        });
+        await page.goto(server.base + '/index.html');
+        await run(page);
+      } finally {
+        await page.close();
+      }
+    };
+    const MB = 1024 * 1024;
+    const external = { name: 'original.md', text: 'preview', truncated: true, size: 8 * MB };
+    const tooLarge = '超过复制上限 1 MB，请用「下载原文」导出完整文件';
+    const status = (page) => page.locator('#mdViewerStatus').textContent();
+    await t.test('105-1 原生超限优先使用 bytes，其次可信大小，未知时不报前缀大小', () => withPage(async (page) => {
+      for (const [bytes, sizeKnown, prefix] of [[2.5 * MB, true, '文件 2.50 MB，'], [undefined, true, '文件 8.00 MB，'], [undefined, false, '']]) {
+        await page.evaluate((bytes) => {
+          window.Capacitor.Plugins.Doc2mdNative.copyPendingOriginal = async () => ({ copied: false, reason: 'too_large', bytes });
+        }, bytes);
+        await openExternalInPage(page, { ...external, sizeKnown, truncated: !bytes });
+        await page.click('#mdViewerCopy');
+        assert.equal(await status(page), prefix + tooLarge);
+      }
+    }));
+    await t.test('105-2 页面截断复制沿用可信大小与下载出口', () => withPage(async (page) => {
+      for (const sizeKnown of [true, false]) {
+        await openExternalInPage(page, { ...external, sizeKnown });
+        await page.click('#mdViewerCopy');
+        assert.equal(await page.textContent('#toast'), (sizeKnown ? '文件 8.00 MB，' : '') + tooLarge);
+      }
+    }));
+    await t.test('105-3 文件页截断复制与原文提示指向已保存原文件', () => withPage(async (page) => {
+      await page.evaluate(async (bytes) => {
+        window.Capacitor.Plugins.Doc2mdNative.readContentUri = async () =>
+          ({ ok: true, text: 'preview', truncated: true, bytes: 7 });
+        const h = window.__doc2md.history;
+        h.__reset();
+        h.__setBackend('memory', { json: '' });
+        await h.load();
+        await h.append({ name: 'saved.md', uri: 'content://media/results/saved', bytes, kind: 'md' });
+        await h.refresh();
+      }, 9 * MB);
+      await page.click('#tab-files');
+      await page.click('#filesList .file-main');
+      assert.equal(await page.isVisible('#mdViewerDownload'), false);
+      await page.click('#mdViewerCopy');
+      assert.equal(await page.textContent('#toast'), '文件 9.00 MB，超过复制上限 1 MB，请从已保存原文件打开');
+      await page.click('#mdViewerRaw');
+      const raw = await page.textContent('#mdViewerBody');
+      assert.match(raw, /从已保存原文件打开/);
+      assert.doesNotMatch(raw, /下载原文/);
+    }));
+    await t.test('105-4 savePendingOriginal 无 URI 时在原分支拒绝并返回结构化码', () => {
+      const java = fs.readFileSync(nodePath.join(ROOT, 'android/app/src/main/java/io/github/sakuraqqq/doc2md/Doc2mdNativePlugin.java'), 'utf8');
+      const method = java.match(/public void savePendingOriginal\([^]*?\n    }/)?.[0] || '';
+      const missing = method.match(/if\s*\(uri == null\)\s*\{([^}]+)}/)?.[1] || '';
+      assert.match(missing, /call\.reject\("[^"]+",\s*"no_pending_file"\);\s*return;/);
+      assert.doesNotMatch(method, /no pending file/);
+    });
+    await t.test('105-5 原文再次保存失效与未知保存错误均可见且不显示内部消息', () => withPage(async (page) => {
+      await openExternalInPage(page, { ...external, truncated: false });
+      await page.evaluate(() => {
+        const plugin = window.Capacitor.Plugins.Doc2mdNative;
+        let saved = false;
+        plugin.savePendingOriginal = async () => {
+          if (saved) throw Object.assign(new Error('no pending file'), { code: 'no_pending_file' });
+          saved = true;
+          return { bytes: 7, filename: 'original.md' };
+        };
+        plugin.saveText = async () => { throw new Error('internal detail'); };
+      });
+      await page.click('#mdViewerDownload');
+      assert.match(await status(page), /已保存原文/);
+      await page.click('#mdViewerDownload');
+      assert.equal(await status(page), '保存失败：文件已失效，请重新打开后再下载');
+      await page.evaluate(() => { delete window.Capacitor.Plugins.Doc2mdNative.savePendingOriginal; });
+      await page.click('#mdViewerDownload');
+      assert.equal(await status(page), '保存失败，请检查存储空间后重试');
+      assert.equal(await page.textContent('#toast'), await status(page));
+    }));
+    for (const backend of ['xlsx-self', 'read-excel-file']) {
+      await t.test('105-6 ' + backend + ' 格内换行经真实转换与预览后仍在同一格', () => withPage(async (page) => {
+        const parts = g8Parts({ dim: 'A1:C2', cellXfs: backend === 'xlsx-self' });
+        const rows = xlsxRow(1, [['A1', 'LF'], ['B1', 'CRLF'], ['C1', 'CR']]) +
+          xlsxRow(2, [['A2', 'one\ntwo'], ['B2', 'one\r\ntwo'], ['C2', 'a|b\rc  \td']]);
+        parts['xl/worksheets/sheet1.xml'] = parts['xl/worksheets/sheet1.xml'].replace(g8SheetRows(), rows);
+        const result = await page.evaluate(async (parts) => {
+          const F = window.fflate;
+          const zip = F.zipSync(Object.fromEntries(Object.entries(parts).map(([name, xml]) => [name, F.strToU8(xml)])));
+          const r = await window.__doc2md.convert(new File([zip], 'lines.xlsx'));
+          const calls = [];
+          // marked 的 parse 是只读 getter。在本页的副本上包装，仍调用原函数。
+          window.marked = { ...window.marked };
+          for (const [lib, key] of [[window.marked, 'parse'], [window.DOMPurify, 'sanitize']]) {
+            const fn = lib[key];
+            lib[key] = function (...args) { calls.push(key); return fn.apply(this, args); };
+          }
+          window.__doc2md.openExternal({ name: 'lines.md', text: r.markdown });
+          const table = document.querySelector('#mdViewerBody table');
+          const cells = [...table.querySelectorAll('td')].map((td) => [td.innerText, td.querySelectorAll('br').length]);
+          return { backend: r.meta.backend, md: r.markdown, calls, rows: table.rows.length, cells };
+        }, parts);
+        assert.equal(result.backend, backend);
+        assert.ok(result.md.includes('| one<br>two | one<br>two | a\\|b<br>c d |'), result.md);
+        assert.ok(result.calls.includes('parse') && result.calls.includes('sanitize'), result.calls.join(', '));
+        assert.equal(result.rows, 2);
+        assert.deepEqual(result.cells, [['one\ntwo', 1], ['one\ntwo', 1], ['a|b\nc d', 1]]);
+      }));
+    }
+    await t.test('105-7 Android 逐层返回、退后台失败可重试、回前台保留列表并可再次返回', () => withPage(async (page) => {
+      await page.setInputFiles('#fileInput', { name: 'keep.txt', mimeType: 'text/plain', buffer: Buffer.from('keep') });
+      await page.click('#results .row-menu-btn');
+      const back = () => page.evaluate(() => window.card105.events.backButton({}));
+      await back();
+      assert.equal(await page.isVisible('#actionSheet'), false);
+      await page.click('#tab-files');
+      await page.click('#filesSearchBtn');
+      await openExternalInPage(page, external);
+      await page.evaluate(() => document.querySelector('#resultErrorDialog').showModal());
+      for (const sel of ['#resultErrorDialog', '#mdViewer', '#searchPage']) {
+        assert.equal(await page.isVisible(sel), true);
+        await back();
+        assert.equal(await page.isVisible(sel), false);
+      }
+      await back();
+      assert.equal(await page.isVisible('#results .result-row'), true);
+      assert.equal(await page.evaluate(() => window.card105.attempts), 0);
+      await back();
+      assert.match(await page.textContent('#status'), /退.*后台失败，请重试/);
+      const counts = await page.evaluate(() => {
+        const p = window.card105;
+        const press = () => p.events.backButton({});
+        press(); press();
+        const retry = p.attempts;
+        p.events.appStateChange({ isActive: false });
+        p.events.appStateChange({ isActive: true });
+        press(); press();
+        return [retry, p.attempts, p.exits];
+      });
+      assert.deepEqual(counts, [2, 3, 0]);
+      assert.match(await page.textContent('#results'), /keep\.txt/);
+    }));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
 });

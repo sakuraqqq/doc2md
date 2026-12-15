@@ -1,7 +1,7 @@
 /* src/ui/save.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { buildDiagLog, diag } from './diag.js';
 import { anchorDownload, fmtSize } from './fmt.js';
-import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, NATIVE_SAVED, baseName, isNativeRuntime, nativeBinaryPlugin, nativeSavePlugin, triggerHaptic } from './native.js';
+import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, NATIVE_SAVED, baseName, isNativeRuntime, nativeBinaryPlugin, nativeSavePlugin, saveErrorMessage, triggerHaptic } from './native.js';
 import { nativeNotice, renderNotice, setStatus, showToast } from './notice.js';
 import { state as uiState } from './state.js';
 
@@ -61,8 +61,8 @@ async function persistMarkdown(text, fileName, mime, row) {
 /** 原生保存失败**不静默**（「静默无反应」正是本卡要治的病）⇒ 状态栏报错。
  * A10（第三轮）：原生壳里**同时**弹视口内浮层 —— 失败回话同样不能只留在页面顶部。
  * ⚠️ Web 侧**不加浮层**（本卡要求 Web 零变化；且浏览器路径本来就有自己的反馈）。 */
-function reportSaveError(e) {
-  const msg = '保存失败：' + (e && e.message ? e.message : e);
+export function reportSaveError(e) {
+  const msg = saveErrorMessage(e);
   diag('save', 'fail');
   setStatus(msg, true);
   if (isNativeRuntime()) showToast(msg, true);

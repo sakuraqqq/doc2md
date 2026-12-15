@@ -855,7 +855,7 @@ Z6-11 以 monochrome XML 整文件和五档前景 PNG 的 SHA256 作内容级冻
 | 079-2 | 切换原文后的两次返回依次关闭查看器和搜索，文件 Tab 保持激活。再返回转换 Tab，根层返回 `'exit'`。 |
 | 079-3 | 预览上叠加错误对话框，两次返回分别关闭对话框和预览。 |
 | 079-4 | 返回关闭清除历史确认框，记录与设置 Tab 保留。 |
-| 079-5 | Android 桥注册一个返回监听。非根层退出次数为零，根层连按退出次数为一。 |
+| 079-5 | Android 桥各注册一次 `backButton` 和 `appStateChange` 监听。非根层不退后台。根层连按只调用一次 `minimizeApp()`，回到前台后可再次调用，全程不调用 `exitApp()`。 |
 | 079-6 | 分享与打开各自使用目标结果的保存 URI，覆盖同名结果、批量保存和关闭历史。 |
 | 079-7 | 保存后缺 URI 时，两个动作都给出可见操作提示，桥调用次数为零。 |
 | 079-8 | Web 结果菜单保持原动作，浏览器后退事件保持菜单状态。 |
@@ -1752,3 +1752,15 @@ line2
 |---|---|
 | 104-B071-A1 | `android/app/src/main/AndroidManifest.xml`（剥离注释后）的 `<application>` 显式声明 `android:allowBackup="false"`，不含 `allowBackup="true"`、不新增 `android:dataExtractionRules` 与 `android:fullBackupContent`；负例改回 `true` 或删除属性必红。 |
 | 104-B070-A1 | `Doc2mdNativePlugin.java` 中 `SELFTEST`、`PREF_SELFTEST_DONE`、`doc2md-native-selftest`、`runSelftestOnce`、`SharedPreferences` 全部 0 命中，`load()` 不含写盘/自测调用，且保留 `@PluginMethod public void echo(PluginCall call)`；负例回填自测标识或删除 `echo()` 必红。 |
+
+### 卡 105 复制和保存提示、XLSX 格内换行、Android 退后台
+
+| 编号 | 断言 |
+|---|---|
+| 105-1 | 外部原文复制超限时优先显示原生 `bytes`，缺失时只使用 `sizeKnown === true` 的文件大小。未知大小时省略数值，保留 1 MB 上限与「下载原文」指引。 |
+| 105-2 | 页面复制遇到截断内容时，浮层采用相同的大小和出口规则。 |
+| 105-3 | 文件页按已保存记录的字节数提示超限。复制浮层与原文视图都引导用户从已保存原文件打开，下载按钮保持隐藏。 |
+| 105-4 | Android `savePendingOriginal` 在 URI 为空的分支以 `no_pending_file` 拒绝请求并返回。 |
+| 105-5 | 再次保存时原文失效，提示重新打开。未知保存错误只显示中文操作建议，状态栏与浮层均不透传异常消息。 |
+| 105-6 | 使用 fflate 生成 XLSX，分别经 `xlsx-self` 和 `read-excel-file` 转换。LF、CRLF、CR 各生成一个 `<br>`，保留竖线转义和水平空白折叠。经 marked 与 DOMPurify 后表格仍为两行三列，每个数据格内分两行。 |
+| 105-7 | 系统返回依次消费当前菜单、对话框、查看器、搜索或非转换 Tab。根层退后台失败时显示中文提示并允许重试，回前台后列表仍在且可再次退后台。进程终止后不恢复会话列表。 |
