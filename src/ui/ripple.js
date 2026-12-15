@@ -39,6 +39,8 @@ function spawnRipple(target, e) {
     if (cleaned) return;
     cleaned = true;
     rippleFinishers.delete(done);
+    span.classList.remove('ripple');
+    span.hidden = true;
     span.remove();
     endRippleHost(target);
   };

@@ -15010,3 +15010,318 @@ test('卡 107 批量保存附件与历史预览收口（B143/B134/B135）', asyn
     try { await browser?.close(); } finally { await server.close(); }
   }
 });
+
+test('卡 108 高频交互收口（B145/B146/B105）', async (t) => {
+  const server = await startServer(ROOT);
+  let browser;
+  try {
+    const chromium = await loadPlaywright();
+    browser = await launchBrowser(chromium);
+
+    const makePage = async (opts = {}) => {
+      const ctx = await browser.newContext({
+        viewport: opts.viewport || { width: 360, height: 800 },
+        deviceScaleFactor: opts.dpr || 1,
+      });
+      const page = await ctx.newPage();
+      await page.addInitScript(({ native }) => {
+        window.card108 = { clips: [], clipFail: false, saves: [], haptics: 0 };
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: {
+            writeText: async (txt) => {
+              if (window.card108.clipFail) throw new Error('denied');
+              window.card108.clips.push(txt);
+            },
+          },
+        });
+        if (native) {
+          window.Capacitor = {
+            getPlatform: () => 'android',
+            Plugins: {
+              Doc2mdNative: {
+                saveText: async ({ filename, text }) => {
+                  window.card108.saves.push({ filename, text });
+                  return { filename, bytes: new TextEncoder().encode(text).length, uri: 'content://media/card108/' + filename };
+                },
+                haptic: async () => { window.card108.haptics += 1; },
+              },
+            },
+          };
+        }
+      }, { native: opts.native !== false });
+      await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded', timeout: 15000 });
+      if (opts.native !== false) {
+        await page.evaluate(async () => {
+          const h = window.__doc2md.history;
+          h.__reset();
+          h.__setBackend('memory', { json: '' });
+          await h.load();
+        });
+      }
+      return { ctx, page };
+    };
+
+    const withPage = async (opts, run) => {
+      const { ctx, page } = await makePage(opts);
+      try { return await run(page); } finally { await ctx.close(); }
+    };
+
+    await t.test('108-1 B145 批量复制水波纹不残留、连点不误存「已复制」且 44px 热区不变', () => withPage({}, async (page) => {
+      await page.setInputFiles('#fileInput', [
+        { name: 'b145-a.txt', mimeType: 'text/plain', buffer: Buffer.from('Alpha content 108\n') },
+        { name: 'b145-b.txt', mimeType: 'text/plain', buffer: Buffer.from('Beta content 108\n') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 2, null, { timeout: 10000 });
+      await page.click('#selectAllBtn');
+      await page.waitForSelector('#batchBar:not([hidden])', { timeout: 5000 });
+
+      const measureBtn = () => page.evaluate(() => {
+        const btn = document.getElementById('batchCopy');
+        const bar = document.getElementById('batchBar');
+        const after = getComputedStyle(btn, '::after');
+        const btnRect = btn.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        const ripples = [...bar.querySelectorAll('.ripple')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            inBtn: btn.contains(el),
+            overflowsBar: r.left < barRect.left - 1 || r.right > barRect.right + 1 || r.top < barRect.top - 1 || r.bottom > barRect.bottom + 1,
+          };
+        });
+        return {
+          text: btn.textContent.trim(),
+          svgCount: btn.querySelectorAll('svg.ui-icon').length,
+          ripplesInBtn: btn.querySelectorAll('.ripple').length,
+          ripplesInBar: ripples.length,
+          anyOverflow: ripples.some((r) => r.overflowsBar),
+          btnHeight: btnRect.height,
+          afterTop: parseFloat(after.top),
+          afterBottom: parseFloat(after.bottom),
+          hitHeight: btnRect.height - parseFloat(after.top) - parseFloat(after.bottom),
+        };
+      });
+
+      const before = await measureBtn();
+      assert.equal(before.text, '复制内容');
+      assert.equal(before.svgCount, 1);
+      assert.ok(before.hitHeight >= 44, '初始 #batchCopy::after 热区不足 44px：' + JSON.stringify(before));
+
+      // 单次点击（真实 pointerdown → click 在 320ms 涟漪窗内触发 copyText）
+      await page.locator('#batchCopy').click();
+      await page.waitForFunction(() => document.getElementById('batchCopy').textContent.includes('已复制'), null, { timeout: 5000 });
+      await page.waitForTimeout(1650);
+
+      const afterOne = await measureBtn();
+      assert.equal(afterOne.ripplesInBtn, 0, '点击后 1.65s #batchCopy 内仍残留 .ripple：' + JSON.stringify(afterOne));
+      assert.equal(afterOne.ripplesInBar, 0, '点击后 1.65s #batchBar 内仍残留 .ripple：' + JSON.stringify(afterOne));
+      assert.equal(afterOne.anyOverflow, false, '水波纹不得溢出 #batchBar');
+      assert.equal(afterOne.text, '复制内容', '1.65s 后按钮文案未恢复原态：' + JSON.stringify(afterOne));
+      assert.equal(afterOne.svgCount, 1, '1.65s 后按钮图标数应保持 1：' + JSON.stringify(afterOne));
+
+      // 1.5s 内连点 2 次：不得把「已复制」存为原始态、不得叠加静态圆
+      await page.locator('#batchCopy').click();
+      await page.waitForTimeout(250);
+      await page.locator('#batchCopy').click();
+      await page.waitForTimeout(1700);
+
+      const afterDouble = await measureBtn();
+      assert.equal(afterDouble.ripplesInBtn, 0, '连点 2 次后仍残留 .ripple：' + JSON.stringify(afterDouble));
+      assert.equal(afterDouble.ripplesInBar, 0, '连点 2 次后 #batchBar 仍残留 .ripple：' + JSON.stringify(afterDouble));
+      assert.equal(afterDouble.text, '复制内容', '1.5s 内连点 2 次误将「已复制」存回原始态：' + JSON.stringify(afterDouble));
+      assert.equal(afterDouble.svgCount, 1, '连点 2 次后按钮图标异常：' + JSON.stringify(afterDouble));
+      assert.equal(afterDouble.afterTop, before.afterTop, '::after top 热区几何发生变化');
+      assert.equal(afterDouble.afterBottom, before.afterBottom, '::after bottom 热区几何发生变化');
+      assert.ok(afterDouble.hitHeight >= 44, '修复后 #batchCopy::after 热区不足 44px：' + JSON.stringify(afterDouble));
+    }));
+
+    await t.test('108-2 B146 查看器内 Toast 贴近 .md-viewer-foot 上方（8–24px），关闭查看器后普通/batchBar 避让不回归', () => withPage({ viewport: { width: 360, height: 800 }, dpr: 4 }, async (page) => {
+      await page.setInputFiles('#fileInput', [
+        { name: 'b146-doc.txt', mimeType: 'text/plain', buffer: Buffer.from('# 查看器 Toast 定位核验\n\n正文内容\n') },
+        { name: 'b146-doc2.txt', mimeType: 'text/plain', buffer: Buffer.from('# 第二份文档\n\n内容二\n') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 2, null, { timeout: 10000 });
+
+      const measureToast = () => page.evaluate(() => {
+        const box = (sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          const cs = getComputedStyle(el);
+          return {
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom),
+            height: Math.round(r.height),
+            width: Math.round(r.width),
+            display: cs.display,
+            hidden: el.hidden,
+          };
+        };
+        return {
+          vh: window.innerHeight,
+          toast: box('#toast'),
+          toastText: document.getElementById('toast')?.textContent || '',
+          foot: box('.md-viewer-foot'),
+          dropzone: box('#dropzone'),
+          nav: box('.navbar'),
+          batchBar: box('#batchBar'),
+        };
+      });
+
+      // 打开全屏查看器（底层 #dropzone 仍在 DOM 中且被 .md-viewer 覆盖）
+      await page.locator('#results .result-row .row-preview').first().click();
+      await page.waitForSelector('#mdViewer:not([hidden])', { timeout: 5000 });
+
+      // ① 复制成功 Toast
+      await page.click('#mdViewerCopy');
+      await page.waitForFunction(() => getComputedStyle(document.getElementById('toast') || document.body).display === 'block' && (document.getElementById('toast')?.textContent || '').includes('已复制'), null, { timeout: 5000 });
+      const copyGeo = await measureToast();
+      assert.ok(copyGeo.dropzone && copyGeo.dropzone.height > 0, '测试前置：底层 #dropzone 应处于被查看器覆盖态');
+      const copyGap = copyGeo.foot.top - copyGeo.toast.bottom;
+      assert.ok(copyGap >= 8 && copyGap <= 24, `查看器复制 Toast 距 .md-viewer-foot 顶边应为 8–24px，实际 gap=${copyGap}px（${JSON.stringify(copyGeo)}）`);
+      assert.ok(copyGeo.toast.top >= 8, 'Toast 顶边越界：' + JSON.stringify(copyGeo.toast));
+      assert.ok(copyGeo.toast.bottom > copyGeo.dropzone.top, '查看器内 Toast 不应被底层 #dropzone 顶高：' + JSON.stringify(copyGeo));
+
+      // ② 下载保存成功 Toast
+      await page.click('#mdViewerDownload');
+      await page.waitForFunction(() => (document.getElementById('toast')?.textContent || '').includes('已保存'), null, { timeout: 5000 });
+      const saveGeo = await measureToast();
+      const saveGap = saveGeo.foot.top - saveGeo.toast.bottom;
+      assert.ok(saveGap >= 8 && saveGap <= 24, `查看器保存 Toast 距 .md-viewer-foot 顶边应为 8–24px，实际 gap=${saveGap}px（${JSON.stringify(saveGeo)}）`);
+
+      // ③ 复制失败 Toast
+      await page.evaluate(() => {
+        window.card108.clipFail = true;
+        window.card108.origExec = document.execCommand;
+        document.execCommand = () => false;
+      });
+      await page.click('#mdViewerCopy');
+      await page.waitForFunction(() => (document.getElementById('toast')?.textContent || '').includes('复制失败'), null, { timeout: 5000 });
+      const failGeo = await measureToast();
+      const failGap = failGeo.foot.top - failGeo.toast.bottom;
+      assert.ok(failGap >= 8 && failGap <= 24, `查看器失败 Toast 距 .md-viewer-foot 顶边应为 8–24px，实际 gap=${failGap}px（${JSON.stringify(failGeo)}）`);
+
+      // ④ 关闭查看器后普通页面避让 #dropzone 与 .navbar 不回归
+      await page.click('#mdViewerClose');
+      await page.evaluate(() => {
+        window.card108.clipFail = false;
+        if (window.card108.origExec) document.execCommand = window.card108.origExec;
+      });
+      await clickRowMenuAction(page, page.locator('#results .result-row').first(), '下载 .md');
+      await page.waitForFunction(() => getComputedStyle(document.getElementById('toast') || document.body).display === 'block' && (document.getElementById('toast')?.textContent || '').includes('已保存'), null, { timeout: 5000 });
+      const normalGeo = await measureToast();
+      const obstacleTop = Math.min(normalGeo.dropzone.top, normalGeo.nav.top);
+      assert.ok(normalGeo.toast.bottom <= obstacleTop - 8, `普通页面 Toast 未避让 #dropzone/.navbar：${JSON.stringify(normalGeo)}`);
+
+      // ⑤ batchBar 打开场景避让 #batchBar 不回归
+      await page.click('#selectAllBtn');
+      await page.waitForSelector('#batchBar:not([hidden])', { timeout: 5000 });
+      await clickRowMenuAction(page, page.locator('#results .result-row').first(), '复制 Markdown');
+      await page.waitForFunction(() => getComputedStyle(document.getElementById('toast') || document.body).display === 'block' && (document.getElementById('toast')?.textContent || '').includes('已复制'), null, { timeout: 5000 });
+      const batchGeo = await measureToast();
+      assert.ok(batchGeo.toast.bottom <= batchGeo.batchBar.top - 8, `batchBar 场景 Toast 未避让 #batchBar：${JSON.stringify(batchGeo)}`);
+    }));
+
+    await t.test('108-3 B105 搜索态全选口径：仅作用于可见成功行、失败行永不选、隐藏行保持原态', () => withPage({}, async (page) => {
+      await page.setInputFiles('#fileInput', [
+        { name: 'alpha-one.txt', mimeType: 'text/plain', buffer: Buffer.from('ALPHA-ONE\n') },
+        { name: 'alpha-two.txt', mimeType: 'text/plain', buffer: Buffer.from('ALPHA-TWO\n') },
+        { name: 'beta-keep.txt', mimeType: 'text/plain', buffer: Buffer.from('BETA-KEEP\n') },
+        { name: 'alpha-bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7\nbroken\n%%EOF') },
+      ]);
+      await page.waitForFunction(() => document.querySelectorAll('#results .result-row').length === 4, null, { timeout: 15000 });
+
+      const readState = () => page.evaluate(() => {
+        const rows = [...document.querySelectorAll('#results .result-row')].map((el) => ({
+          name: el.querySelector('.name')?.textContent || '',
+          failed: el.classList.contains('failed'),
+          hidden: el.hidden,
+          checked: Boolean(el.querySelector('.row-select')?.checked),
+        }));
+        const sa = document.getElementById('selectAll');
+        return {
+          rows: Object.fromEntries(rows.map((r) => [r.name, r])),
+          selectAllChecked: sa.checked,
+          selectAllIndeterminate: sa.indeterminate,
+          selectAllBtn: document.getElementById('selectAllBtn').textContent.trim(),
+          selectedCount: document.getElementById('selectedCount').textContent.trim(),
+          batchCount: document.getElementById('batchCount').textContent.trim(),
+          batchHidden: document.getElementById('batchBar').hidden,
+        };
+      });
+
+      // 先在普通态预选 beta-keep.txt（验证隐藏行保留原选择）
+      await page.locator('#results .result-row', { hasText: 'beta-keep.txt' }).locator('.row-select').click();
+
+      // 进入全屏搜索并过滤 "alpha"（命中 alpha-one / alpha-two / alpha-bad；beta-keep 隐藏）
+      await page.click('#filesSearchBtn');
+      await page.waitForSelector('#searchPage:not([hidden])', { timeout: 5000 });
+      await page.fill('#searchPageInput', 'alpha');
+
+      const s0 = await readState();
+      assert.equal(s0.rows['beta-keep.txt'].hidden, true);
+      assert.equal(s0.rows['beta-keep.txt'].checked, true);
+      assert.equal(s0.rows['alpha-one.txt'].hidden, false);
+      assert.equal(s0.rows['alpha-bad.pdf'].hidden, false);
+      assert.equal(s0.rows['alpha-bad.pdf'].failed, true);
+      assert.equal(s0.selectedCount, '1');
+      assert.equal(s0.selectAllChecked, false);
+      assert.equal(s0.selectAllBtn, '全选');
+
+      // ① 搜索态点全选：只勾选可见成功行，失败行永不勾选，隐藏行保持已选
+      await page.click('#selectAllBtn');
+      const s1 = await readState();
+      assert.equal(s1.rows['alpha-one.txt'].checked, true, '可见成功行 alpha-one 应被全选');
+      assert.equal(s1.rows['alpha-two.txt'].checked, true, '可见成功行 alpha-two 应被全选');
+      assert.equal(s1.rows['alpha-bad.pdf'].checked, false, '失败行永不得被全选勾选');
+      assert.equal(s1.rows['beta-keep.txt'].checked, true, '隐藏行 beta-keep 应保持原已选态');
+      assert.equal(s1.selectedCount, '3');
+      assert.equal(s1.batchCount, '3');
+      assert.equal(s1.selectAllChecked, true);
+      assert.equal(s1.selectAllIndeterminate, false);
+      assert.equal(s1.selectAllBtn, '取消全选');
+
+      // ② 搜索态取消全选：只取消可见成功行，隐藏的 beta-keep 保持已选
+      await page.click('#selectAllBtn');
+      const s2 = await readState();
+      assert.equal(s2.rows['alpha-one.txt'].checked, false);
+      assert.equal(s2.rows['alpha-two.txt'].checked, false);
+      assert.equal(s2.rows['alpha-bad.pdf'].checked, false);
+      assert.equal(s2.rows['beta-keep.txt'].checked, true, '取消全选不得清掉隐藏的已选行');
+      assert.equal(s2.selectedCount, '1');
+      assert.equal(s2.batchCount, '1');
+      assert.equal(s2.batchHidden, false);
+      assert.equal(s2.selectAllChecked, false);
+      assert.equal(s2.selectAllBtn, '全选');
+
+      // ④ 此时批量复制按全部已选成功行统计（包含被查询隐藏的 beta-keep）
+      await page.click('#batchCopy');
+      await page.waitForFunction(() => window.card108.clips.length === 1, null, { timeout: 5000 });
+      const copied = await page.evaluate(() => window.card108.clips[0]);
+      assert.equal(copied.trim(), 'BETA-KEEP', '批量操作应包含所有已选成功行（含隐藏已选行）');
+
+      // ③ 清空查询后 #selectAll 状态与全量已选一致（1/3 成功行已选 ⇒ indeterminate）
+      await page.click('#searchPageClear');
+      const s3 = await readState();
+      assert.equal(s3.rows['beta-keep.txt'].hidden, false);
+      assert.equal(s3.selectedCount, '1');
+      assert.equal(s3.selectAllChecked, false);
+      assert.equal(s3.selectAllIndeterminate, true, '清空查询后 1/3 成功行已选，#selectAll 应为 indeterminate');
+      assert.equal(s3.selectAllBtn, '全选');
+
+      // 取消全部选择，验证 ⑤ 无命中成功行（仅命中失败行 / 0 命中）时全选不误选任何行
+      await page.click('#batchClose');
+      for (const query of ['alpha-bad', '不存在的查询108']) {
+        await page.fill('#searchPageInput', query);
+        await page.click('#selectAllBtn');
+        await page.click('#selectAll');
+        const sn = await readState();
+        assert.equal(sn.selectedCount, '0', `查询「${query}」无命中成功行时不得误选：${JSON.stringify(sn)}`);
+        assert.equal(sn.rows['alpha-bad.pdf'].checked, false, `查询「${query}」不得勾选失败行`);
+        assert.equal(sn.selectAllChecked, false, `查询「${query}」#selectAll 应保持未勾选`);
+      }
+    }));
+  } finally {
+    try { await browser?.close(); } finally { await server.close(); }
+  }
+});

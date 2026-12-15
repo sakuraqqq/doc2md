@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-15T11:59:57.573Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-15T16:55:52.214Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：55；函数总数：1491；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：55；函数总数：1495；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1491 个，超限 0 个。
+重构后当前：函数 1495 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -171,7 +171,7 @@
 | src/ui/files.js | batchDetailText | 570 | 7 | 6 |
 | src/ui/files.js | sessionReasonOf | 603 | 7 | 6 |
 | src/ui/files.js | recordAppendResult | 609 | 7 | 6 |
-| src/ui/notice.js | showToast | 125 | 7 | 6 |
+| src/ui/notice.js | showToast | 135 | 7 | 6 |
 | src/ui/save.js | isEmbeddableAsset | 93 | 7 | 6 |
 | src/ui/theme.js | resolveTheme | 59 | 7 | 6 |
 | src/xlsx.js | skipRPhBlock | 370 | 7 | 6 |
@@ -218,7 +218,7 @@
 | src/ocr-byo.js | requestVision | 320 | 6 | 7 |
 | src/pdf.js | groupRunsIntoLines | 214 | 6 | 7 |
 | src/pdf.js | monospaceFontsOf | 290 | 6 | 7 |
-| src/ui/notice.js | copyText | 185 | 6 | 7 |
+| src/ui/notice.js | copyText | 214 | 6 | 7 |
 | tools/apk-version-check.mjs | runMonotonicCli | 199 | 6 | 7 |
 | tools/baseline-check.mjs | compareDeliveryEntry | 272 | 6 | 7 |
 | tools/metrics.mjs | runSelftest | 623 | 6 | 7 |
@@ -267,8 +267,8 @@
 | src/ui/notice.js | renderNotice | 29 | 6 | 5 |
 | src/ui/results.js | closeRowMenu | 50 | 6 | 5 |
 | src/ui/ripple.js | spawnRipple | 25 | 6 | 5 |
-| src/ui/ripple.js | onRipplePointerDown | 61 | 6 | 5 |
-| src/ui/ripple.js | watchRippleReducedMotion | 70 | 6 | 5 |
+| src/ui/ripple.js | onRipplePointerDown | 63 | 6 | 5 |
+| src/ui/ripple.js | watchRippleReducedMotion | 72 | 6 | 5 |
 | src/ui/save.js | persistZip | 256 | 6 | 5 |
 | src/ui/save.js | downloadZip | 282 | 6 | 5 |
 | src/ui/tabs.js | updateNavMarker | 55 | 6 | 5 |
@@ -336,6 +336,7 @@
 | src/markdown-preview.js | advanceSegment | 472 | 5 | 5 |
 | src/ocr-byo.js | showPrivacy | 159 | 5 | 5 |
 | src/ui/notice.js | createSvgIcon | 14 | 5 | 5 |
+| src/ui/notice.js | toastBottomOffset | 107 | 5 | 5 |
 | src/ui/results.js | syncOrionStage | 114 | 5 | 5 |
 | src/ui/save.js | persistBatchWithAssets | 112 | 5 | 5 |
 | src/ui/save.js | buildZipBytes | 268 | 5 | 5 |
@@ -515,6 +516,7 @@
 | src/ui/fmt.js | durationText | 71 | 4 | 3 |
 | src/ui/native.js | triggerHaptic | 43 | 4 | 3 |
 | src/ui/native.js | isNativeRuntime | 67 | 4 | 3 |
+| src/ui/notice.js | isViewerOpen | 101 | 4 | 3 |
 | src/ui/results.js | finish | 28 | 4 | 3 |
 | src/ui/results.js | saveSelected | 189 | 4 | 3 |
 | src/ui/results.js | (anonymous) | 237 | 4 | 3 |
@@ -674,8 +676,7 @@
 | src/ui/native.js | setHapticEnabled | 37 | 3 | 2 |
 | src/ui/native.js | baseName | 93 | 3 | 2 |
 | src/ui/notice.js | clearIfError | 61 | 3 | 2 |
-| src/ui/notice.js | toastBottomOffset | 101 | 3 | 2 |
-| src/ui/notice.js | applyToastColors | 116 | 3 | 2 |
+| src/ui/notice.js | applyToastColors | 126 | 3 | 2 |
 | src/ui/results.js | (anonymous) | 34 | 3 | 2 |
 | src/ui/results.js | resetSheetVisualState | 45 | 3 | 2 |
 | src/ui/results.js | syncBatchActions | 65 | 3 | 2 |
@@ -849,7 +850,9 @@
 | src/ui/native.js | saveErrorMessage | 24 | 2 | 1 |
 | src/ui/native.js | isHapticEnabled | 34 | 2 | 1 |
 | src/ui/native.js | isAndroidRuntime | 71 | 2 | 1 |
-| src/ui/notice.js | (anonymous) | 158 | 2 | 1 |
+| src/ui/notice.js | (anonymous) | 168 | 2 | 1 |
+| src/ui/notice.js | isRippleNode | 196 | 2 | 1 |
+| src/ui/notice.js | flashCopiedButton | 200 | 2 | 1 |
 | src/ui/results.js | clearSheetSettleTimer | 20 | 2 | 1 |
 | src/ui/results.js | selectedSuccessRows | 42 | 2 | 1 |
 | src/ui/results.js | (anonymous) | 43 | 2 | 1 |
@@ -866,9 +869,9 @@
 | src/ui/results.js | (anonymous) | 496 | 2 | 1 |
 | src/ui/results.js | nextResultEnter | 520 | 2 | 1 |
 | src/ui/ripple.js | done | 38 | 2 | 1 |
-| src/ui/ripple.js | finishRipplesNow | 58 | 2 | 1 |
-| src/ui/ripple.js | onChange | 73 | 2 | 1 |
-| src/ui/ripple.js | initRipple | 77 | 2 | 1 |
+| src/ui/ripple.js | finishRipplesNow | 60 | 2 | 1 |
+| src/ui/ripple.js | onChange | 75 | 2 | 1 |
+| src/ui/ripple.js | initRipple | 79 | 2 | 1 |
 | src/ui/save.js | saveSingleMarkdown | 32 | 2 | 1 |
 | src/ui/save.js | reportSaveError | 64 | 2 | 1 |
 | src/ui/save.js | canEmbedAssets | 99 | 2 | 1 |
@@ -1189,14 +1192,15 @@
 | src/ui/fmt.js | (anonymous) | 64 | 1 | 0 |
 | src/ui/native.js | (anonymous) | 48 | 1 | 0 |
 | src/ui/notice.js | clearErrorStatus | 67 | 1 | 0 |
-| src/ui/notice.js | (anonymous) | 104 | 1 | 0 |
-| src/ui/notice.js | nativeNotice | 164 | 1 | 0 |
-| src/ui/notice.js | nextPaint | 172 | 1 | 0 |
-| src/ui/notice.js | (anonymous) | 173 | 1 | 0 |
-| src/ui/notice.js | (anonymous) | 174 | 1 | 0 |
-| src/ui/notice.js | preflightNotice | 178 | 1 | 0 |
-| src/ui/notice.js | (anonymous) | 181 | 1 | 0 |
-| src/ui/notice.js | (anonymous) | 215 | 1 | 0 |
+| src/ui/notice.js | (anonymous) | 114 | 1 | 0 |
+| src/ui/notice.js | nativeNotice | 174 | 1 | 0 |
+| src/ui/notice.js | nextPaint | 182 | 1 | 0 |
+| src/ui/notice.js | (anonymous) | 183 | 1 | 0 |
+| src/ui/notice.js | (anonymous) | 184 | 1 | 0 |
+| src/ui/notice.js | preflightNotice | 188 | 1 | 0 |
+| src/ui/notice.js | (anonymous) | 191 | 1 | 0 |
+| src/ui/notice.js | (anonymous) | 205 | 1 | 0 |
+| src/ui/notice.js | (anonymous) | 209 | 1 | 0 |
 | src/ui/results.js | selectedRows | 39 | 1 | 0 |
 | src/ui/results.js | (anonymous) | 40 | 1 | 0 |
 | src/ui/results.js | (anonymous) | 82 | 1 | 0 |

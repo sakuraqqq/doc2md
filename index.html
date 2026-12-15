@@ -4396,7 +4396,17 @@ ${xlsxRowsToMd(kept)}`);
     if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight) return null;
     return r.top;
   }
+  function isViewerOpen() {
+    const viewer = document.getElementById("mdViewer");
+    if (!viewer || viewer.hidden) return false;
+    const cs = getComputedStyle(viewer);
+    return cs.display !== "none" && cs.visibility !== "hidden";
+  }
   function toastBottomOffset() {
+    if (isViewerOpen()) {
+      const footTop = visibleObstacleTop(".md-viewer-foot");
+      return footTop === null ? 12 : Math.max(8, Math.round(window.innerHeight - footTop + 12));
+    }
     const tops = [".navbar", "#dropzone", "#batchBar"].map(visibleObstacleTop).filter((v) => v !== null);
     if (tops.length) return Math.max(8, Math.round(window.innerHeight - Math.min(...tops) + 12));
     const nav = document.querySelector(".navbar");
@@ -4469,6 +4479,24 @@ ${xlsxRowsToMd(kept)}`);
     preflightNotice(msg);
     await nextPaint();
   });
+  var copyRestoreState = /* @__PURE__ */ new WeakMap();
+  function isRippleNode(node) {
+    return node?.nodeType === 1 && node.classList?.contains("ripple");
+  }
+  function flashCopiedButton(btn) {
+    let state3 = copyRestoreState.get(btn);
+    if (state3) {
+      clearTimeout(state3.timer);
+    } else {
+      state3 = { nodes: [...btn.childNodes].filter((node) => !isRippleNode(node)), timer: null };
+      copyRestoreState.set(btn, state3);
+    }
+    renderNotice(btn, "\u5DF2\u590D\u5236", "check");
+    state3.timer = setTimeout(() => {
+      copyRestoreState.delete(btn);
+      btn.replaceChildren(...state3.nodes);
+    }, 1500);
+  }
   async function copyText(text, btn) {
     try {
       await navigator.clipboard.writeText(text);
@@ -4494,11 +4522,7 @@ ${xlsxRowsToMd(kept)}`);
       flashCopied(btn);
       return;
     }
-    const oldNodes = [...btn.childNodes];
-    renderNotice(btn, "\u5DF2\u590D\u5236", "check");
-    setTimeout(() => {
-      btn.replaceChildren(...oldNodes);
-    }, 1500);
+    flashCopiedButton(btn);
   }
 
   // src/ui/state.js
@@ -6796,6 +6820,8 @@ ${xlsxRowsToMd(kept)}`);
       if (cleaned) return;
       cleaned = true;
       rippleFinishers.delete(done);
+      span.classList.remove("ripple");
+      span.hidden = true;
       span.remove();
       endRippleHost(target);
     };

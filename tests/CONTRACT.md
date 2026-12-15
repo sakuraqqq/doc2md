@@ -1777,3 +1777,13 @@ B143 批量保存改按「内嵌 `.md` 优先、`.zip` 兜底」处理带附件�
 | 107-4 | 文件 Tab 打开 4 行短历史 `.md`（`079-share-check.md`）点「复制原文」：下载按钮保持隐藏，剪贴板拿到完整原文，不出现「文件过大/复制已取消」，且 `copyPendingOriginal` / `savePendingOriginal` 调用均为 0；9 MB `truncated` 对照仍报 1 MB 上限与已保存原文件提示。 |
 | 107-5 | 错误横幅在关闭查看器、真实切换 Tab（重复点当前 Tab 不清）、直接打开下一份无错文件三个时点全部清除（`#status`、`#mdViewerStatus`、`#searchPageStatus` 无旧错误、无 `no pending file`）；`showExternalError` 当前文件错误、非错误进度（「正在处理…」）与无关成功提示（「完成：共 2 个文件。」）均不被误清。 |
 | 107-6 | 外部入口打开小文本并点「下载原文」：`savePendingOriginal` 真实写出一致内容与字节数并显示校验通过提示；字节数不匹配报「保存校验失败」，`no_pending_file` 报中文失效提示且不被误清；Java `savePendingOriginal` 仍走 `copyUriToDownloads` 流式写盘与结构化错误码。 |
+
+### 卡 108 高频交互收口（`B145` / `B146` / `B105`）
+
+B145 在 `src/ui/notice.js` 的 `copyText()` 中抽出 `flashCopiedButton()`，快照按钮子节点时过滤 `.ripple`、用 `WeakMap` 缓存首次原始节点并清理前一次恢复计时器（防止 1.5s 内连点把「已复制」误存回原始态），同时 `src/ui/ripple.js` 的 `done()` 在 `span.remove()` 前清 `.ripple` 类并隐藏作兜底，保留 `#batchBar .batch-actions .btn::after` 44px 热区不变。B146 在 `toastBottomOffset()` 中检测全屏 `.md-viewer` 打开态，忽略被遮挡的底层 `.navbar`/`#dropzone`/`#batchBar`，按可见的 `.md-viewer-foot` 顶边留出 12px 间距（8–24px），关闭查看器后普通页面与批量条避让保持不变。B105 在 `main@4238476` 基线上确认搜索态全选/取消全选口径（只作用于当前命中可见成功行、失败行永不勾选、隐藏行保持原态、批量动作按全部已选成功行统计）已一致，不改动 `src/ui/results.js` 行为并补齐回归断言。
+
+| 编号 | 断言 |
+|---|---|
+| 108-1 | 在批量操作栏点 `#batchCopy`（真实 pointerdown → click 落在 320ms 涟漪窗内），1.65s 后按钮与 `#batchBar` 内 `.ripple` 数为 0、无溢出、恢复原始图标与「复制内容」文案；1.5s 内连点 2 次不叠加静态圆、不把「已复制」存回原始态；`#batchCopy::after` 44px 热区几何不变。 |
+| 108-2 | 360×800（DPR 4 / 1440×3200）打开全屏 `.md-viewer` 且底层 `#dropzone` 仍在 DOM 中，触发复制成功、保存成功、复制失败三种 Toast，均贴近 `.md-viewer-foot` 顶边（间隙 8–24px、不压 footer、不被底层 `#dropzone` 顶高）；关闭查看器后普通页面避让 `#dropzone`/`.navbar` 与 `#batchBar` 打开避让均不回归。 |
+| 108-3 | 混合成功与失败行进入全屏搜索：① 输入查询命中部分成功行与失败行，点 `#selectAllBtn` 只勾选可见成功行，失败行永不选，隐藏已选行不变；② 取消全选只取消可见成功行，隐藏已选行保留；③ 批量复制按全部已选成功行（含隐藏已选行）统计；④ 清空查询后 `#selectAll`（indeterminate）与全量已选一致；⑤ 仅命中失败行或 0 命中时点 `#selectAllBtn`/`#selectAll` 均不误选任何行。 |

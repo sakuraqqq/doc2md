@@ -98,7 +98,17 @@ function visibleObstacleTop(sel) {
   if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= window.innerHeight) return null;
   return r.top;
 }
+function isViewerOpen() {
+  const viewer = document.getElementById('mdViewer');
+  if (!viewer || viewer.hidden) return false;
+  const cs = getComputedStyle(viewer);
+  return cs.display !== 'none' && cs.visibility !== 'hidden';
+}
 function toastBottomOffset() {
+  if (isViewerOpen()) {
+    const footTop = visibleObstacleTop('.md-viewer-foot');
+    return footTop === null ? 12 : Math.max(8, Math.round(window.innerHeight - footTop + 12));
+  }
   const tops = ['.navbar', '#dropzone', '#batchBar']
     .map(visibleObstacleTop)
     .filter((v) => v !== null);
@@ -182,6 +192,25 @@ setPreflightHook(async (msg) => {
   preflightNotice(msg);
   await nextPaint();
 });
+const copyRestoreState = new WeakMap();
+function isRippleNode(node) {
+  return node?.nodeType === 1 && node.classList?.contains('ripple');
+}
+/** 文本按钮复制反馈：过滤瞬态 `.ripple` 节点、缓存首次原始子节点并清理前一次恢复计时器（卡 108 · B145）。 */
+function flashCopiedButton(btn) {
+  let state = copyRestoreState.get(btn);
+  if (state) {
+    clearTimeout(state.timer);
+  } else {
+    state = { nodes: [...btn.childNodes].filter((node) => !isRippleNode(node)), timer: null };
+    copyRestoreState.set(btn, state);
+  }
+  renderNotice(btn, '已复制', 'check');
+  state.timer = setTimeout(() => {
+    copyRestoreState.delete(btn);
+    btn.replaceChildren(...state.nodes);
+  }, 1500);
+}
 export async function copyText(text, btn) {
   try {
     await navigator.clipboard.writeText(text);
@@ -210,7 +239,5 @@ export async function copyText(text, btn) {
     flashCopied(btn);
     return;
   }
-  const oldNodes = [...btn.childNodes];
-  renderNotice(btn, '已复制', 'check');
-  setTimeout(() => { btn.replaceChildren(...oldNodes); }, 1500);
+  flashCopiedButton(btn);
 }
