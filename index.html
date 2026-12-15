@@ -1754,6 +1754,10 @@
     const p = nativePluginObject();
     return p && typeof p.saveText === "function" ? p : null;
   }
+  function saveErrorMessage(error) {
+    if (error?.code === "no_pending_file") return "\u4FDD\u5B58\u5931\u8D25\uFF1A\u6587\u4EF6\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u540E\u518D\u4E0B\u8F7D";
+    return "\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u7A7A\u95F4\u540E\u91CD\u8BD5";
+  }
   var HAPTIC_KEY = "doc2md-haptic";
   function nativeHapticPlugin() {
     const p = nativePluginObject();
@@ -3294,7 +3298,7 @@
   }
   function xlsxRowsToMd(rows) {
     if (!rows || rows.length === 0) return "\uFF08\u7A7A sheet\uFF09";
-    const esc = (s) => xlsxCellText(s).replace(/\|/g, "\\|").replace(/\s+/g, " ");
+    const esc = (s) => xlsxCellText(s).replace(/\|/g, "\\|").replace(/\r\n?|\n/g, "<br>").replace(/\s+/g, " ");
     return gfmTable(rows, esc);
   }
   var MS_PER_DAY = 864e5;
@@ -4555,7 +4559,7 @@ ${xlsxRowsToMd(kept)}`);
     return "anchor";
   }
   function reportSaveError(e) {
-    const msg = "\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e && e.message ? e.message : e);
+    const msg = saveErrorMessage(e);
     diag("save", "fail");
     setStatus(msg, true);
     if (isNativeRuntime()) showToast(msg, true);
@@ -5174,7 +5178,7 @@ ${xlsxRowsToMd(kept)}`);
     if (viewerState.truncated) {
       const box = document.createElement("div");
       box.className = "md-preview md-preview-error";
-      box.textContent = "\u5168\u6587\u672A\u52A0\u8F7D\uFF08\u6587\u4EF6\u8FC7\u5927\uFF09\u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6\uFF08\u590D\u5236\u4EC5\u652F\u6301 \u22641 MiB\uFF09\u3002";
+      box.textContent = "\u5168\u6587\u672A\u52A0\u8F7D\uFF08\u6587\u4EF6\u8FC7\u5927\uFF09\u2014\u2014 " + originalFileHint(viewerState.entry) + "\uFF08\u590D\u5236\u4E0A\u9650 1 MB\uFF09\u3002";
       mdViewerBody.appendChild(box);
       return;
     }
@@ -5295,7 +5299,7 @@ ${xlsxRowsToMd(kept)}`);
       plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" }).then((res) => {
         nativeNotice(NATIVE_SAVED + (res && res.filename || name));
         triggerHaptic();
-      }).catch((e) => setStatus("\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e && e.message ? e.message : e), true));
+      }).catch(reportSaveError);
       return;
     }
     anchorDownload(new Blob([text], { type: "text/plain;charset=utf-8" }), name);
@@ -5360,23 +5364,35 @@ ${xlsxRowsToMd(kept)}`);
     setStatus(truncated ? "\u5DF2\u6253\u5F00\uFF08\u5927\u6587\u4EF6\uFF1A\u4EC5\u9884\u89C8\u524D 4 Mi \u5B57\u7B26\uFF09\uFF1A" + name : "\u5DF2\u6253\u5F00\uFF1A" + name);
     return { ok: true, mode, truncated };
   }
+  function originalFileHint(entry) {
+    return entry === "files" ? "\u8BF7\u4ECE\u5DF2\u4FDD\u5B58\u539F\u6587\u4EF6\u6253\u5F00" : "\u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6";
+  }
+  function copyLimitMessage(state3, bytes) {
+    const size = bytes ?? (state3.sizeKnown ? state3.size : null);
+    const prefix = Number.isFinite(size) && size > 0 ? "\u6587\u4EF6 " + fmtSize2(size) + "\uFF0C" : "";
+    return prefix + "\u8D85\u8FC7\u590D\u5236\u4E0A\u9650 1 MB\uFF0C" + originalFileHint(state3.entry);
+  }
   function copyExternalOriginalNative() {
     const plugin = nativePluginObject();
     if (!plugin || typeof plugin.copyPendingOriginal !== "function") return false;
+    const state3 = viewerState;
     plugin.copyPendingOriginal().then((res) => {
+      if (viewerState !== state3) return;
       if (!res || !res.copied) {
-        setStatus("\u6587\u4EF6\u8FC7\u5927\uFF0C\u590D\u5236\u5DF2\u53D6\u6D88 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
+        setStatus(res?.reason === "too_large" ? copyLimitMessage(state3, res.bytes) : "\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
         return;
       }
       flashCopied(mdViewerCopy);
       triggerHaptic();
       setStatus(res.verified ? "\u5DF2\u590D\u5236\u539F\u6587\uFF08" + res.chars + " \u5B57\u7B26\uFF0C\u56DE\u8BFB\u6821\u9A8C\u901A\u8FC7\uFF09" : "\u590D\u5236\u540E\u56DE\u8BFB\u4E0D\u4E00\u81F4 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u590D\u6838", !res.verified, res.verified ? "check" : "");
-    }).catch(() => setStatus("\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true));
+    }).catch(() => {
+      if (viewerState === state3) setStatus("\u590D\u5236\u5931\u8D25 \u2014\u2014 \u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
+    });
     return true;
   }
   function copyViewerText() {
     if (viewerState.truncated) {
-      showToast("\u6587\u4EF6\u8FC7\u5927\uFF1A\u590D\u5236\u4EC5\u652F\u6301 \u22641 MiB\uFF0C\u8BF7\u7528\u300C\u4E0B\u8F7D\u539F\u6587\u300D\u5BFC\u51FA\u5B8C\u6574\u6587\u4EF6", true);
+      showToast(copyLimitMessage(viewerState), true);
       return;
     }
     const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
@@ -5404,7 +5420,7 @@ ${xlsxRowsToMd(kept)}`);
       setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
       return;
     }
-    plugin.savePendingOriginal().then(handleSavedOriginal).catch((e) => setStatus("\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e && e.message ? e.message : e), true));
+    plugin.savePendingOriginal().then(handleSavedOriginal).catch(reportSaveError);
   }
   function downloadViewerRaw() {
     if (!viewerState) return;
@@ -6443,6 +6459,8 @@ ${xlsxRowsToMd(kept)}`);
       text,
       raw: text,
       truncated: res.truncated === true,
+      size: rec.bytes,
+      sizeKnown: true,
       entry: "files",
       fullText: true,
       defaultMode: "preview"
@@ -8412,22 +8430,25 @@ ${p.text}
       normalizeRecord
     }
   };
-  function listenForAndroidBack() {
+  async function listenForAndroidBack() {
     if (!isAndroidRuntime()) return;
     const app = window.Capacitor.Plugins?.App;
-    if (typeof app?.addListener !== "function" || typeof app.exitApp !== "function") return;
-    let exiting = false;
+    if (typeof app?.addListener !== "function" || typeof app.minimizeApp !== "function") return;
+    let minimizing = false;
     const onBack = () => {
-      if (exiting || back() !== "exit") return;
-      exiting = true;
-      app.exitApp().catch(() => {
-        exiting = false;
-        setStatus("\u9000\u51FA\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5", true);
+      if (minimizing || back() !== "exit") return;
+      minimizing = true;
+      app.minimizeApp().catch(() => {
+        minimizing = false;
+        setStatus("\u9000\u5230\u540E\u53F0\u5931\u8D25\uFF0C\u8BF7\u91CD\u8BD5", true);
       });
     };
-    app.addListener("backButton", onBack).catch(() => setStatus("\u7CFB\u7EDF\u8FD4\u56DE\u952E\u63A5\u5165\u5931\u8D25\uFF0C\u8BF7\u91CD\u542F\u5E94\u7528", true));
+    await app.addListener("appStateChange", ({ isActive }) => {
+      if (isActive) minimizing = false;
+    });
+    await app.addListener("backButton", onBack);
   }
-  listenForAndroidBack();
+  listenForAndroidBack().catch(() => setStatus("\u7CFB\u7EDF\u8FD4\u56DE\u952E\u63A5\u5165\u5931\u8D25\uFF0C\u8BF7\u91CD\u542F\u5E94\u7528", true));
   function nativeOpenPlugin() {
     const cap = typeof window === "undefined" ? null : window.Capacitor;
     const plugins = cap && cap.Plugins;

@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-14T18:34:07.115Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-15T03:12:46.590Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：55；函数总数：1419；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：55；函数总数：1421；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1419 个，超限 0 个。
+重构后当前：函数 1421 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -31,16 +31,17 @@
 | tools/deploy-smoke.mjs | checkManifest | 112 | 10 | 12 |
 | src/ui/tabs.js | onNavKey | 238 | 10 | 11 |
 | src/xlsx.js | xlsxByLib | 924 | 10 | 11 |
+| src/ui/viewer.js | copyExternalOriginalNative | 246 | 10 | 10 |
 | src/xlsx.js | sigDigitsOf | 582 | 10 | 10 |
 | tools/measure-xlsx-peak.mjs | main | 276 | 10 | 10 |
 | tools/verify-release-online.mjs | main | 67 | 10 | 10 |
-| src/app.js | consumePendingOpen | 221 | 10 | 9 |
+| src/app.js | consumePendingOpen | 226 | 10 | 9 |
 | src/history-store.js | normalizeRecord | 81 | 10 | 9 |
 | src/ocr-byo.js | localV4 | 75 | 10 | 9 |
-| src/ui/files.js | keepDialogKey | 533 | 10 | 9 |
+| src/ui/files.js | keepDialogKey | 535 | 10 | 9 |
 | src/ui/tabs.js | swipeBlocked | 289 | 10 | 9 |
 | src/ui/tabs.js | endSwipe | 486 | 10 | 9 |
-| src/ui/viewer.js | openExternalDocument | 221 | 10 | 9 |
+| src/ui/viewer.js | openExternalDocument | 222 | 10 | 9 |
 | tools/baseline-check.mjs | runFromTap | 472 | 10 | 9 |
 | tools/race-060.mjs | (anonymous) | 223 | 10 | 9 |
 | src/ui/tabs.js | collectTabPanels | 171 | 9 | 14 |
@@ -64,12 +65,12 @@
 | src/convert.js | isOcrHash | 241 | 9 | 8 |
 | src/ocr-byo.js | byoEndpoint | 91 | 9 | 8 |
 | src/ui/files.js | wireSearchPage | 395 | 9 | 8 |
-| src/ui/files.js | recordHistory | 609 | 9 | 8 |
+| src/ui/files.js | recordHistory | 611 | 9 | 8 |
 | src/ui/notice.js | visibleObstacleTop | 81 | 9 | 8 |
 | src/ui/results.js | initResultsControls | 218 | 9 | 8 |
 | src/ui/results.js | onSheetTouchEnd | 389 | 9 | 8 |
 | src/ui/results.js | toggleRowMenu | 410 | 9 | 8 |
-| src/ui/viewer.js | handleSavedOriginal | 275 | 9 | 8 |
+| src/ui/viewer.js | handleSavedOriginal | 287 | 9 | 8 |
 | src/xlsx.js | areaLossWarning | 873 | 9 | 8 |
 | tools/apk-artifact-check.mjs | checkApkArtifact | 117 | 9 | 8 |
 | tools/css-guard.mjs | collect | 52 | 8 | 15 |
@@ -86,7 +87,7 @@
 | src/xlsx.js | cellToString | 627 | 8 | 9 |
 | tools/measure-xlsx-peak.mjs | measureTier | 234 | 8 | 9 |
 | src/docx.js | docxCollectWarnings | 300 | 8 | 8 |
-| src/ui/files.js | openMdRecord | 475 | 8 | 8 |
+| src/ui/files.js | openMdRecord | 477 | 8 | 8 |
 | src/ui/results.js | onSheetTouchMove | 375 | 8 | 8 |
 | src/ui/save.js | reportAssetFailures | 138 | 8 | 8 |
 | src/ui/tabs.js | syncTabButtons | 192 | 8 | 8 |
@@ -105,8 +106,8 @@
 | src/ui/results.js | scheduleSheetSettled | 25 | 8 | 7 |
 | src/ui/results.js | actOnSavedMarkdown | 279 | 8 | 7 |
 | src/ui/tabs.js | onSwipeMove | 441 | 8 | 7 |
-| src/ui/viewer.js | openMarkdownViewer | 110 | 8 | 7 |
-| src/ui/viewer.js | presentExternal | 205 | 8 | 7 |
+| src/ui/viewer.js | openMarkdownViewer | 111 | 8 | 7 |
+| src/ui/viewer.js | presentExternal | 206 | 8 | 7 |
 | src/xlsx.js | takeT | 384 | 8 | 7 |
 | src/xlsx.js | isBuiltinDateId | 543 | 8 | 7 |
 | tools/android-permission-audit.mjs | checkAndroidPermissions | 66 | 8 | 7 |
@@ -122,7 +123,7 @@
 | src/markdown-preview.js | forceInlineBoundary | 251 | 7 | 9 |
 | src/ui/save.js | saveZipNative | 159 | 7 | 9 |
 | src/ui/tabs.js | hasHorizontalScroller | 278 | 7 | 9 |
-| src/ui/viewer.js | downloadViewerRaw | 296 | 7 | 9 |
+| src/ui/viewer.js | downloadViewerRaw | 308 | 7 | 9 |
 | tools/baseline-check.mjs | reachabilityOf | 89 | 7 | 9 |
 | tools/deploy-smoke.mjs | checkSite | 135 | 7 | 9 |
 | src/docx.js | ommlEnclosingPara | 151 | 7 | 8 |
@@ -137,10 +138,12 @@
 | src/pdf.js | addGlyph | 69 | 7 | 7 |
 | src/ui/fmt.js | renderHighlightedText | 20 | 7 | 7 |
 | src/ui/save.js | downloadZip | 203 | 7 | 7 |
+| src/ui/viewer.js | (anonymous) | 252 | 7 | 7 |
 | src/xlsx.js | xlsxParseSheetStream | 677 | 7 | 7 |
 | tools/baseline-check.mjs | runCheck | 426 | 7 | 7 |
 | tools/deploy-smoke.mjs | checkOneRef | 86 | 7 | 7 |
 | tools/race-060.mjs | suiteSeed | 159 | 7 | 7 |
+| src/app.js | listenForAndroidBack | 194 | 7 | 6 |
 | src/convert.js | ocrOnce | 63 | 7 | 6 |
 | src/convert.js | unsupportedError | 215 | 7 | 6 |
 | src/history-store.js | fmtSize | 173 | 7 | 6 |
@@ -161,11 +164,10 @@
 | src/sniff.js | isGif | 243 | 7 | 6 |
 | src/ui/files.js | paintEmptyStates | 65 | 7 | 6 |
 | src/ui/files.js | closeSearchPage | 377 | 7 | 6 |
-| src/ui/files.js | sessionReasonOf | 586 | 7 | 6 |
-| src/ui/files.js | recordAppendResult | 592 | 7 | 6 |
+| src/ui/files.js | sessionReasonOf | 588 | 7 | 6 |
+| src/ui/files.js | recordAppendResult | 594 | 7 | 6 |
 | src/ui/notice.js | showToast | 114 | 7 | 6 |
 | src/ui/theme.js | resolveTheme | 59 | 7 | 6 |
-| src/ui/viewer.js | copyExternalOriginalNative | 238 | 7 | 6 |
 | src/xlsx.js | skipRPhBlock | 370 | 7 | 6 |
 | src/xlsx.js | formatNumericLiteral | 600 | 7 | 6 |
 | tools/audit-delivery.mjs | viaItem | 152 | 7 | 6 |
@@ -217,7 +219,6 @@
 | src/sniff.js | decodeText | 23 | 6 | 6 |
 | src/sniff.js | ctrlRatio | 273 | 6 | 6 |
 | src/ui/save.js | assetsTotalBytes | 258 | 6 | 6 |
-| src/ui/viewer.js | saveExternalText | 166 | 6 | 6 |
 | src/xlsx.js | findEocd | 21 | 6 | 6 |
 | src/xlsx.js | xlsxWorkbookMap | 174 | 6 | 6 |
 | src/xlsx.js | rowColCount | 809 | 6 | 6 |
@@ -226,8 +227,7 @@
 | tools/check-pages-allowlist.mjs | main | 69 | 6 | 6 |
 | tools/ci-step-guard-check.mjs | checkSteps | 120 | 6 | 6 |
 | tools/gen-icons.mjs | onTextLine | 67 | 6 | 6 |
-| src/app.js | listenForAndroidBack | 194 | 6 | 5 |
-| src/app.js | nativeOpenPlugin | 215 | 6 | 5 |
+| src/app.js | nativeOpenPlugin | 220 | 6 | 5 |
 | src/convert.js | ocrWarnings | 88 | 6 | 5 |
 | src/docx.js | ommlDelim | 99 | 6 | 5 |
 | src/docx.js | dstrikeAttrPlan | 204 | 6 | 5 |
@@ -248,11 +248,11 @@
 | src/ui/files.js | paintClear | 117 | 6 | 5 |
 | src/ui/files.js | verifyRecords | 269 | 6 | 5 |
 | src/ui/files.js | (anonymous) | 407 | 6 | 5 |
-| src/ui/files.js | openHistoryRecord | 486 | 6 | 5 |
-| src/ui/files.js | openClearDialog | 524 | 6 | 5 |
-| src/ui/files.js | toggleKeep | 554 | 6 | 5 |
-| src/ui/files.js | (anonymous) | 558 | 6 | 5 |
-| src/ui/files.js | wireHistoryControls | 646 | 6 | 5 |
+| src/ui/files.js | openHistoryRecord | 488 | 6 | 5 |
+| src/ui/files.js | openClearDialog | 526 | 6 | 5 |
+| src/ui/files.js | toggleKeep | 556 | 6 | 5 |
+| src/ui/files.js | (anonymous) | 560 | 6 | 5 |
+| src/ui/files.js | wireHistoryControls | 648 | 6 | 5 |
 | src/ui/notice.js | renderNotice | 29 | 6 | 5 |
 | src/ui/results.js | closeRowMenu | 50 | 6 | 5 |
 | src/ui/ripple.js | spawnRipple | 25 | 6 | 5 |
@@ -264,7 +264,7 @@
 | src/ui/tabs.js | activateTab | 211 | 6 | 5 |
 | src/ui/tabs.js | followSwipe | 363 | 6 | 5 |
 | src/ui/theme.js | nativeSystemBarsPlugin | 32 | 6 | 5 |
-| src/ui/viewer.js | renderViewerMode | 59 | 6 | 5 |
+| src/ui/viewer.js | renderViewerMode | 60 | 6 | 5 |
 | src/xlsx.js | zipEntryMeta | 96 | 6 | 5 |
 | src/xlsx.js | parseCellAt | 254 | 6 | 5 |
 | src/xlsx.js | extractInlineText | 420 | 6 | 5 |
@@ -357,14 +357,14 @@
 | src/ui/files.js | renderRecordRow | 218 | 5 | 4 |
 | src/ui/files.js | paintSessionResult | 288 | 5 | 4 |
 | src/ui/files.js | onSessionResultClick | 302 | 5 | 4 |
-| src/ui/files.js | confirmClear | 509 | 5 | 4 |
-| src/ui/files.js | (anonymous) | 511 | 5 | 4 |
-| src/ui/files.js | resetHistory | 575 | 5 | 4 |
-| src/ui/files.js | wireClearDialog | 653 | 5 | 4 |
+| src/ui/files.js | confirmClear | 511 | 5 | 4 |
+| src/ui/files.js | (anonymous) | 513 | 5 | 4 |
+| src/ui/files.js | resetHistory | 577 | 5 | 4 |
+| src/ui/files.js | wireClearDialog | 655 | 5 | 4 |
 | src/ui/fmt.js | truncatePreview | 48 | 5 | 4 |
 | src/ui/fmt.js | metaText | 78 | 5 | 4 |
 | src/ui/native.js | nativePluginObject | 14 | 5 | 4 |
-| src/ui/native.js | nativeBinaryPlugin | 50 | 5 | 4 |
+| src/ui/native.js | nativeBinaryPlugin | 55 | 5 | 4 |
 | src/ui/notice.js | noticeIconOf | 38 | 5 | 4 |
 | src/ui/results.js | syncSelectAll | 80 | 5 | 4 |
 | src/ui/results.js | copySelected | 170 | 5 | 4 |
@@ -376,12 +376,11 @@
 | src/ui/theme.js | onNativeThemeChanged | 97 | 5 | 4 |
 | src/ui/theme.js | themeOrigin | 125 | 5 | 4 |
 | src/ui/theme.js | switchTheme | 142 | 5 | 4 |
-| src/ui/viewer.js | applyViewerActions | 83 | 5 | 4 |
-| src/ui/viewer.js | restoreViewerFocus | 124 | 5 | 4 |
-| src/ui/viewer.js | closeMarkdownViewer | 134 | 5 | 4 |
-| src/ui/viewer.js | (anonymous) | 243 | 5 | 4 |
-| src/ui/viewer.js | saveNativeOriginal | 285 | 5 | 4 |
-| src/ui/viewer.js | initMarkdownViewer | 320 | 5 | 4 |
+| src/ui/viewer.js | applyViewerActions | 84 | 5 | 4 |
+| src/ui/viewer.js | restoreViewerFocus | 125 | 5 | 4 |
+| src/ui/viewer.js | closeMarkdownViewer | 135 | 5 | 4 |
+| src/ui/viewer.js | copyLimitMessage | 239 | 5 | 4 |
+| src/ui/viewer.js | initMarkdownViewer | 332 | 5 | 4 |
 | src/xlsx.js | decodeXmlEntity | 215 | 5 | 4 |
 | src/xlsx.js | takeRowUnit | 318 | 5 | 4 |
 | src/xlsx.js | elemAt | 363 | 5 | 4 |
@@ -435,7 +434,7 @@
 | src/ui/results.js | reportMarkdownAction | 268 | 4 | 4 |
 | src/ui/results.js | createResultRow | 556 | 4 | 4 |
 | src/ui/tabs.js | remainingLeaveDelay | 161 | 4 | 4 |
-| src/ui/viewer.js | renderViewerPreview | 25 | 4 | 4 |
+| src/ui/viewer.js | renderViewerPreview | 26 | 4 | 4 |
 | src/xlsx.js | parseRelsMap | 153 | 4 | 4 |
 | src/xlsx.js | parseNumFmtCodes | 519 | 4 | 4 |
 | tools/apk-artifact-check.mjs | firstDiff | 56 | 4 | 4 |
@@ -487,10 +486,10 @@
 | src/ui/files.js | (anonymous) | 397 | 4 | 3 |
 | src/ui/files.js | shareFailMessage | 420 | 4 | 3 |
 | src/ui/files.js | showHistoryMarkdown | 459 | 4 | 3 |
-| src/ui/files.js | closeClearDialog | 503 | 4 | 3 |
+| src/ui/files.js | closeClearDialog | 505 | 4 | 3 |
 | src/ui/fmt.js | durationText | 71 | 4 | 3 |
-| src/ui/native.js | triggerHaptic | 38 | 4 | 3 |
-| src/ui/native.js | isNativeRuntime | 62 | 4 | 3 |
+| src/ui/native.js | triggerHaptic | 43 | 4 | 3 |
+| src/ui/native.js | isNativeRuntime | 67 | 4 | 3 |
 | src/ui/results.js | finish | 28 | 4 | 3 |
 | src/ui/results.js | (anonymous) | 232 | 4 | 3 |
 | src/ui/results.js | removeResultRow | 257 | 4 | 3 |
@@ -500,7 +499,6 @@
 | src/ui/results.js | diagConvert | 587 | 4 | 3 |
 | src/ui/results.js | renderResult | 591 | 4 | 3 |
 | src/ui/save.js | exportDiagLog | 9 | 4 | 3 |
-| src/ui/save.js | reportSaveError | 64 | 4 | 3 |
 | src/ui/tabs.js | startMarkerSettling | 23 | 4 | 3 |
 | src/ui/tabs.js | initTabs | 248 | 4 | 3 |
 | src/ui/tabs.js | swipeRawGeometry | 323 | 4 | 3 |
@@ -511,10 +509,11 @@
 | src/ui/tabs.js | initSwipe | 537 | 4 | 3 |
 | src/ui/theme.js | reapplySystemTheme | 89 | 4 | 3 |
 | src/ui/theme.js | playReveal | 132 | 4 | 3 |
-| src/ui/viewer.js | resetViewerStatus | 104 | 4 | 3 |
-| src/ui/viewer.js | capPreviewText | 192 | 4 | 3 |
-| src/ui/viewer.js | copyViewerText | 258 | 4 | 3 |
-| src/ui/viewer.js | copyViewerRaw | 269 | 4 | 3 |
+| src/ui/viewer.js | resetViewerStatus | 105 | 4 | 3 |
+| src/ui/viewer.js | saveExternalText | 167 | 4 | 3 |
+| src/ui/viewer.js | capPreviewText | 193 | 4 | 3 |
+| src/ui/viewer.js | copyViewerText | 270 | 4 | 3 |
+| src/ui/viewer.js | copyViewerRaw | 281 | 4 | 3 |
 | src/xlsx.js | inflateEntry | 84 | 4 | 3 |
 | src/xlsx.js | entryStream | 120 | 4 | 3 |
 | src/xlsx.js | parseDate1904 | 167 | 4 | 3 |
@@ -560,7 +559,7 @@
 | tools/race-060.mjs | suiteStore | 143 | 4 | 3 |
 | tools/race-060.mjs | installIfNeeded | 201 | 4 | 3 |
 | src/pdf.js | glyphRun | 85 | 3 | 4 |
-| src/ui/viewer.js | syncViewerModeButtons | 52 | 3 | 4 |
+| src/ui/viewer.js | syncViewerModeButtons | 53 | 3 | 4 |
 | tools/gen-handoff-baseline.mjs | countOccurrences | 139 | 3 | 4 |
 | tools/privacy-gate.mjs | selfCleanCheck | 435 | 3 | 4 |
 | src/docx.js | ommlChild | 65 | 3 | 3 |
@@ -588,7 +587,7 @@
 | src/app.js | noteBusyResult | 37 | 3 | 2 |
 | src/app.js | endBusy | 46 | 3 | 2 |
 | src/app.js | (anonymous) | 125 | 3 | 2 |
-| src/app.js | onBack | 200 | 3 | 2 |
+| src/app.js | onBack | 201 | 3 | 2 |
 | src/convert.js | cjkLatin | 71 | 3 | 2 |
 | src/convert.js | guardError | 199 | 3 | 2 |
 | src/docx.js | docxSafeBase | 34 | 3 | 2 |
@@ -638,13 +637,13 @@
 | src/ui/files.js | loadPanelState | 258 | 3 | 2 |
 | src/ui/files.js | flashRow | 314 | 3 | 2 |
 | src/ui/files.js | shareMimeOf | 428 | 3 | 2 |
-| src/ui/files.js | saveSummary | 569 | 3 | 2 |
+| src/ui/files.js | saveSummary | 571 | 3 | 2 |
 | src/ui/fmt.js | fmtSize | 3 | 3 | 2 |
 | src/ui/fmt.js | makeEl | 86 | 3 | 2 |
 | src/ui/native.js | nativeSavePlugin | 19 | 3 | 2 |
-| src/ui/native.js | nativeHapticPlugin | 25 | 3 | 2 |
-| src/ui/native.js | setHapticEnabled | 32 | 3 | 2 |
-| src/ui/native.js | baseName | 88 | 3 | 2 |
+| src/ui/native.js | nativeHapticPlugin | 30 | 3 | 2 |
+| src/ui/native.js | setHapticEnabled | 37 | 3 | 2 |
+| src/ui/native.js | baseName | 93 | 3 | 2 |
 | src/ui/notice.js | toastBottomOffset | 90 | 3 | 2 |
 | src/ui/notice.js | applyToastColors | 105 | 3 | 2 |
 | src/ui/results.js | (anonymous) | 34 | 3 | 2 |
@@ -677,12 +676,11 @@
 | src/ui/theme.js | syncSystemBars | 37 | 3 | 2 |
 | src/ui/theme.js | storedTheme | 83 | 3 | 2 |
 | src/ui/theme.js | (anonymous) | 92 | 3 | 2 |
-| src/ui/viewer.js | renderViewerRaw | 36 | 3 | 2 |
-| src/ui/viewer.js | markdownNameOf | 99 | 3 | 2 |
-| src/ui/viewer.js | (anonymous) | 171 | 3 | 2 |
-| src/ui/viewer.js | (anonymous) | 175 | 3 | 2 |
-| src/ui/viewer.js | acceptExternalSeq | 185 | 3 | 2 |
-| src/ui/viewer.js | (anonymous) | 294 | 3 | 2 |
+| src/ui/viewer.js | renderViewerRaw | 37 | 3 | 2 |
+| src/ui/viewer.js | markdownNameOf | 100 | 3 | 2 |
+| src/ui/viewer.js | (anonymous) | 172 | 3 | 2 |
+| src/ui/viewer.js | acceptExternalSeq | 186 | 3 | 2 |
+| src/ui/viewer.js | saveNativeOriginal | 297 | 3 | 2 |
 | src/xlsx.js | normalizeSheetTarget | 195 | 3 | 2 |
 | src/xlsx.js | xlsxSheetNames | 203 | 3 | 2 |
 | src/xlsx.js | textPuller | 294 | 3 | 2 |
@@ -734,7 +732,8 @@
 | tools/race-060.mjs | (anonymous) | 231 | 3 | 2 |
 | tools/verify-release-online.mjs | fetchRaw | 55 | 3 | 2 |
 | src/app.js | (anonymous) | 115 | 2 | 1 |
-| src/app.js | (anonymous) | 233 | 2 | 1 |
+| src/app.js | (anonymous) | 210 | 2 | 1 |
+| src/app.js | (anonymous) | 238 | 2 | 1 |
 | src/bline.js | fetchTxt | 7 | 2 | 1 |
 | src/bline.js | (anonymous) | 7 | 2 | 1 |
 | src/bline.js | pdfWorkerUrl | 15 | 2 | 1 |
@@ -806,16 +805,17 @@
 | src/ui/files.js | highlightRecord | 320 | 2 | 1 |
 | src/ui/files.js | (anonymous) | 321 | 2 | 1 |
 | src/ui/files.js | showSearchPage | 361 | 2 | 1 |
-| src/ui/files.js | outdated | 477 | 2 | 1 |
-| src/ui/files.js | (anonymous) | 627 | 2 | 1 |
-| src/ui/files.js | (anonymous) | 639 | 2 | 1 |
-| src/ui/files.js | (anonymous) | 660 | 2 | 1 |
-| src/ui/files.js | initHistoryUI | 664 | 2 | 1 |
+| src/ui/files.js | outdated | 479 | 2 | 1 |
+| src/ui/files.js | (anonymous) | 629 | 2 | 1 |
+| src/ui/files.js | (anonymous) | 641 | 2 | 1 |
+| src/ui/files.js | (anonymous) | 662 | 2 | 1 |
+| src/ui/files.js | initHistoryUI | 666 | 2 | 1 |
 | src/ui/fmt.js | flashCopied | 60 | 2 | 1 |
 | src/ui/fmt.js | clearCopiedFlash | 66 | 2 | 1 |
 | src/ui/fmt.js | prefersReducedMotion | 94 | 2 | 1 |
-| src/ui/native.js | isHapticEnabled | 29 | 2 | 1 |
-| src/ui/native.js | isAndroidRuntime | 66 | 2 | 1 |
+| src/ui/native.js | saveErrorMessage | 24 | 2 | 1 |
+| src/ui/native.js | isHapticEnabled | 34 | 2 | 1 |
+| src/ui/native.js | isAndroidRuntime | 71 | 2 | 1 |
 | src/ui/notice.js | (anonymous) | 147 | 2 | 1 |
 | src/ui/results.js | clearSheetSettleTimer | 20 | 2 | 1 |
 | src/ui/results.js | selectedSuccessRows | 42 | 2 | 1 |
@@ -836,6 +836,7 @@
 | src/ui/ripple.js | onChange | 73 | 2 | 1 |
 | src/ui/ripple.js | initRipple | 77 | 2 | 1 |
 | src/ui/save.js | saveSingleMarkdown | 32 | 2 | 1 |
+| src/ui/save.js | reportSaveError | 64 | 2 | 1 |
 | src/ui/save.js | setEmbedMaxBytes | 242 | 2 | 1 |
 | src/ui/save.js | bytesToB64 | 243 | 2 | 1 |
 | src/ui/save.js | (anonymous) | 281 | 2 | 1 |
@@ -856,11 +857,13 @@
 | src/ui/tabs.js | finishSwipeMarker | 479 | 2 | 1 |
 | src/ui/tabs.js | (anonymous) | 548 | 2 | 1 |
 | src/ui/theme.js | (anonymous) | 115 | 2 | 1 |
-| src/ui/viewer.js | viewerActionsFor | 80 | 2 | 1 |
-| src/ui/viewer.js | normalizeExternalText | 159 | 2 | 1 |
-| src/ui/viewer.js | looksLikeMarkdown | 162 | 2 | 1 |
-| src/ui/viewer.js | showExternalError | 199 | 2 | 1 |
-| src/ui/viewer.js | onViewerKeydown | 315 | 2 | 1 |
+| src/ui/viewer.js | viewerActionsFor | 81 | 2 | 1 |
+| src/ui/viewer.js | normalizeExternalText | 160 | 2 | 1 |
+| src/ui/viewer.js | looksLikeMarkdown | 163 | 2 | 1 |
+| src/ui/viewer.js | showExternalError | 200 | 2 | 1 |
+| src/ui/viewer.js | originalFileHint | 236 | 2 | 1 |
+| src/ui/viewer.js | (anonymous) | 264 | 2 | 1 |
+| src/ui/viewer.js | onViewerKeydown | 327 | 2 | 1 |
 | src/xlsx.js | zipEntry | 113 | 2 | 1 |
 | src/xlsx.js | decodeXml | 220 | 2 | 1 |
 | src/xlsx.js | inRange | 359 | 2 | 1 |
@@ -935,11 +938,11 @@
 | src/app.js | (anonymous) | 134 | 1 | 0 |
 | src/app.js | embedMaxBytes | 156 | 1 | 0 |
 | src/app.js | embedMaxBytes | 157 | 1 | 0 |
-| src/app.js | (anonymous) | 203 | 1 | 0 |
-| src/app.js | (anonymous) | 208 | 1 | 0 |
-| src/app.js | (anonymous) | 243 | 1 | 0 |
-| src/app.js | (anonymous) | 251 | 1 | 0 |
-| src/app.js | (anonymous) | 252 | 1 | 0 |
+| src/app.js | (anonymous) | 204 | 1 | 0 |
+| src/app.js | (anonymous) | 215 | 1 | 0 |
+| src/app.js | (anonymous) | 248 | 1 | 0 |
+| src/app.js | (anonymous) | 256 | 1 | 0 |
+| src/app.js | (anonymous) | 257 | 1 | 0 |
 | src/convert.js | poorOcr | 83 | 1 | 0 |
 | src/convert.js | (anonymous) | 249 | 1 | 0 |
 | src/convert.js | (anonymous) | 260 | 1 | 0 |
@@ -1124,25 +1127,25 @@
 | src/ui/files.js | (anonymous) | 358 | 1 | 0 |
 | src/ui/files.js | (anonymous) | 401 | 1 | 0 |
 | src/ui/files.js | (anonymous) | 402 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 520 | 1 | 0 |
 | src/ui/files.js | (anonymous) | 522 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 566 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 583 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 595 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 647 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 648 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 648 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 524 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 568 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 585 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 597 | 1 | 0 |
 | src/ui/files.js | (anonymous) | 649 | 1 | 0 |
 | src/ui/files.js | (anonymous) | 650 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 650 | 1 | 0 |
 | src/ui/files.js | (anonymous) | 651 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 651 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 655 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 652 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 653 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 653 | 1 | 0 |
 | src/ui/files.js | (anonymous) | 657 | 1 | 0 |
-| src/ui/files.js | (anonymous) | 670 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 659 | 1 | 0 |
+| src/ui/files.js | (anonymous) | 672 | 1 | 0 |
 | src/ui/fmt.js | anchorDownload | 10 | 1 | 0 |
 | src/ui/fmt.js | (anonymous) | 18 | 1 | 0 |
 | src/ui/fmt.js | (anonymous) | 64 | 1 | 0 |
-| src/ui/native.js | (anonymous) | 43 | 1 | 0 |
+| src/ui/native.js | (anonymous) | 48 | 1 | 0 |
 | src/ui/notice.js | (anonymous) | 93 | 1 | 0 |
 | src/ui/notice.js | nativeNotice | 153 | 1 | 0 |
 | src/ui/notice.js | nextPaint | 161 | 1 | 0 |
@@ -1239,14 +1242,13 @@
 | src/ui/theme.js | (anonymous) | 135 | 1 | 0 |
 | src/ui/theme.js | (anonymous) | 140 | 1 | 0 |
 | src/ui/theme.js | (anonymous) | 152 | 1 | 0 |
-| src/ui/viewer.js | clearViewerBody | 14 | 1 | 0 |
-| src/ui/viewer.js | renderViewerError | 18 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 217 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 254 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 266 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 267 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 325 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 326 | 1 | 0 |
+| src/ui/viewer.js | clearViewerBody | 15 | 1 | 0 |
+| src/ui/viewer.js | renderViewerError | 19 | 1 | 0 |
+| src/ui/viewer.js | (anonymous) | 218 | 1 | 0 |
+| src/ui/viewer.js | (anonymous) | 278 | 1 | 0 |
+| src/ui/viewer.js | (anonymous) | 279 | 1 | 0 |
+| src/ui/viewer.js | (anonymous) | 337 | 1 | 0 |
+| src/ui/viewer.js | (anonymous) | 338 | 1 | 0 |
 | src/xlsx.js | centralEntryAt | 30 | 1 | 0 |
 | src/xlsx.js | (anonymous) | 88 | 1 | 0 |
 | src/xlsx.js | start | 124 | 1 | 0 |

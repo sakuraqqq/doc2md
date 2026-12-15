@@ -4,6 +4,7 @@ import { mdViewer, mdViewerBody, mdViewerClose, mdViewerCopy, mdViewerDownload, 
 import { anchorDownload, clearCopiedFlash, flashCopied, fmtSize, truncatePreview } from './fmt.js';
 import { NATIVE_SAVED, nativePluginObject, nativeSavePlugin, triggerHaptic } from './native.js';
 import { copyText, nativeNotice, setStatus, showToast } from './notice.js';
+import { reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
 
 /** 全屏 Markdown 查看器（卡 058 返工）：卡片只留「查看」，点开才渲染；原始态是只读 textarea。
@@ -38,7 +39,7 @@ function renderViewerRaw() {
     // A8b（卡 059 第三轮）：>4 Mi 字符时 raw 态不得拿截断文本冒充全文 —— 显式说明 + 指向下载。
     const box = document.createElement('div');
     box.className = 'md-preview md-preview-error';
-    box.textContent = '全文未加载（文件过大）—— 请用「下载原文」导出完整文件（复制仅支持 ≤1 MiB）。';
+    box.textContent = '全文未加载（文件过大）—— ' + originalFileHint(viewerState.entry) + '（复制上限 1 MB）。';
     mdViewerBody.appendChild(box);
     return;
   }
@@ -172,7 +173,7 @@ function saveExternalText(name, text) {
         nativeNotice(NATIVE_SAVED + ((res && res.filename) || name));
         triggerHaptic();
       })
-      .catch((e) => setStatus('保存失败：' + (e && e.message ? e.message : e), true));
+      .catch(reportSaveError);
     return;
   }
   anchorDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
@@ -232,17 +233,26 @@ export function openExternalDocument(payload) {
   setStatus(truncated ? '已打开（大文件：仅预览前 4 Mi 字符）：' + name : '已打开：' + name);
   return { ok: true, mode: mode, truncated: truncated };
 }
-/** 三 Tab + 外观 + 文件页空态的接线（模块顶层执行：bundle 注入 body 尾部，DOM 已就绪）
- * ⚠️ 拆成 initTabs / initTheme 三个小函数：合并写时 initShell 的圈复杂度 17（阈值 10）会被 metrics 判红。 */
+function originalFileHint(entry) {
+  return entry === 'files' ? '请从已保存原文件打开' : '请用「下载原文」导出完整文件';
+}
+function copyLimitMessage(state, bytes) {
+  // 原生无法查询总长时，size 可能只是读取的前缀长度。
+  const size = bytes ?? (state.sizeKnown ? state.size : null);
+  const prefix = Number.isFinite(size) && size > 0 ? '文件 ' + fmtSize(size) + '，' : '';
+  return prefix + '超过复制上限 1 MB，' + originalFileHint(state.entry);
+}
 /** C4：外部入口的原生剪贴板（≤1 MiB，写后回读自检）。返回 true = 已接手，调用方别再走通用复制。 */
 function copyExternalOriginalNative() {
   const plugin = nativePluginObject();
   if (!plugin || typeof plugin.copyPendingOriginal !== 'function') return false;
+  const state = viewerState;
   plugin
     .copyPendingOriginal()
     .then((res) => {
+      if (viewerState !== state) return;
       if (!res || !res.copied) {
-        setStatus('文件过大，复制已取消 —— 请用「下载原文」', true);
+        setStatus(res?.reason === 'too_large' ? copyLimitMessage(state, res.bytes) : '复制失败 —— 请用「下载原文」', true);
         return;
       }
       flashCopied(mdViewerCopy);
@@ -251,13 +261,15 @@ function copyExternalOriginalNative() {
         ? '已复制原文（' + res.chars + ' 字符，回读校验通过）'
         : '复制后回读不一致 —— 请用「下载原文」复核', !res.verified, res.verified ? 'check' : '');
     })
-    .catch(() => setStatus('复制失败 —— 请用「下载原文」', true));
+    .catch(() => {
+      if (viewerState === state) setStatus('复制失败 —— 请用「下载原文」', true);
+    });
   return true;
 }
 /** 页面内文本（转换 / 文件 Tab）：走通用复制，成功反馈 = 对勾 + 浮层（不写状态行，避免三套同现）。 */
 function copyViewerText() {
   if (viewerState.truncated) {
-    showToast('文件过大：复制仅支持 ≤1 MiB，请用「下载原文」导出完整文件', true);
+    showToast(copyLimitMessage(viewerState), true);
     return;
   }
   const text = viewerState.raw != null ? viewerState.raw : viewerState.text;
@@ -291,7 +303,7 @@ function saveNativeOriginal() {
   plugin
     .savePendingOriginal()
     .then(handleSavedOriginal)
-    .catch((e) => setStatus('保存失败：' + (e && e.message ? e.message : e), true));
+    .catch(reportSaveError);
 }
 function downloadViewerRaw() {
   if (!viewerState) return;

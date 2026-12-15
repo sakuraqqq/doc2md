@@ -472,7 +472,7 @@ function xlsxCellText(v) {
 }
 function xlsxRowsToMd(rows) {
   if (!rows || rows.length === 0) return '（空 sheet）';
-  const esc = (s) => xlsxCellText(s).replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+  const esc = (s) => xlsxCellText(s).replace(/\|/g, '\\|').replace(/\r\n?|\n/g, '<br>').replace(/\s+/g, ' ');
   return gfmTable(rows, esc);
 }
 
