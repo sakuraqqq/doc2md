@@ -1,7 +1,7 @@
-/* apk-version-check.mjs —— G3：APK 的版本号与产品版本**对齐**（卡 013 · 2026-09-21；卡 048 扩 R2-a/R2-b）
+/* apk-version-check.mjs —— G3：APK 的版本号与产品版本**对齐**（2026-09-21）
  *
- * 卡 013 核对合并后 manifest 的 versionName 和 package.json 的 version。
- * 卡 048 还检查 versionCode = major*10000 + minor*100 + patch（R2-a），并要求版本号递增（R2-b）。
+ * 核对合并后 manifest 的 versionName 和 package.json 的 version。
+ * 还检查 versionCode = major*10000 + minor*100 + patch（R2-a），并要求版本号递增（R2-b）。
  * 未指定 --prev-version 时，从 v* 标签中选取 versionCode 小于当前值的最大者。
  * 没有符合条件的标签时，R2-b 打印原因后放行。
  *
@@ -39,7 +39,7 @@ export const DEFAULT_MERGED_MANIFEST = path.join(
 export const DEFAULT_PACKAGE_JSON = path.join(ROOT, 'package.json');
 
 /**
- * 卡 048 / R1 的**唯一公式**：`versionCode = major*10000 + minor*100 + patch`（每段 ≤ 99）。
+ * `versionCode = major*10000 + minor*100 + patch`（每段 ≤ 99）。
  * ⚠️ `build.gradle` 的 `doc2mdVersionCode` 是**同一公式的另一份实现**（Groovy 侧，构建期用）；
  *    本函数是守卫侧的实现 ⇒ 两侧独立写、喂同一批算例自测（`tools/android-guard-selftest.mjs`）。
  * @returns {{code:number}|{why:string}}
@@ -169,7 +169,7 @@ export function checkApkVersion(opts = {}) {
       artifact,
     };
   }
-  // 卡 048 / R2-a：产物侧 versionCode 必须 == f(package.json.version)
+  // R2-a：产物侧 versionCode 必须 == f(package.json.version)
   const codeCheck = checkArtifactVersionCode(artifact, prod.version);
   if (!codeCheck.ok) return { ok: false, why: `R2-a ${codeCheck.why}`, ...base, product: prod.version, artifact };
   return { ok: true, ...base, product: prod.version, artifact, wantCode: codeCheck.want };

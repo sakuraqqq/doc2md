@@ -1,4 +1,4 @@
-/* worker 脚本从同源 vendor 目录按需加载，减小首屏体积（T9′，DD-15）。 */
+/* worker 脚本从同源 vendor 目录按需加载，减小首屏体积。 */
 const BLINE = (() => {
   const fetchTxt = (p) => fetch(p).then((r) => {
     if (!r.ok) throw new Error('资源加载失败 ' + p + ' (HTTP ' + r.status + ')');

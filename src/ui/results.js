@@ -1,4 +1,3 @@
-/* src/ui/results.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { diag } from './diag.js';
 import { $, actionSheet, actionSheetBackdrop, actionSheetList, actionSheetPanel, actionSheetTitle, batchBar, batchClose, batchCopy, batchCount, batchSave, batchSpacer, fileInput, hintEl, pickBtn, pickerTitle, resultsCount, resultsEl, resultsPanel, searchInput, selectAllBtn, selectAllEl, selectedCountEl } from './dom.js';
 import { makeEl, metaText, prefersReducedMotion, renderHighlightedText, truncatePreview } from './fmt.js';
@@ -8,7 +7,7 @@ import { downloadEmbeddedMarkdown, downloadMarkdown, downloadZip, saveAllArtifac
 import { state as uiState } from './state.js';
 import { openMarkdownViewer } from './viewer.js';
 
-/** 转换结果列表状态（卡 058 返工 R2）：行 = 数据模型；选择状态按行 id 清理。 */
+/** 按结果行 id 清理选择状态。 */
 export const resultRows = [];
 let nextRowId = 1;
 let batchCopyPending = false;
@@ -46,7 +45,7 @@ function resetSheetVisualState() {
   if (actionSheetPanel) actionSheetPanel.style.transform = '';
   if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = '';
 }
-/** 唯一关闭与焦点归还入口（卡 090 重构：统一 Esc / 遮罩 / 下滑 / back / 重复点击触发器五处路径）。 */
+/** Esc、遮罩、下滑、返回和再次点击触发器都从这里关闭并归还焦点。 */
 export function closeRowMenu(restoreFocus = false) {
   if (!uiState.openRowMenu) return;
   const { btn } = uiState.openRowMenu;
@@ -110,7 +109,7 @@ function playSextantIgnite(stage) {
   stage.classList.add('is-igniting');
   sextantIgniteTimer = setTimeout(() => stage.classList.remove('is-igniting'), 1150);
 }
-/** 卡 089 · A2/A3：结果态触发页眉「星位刻度盘」一次性点亮动效（空态 .art 留在 body 不迁移） */
+/** 结果态触发页眉「星位刻度盘」一次性点亮动效（空态 .art 留在 body 不迁移） */
 function syncOrionStage(hasResults) {
   const entering = hasResults && !lastHasResults;
   lastHasResults = hasResults;
@@ -129,14 +128,13 @@ export function updateResultsChrome() {
   const hasResults = resultRows.length > 0;
   resultsPanel.hidden = !hasResults;
   uiState.paintSessionResult();
-  /* #hint 恒隐藏（元素保留：app.js 仍 import hintEl 并在启动时置 none）。
-   * 卡 069 · R5 起首页不再有「上次转换」块 ⇒ 这里也不再按 hasResults 收起任何 sect。 */
+  /* #hint 始终隐藏。保留元素供 app.js 在启动时设置 display。 */
   hintEl.style.display = 'none';
   document.body.classList.toggle('has-results', hasResults);
   syncOrionStage(hasResults);
   paintSearchChrome();
   if (pickerTitle) pickerTitle.textContent = hasResults ? '继续添加文档' : '选择文档';
-  /* 卡 068 · A3：有结果后主按钮文案与「继续添加」一致（同一颗 primary） */
+  /* 有结果后主按钮文案与「继续添加」一致（同一颗 primary） */
   if (pickBtn) pickBtn.textContent = hasResults ? '继续添加文档' : '选择文件';
   resultsCount.textContent = '已完成 ' + resultRows.length + ' 个文件';
   syncSelectAll();
@@ -308,7 +306,7 @@ async function actOnSavedMarkdown(row, action) {
   }
   reportMarkdownAction(res, verb, name);
 }
-/** 结果行共用菜单项（卡 090 迁入全局单例 #actionSheet，数据与文案零改动）。 */
+/** 各结果行共用 #actionSheet。 */
 function buildRowMenuItems(row) {
   const nodes = [];
   const add = (label, fn, cls) => {
@@ -472,7 +470,7 @@ function makeRowBody(row) {
     ta.setAttribute('aria-hidden', 'true');
     body.appendChild(ta);
   } else {
-    /* 卡 089 · A6：失败卡展开第三行（暗红描边/红字，复用线性 SVG 警告图标，不含成功文案） */
+    /* 失败卡展开第三行（暗红描边/红字，复用线性 SVG 警告图标，不含成功文案） */
     appendRowNotice(body, 'warnings row-error', row.result.error);
   }
   if (row.result.meta.warnings && row.result.meta.warnings.length) {
@@ -498,7 +496,7 @@ function wireResultRow(row, card, head) {
     openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, card);
   });
 }
-/* ── 卡 070 · R5：列表错峰入场 ─────────────────────────────────────────────
+/* 列表错峰入场 ─────────────────────────────────────────────
  * 相邻 30ms、封顶 150ms；每行延迟按「本批起点」折算，整批最晚 400ms 收尾。
  * 只给新行加类（按 id 去重）；文件行按记录 id 只播一次，再次进页不重播（防卡片闪）。 */
 const ROW_ENTER_MS = 240;
@@ -531,7 +529,7 @@ function syncResultEnterClock(rows) {
     }
   }
 }
-/** 卡 087 · A6：每完成一份即插卡，确保「已完成数」与可见结果卡数同源（不再等整批备齐才插）。 */
+/** 每完成一份就插入一张卡，让「已完成数」和可见卡片数保持一致。 */
 function queueResultEnter(el, enter) {
   const { batch, index } = enter;
   markRowEnter(el, index, batch);

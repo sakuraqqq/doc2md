@@ -1,4 +1,4 @@
-/* src/ui/state.js —— UI 跨模块共享状态与无环钩子槽（卡 092 · 零 import / 零函数） */
+/* UI 模块共享状态。这里不导入各模块，避免循环依赖。 */
 export const state = {
   openRowMenu: null,
   activeTabName: 'convert',

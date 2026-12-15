@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tools/gen-handoff-baseline.mjs
 //
-// 卡 031：把 docs/HANDOFF-主开发线.md 顶部的「现值快照」改造成
+// 把 docs/HANDOFF-主开发线.md 顶部的「现值快照」改造成
 //         由 docs/BASELINE.json 驱动的【生成块】—— 使那段数字在结构上无法漂移。
 //
 // ── 为什么是"生成"而不是"降指针" ──────────────────────────────

@@ -1,4 +1,4 @@
-/* 转换历史（卡 060，2026-10-22）。原生端用应用私有目录下的 doc2md-history.json，
+/* 转换历史（2026-10-22）。原生端用应用私有目录下的 doc2md-history.json，
  * 不依赖 SQLite、Room 或 localStorage。浏览器不保存历史。
  * schema v1 = { schemaVersion:1, keepHistory:boolean, records:[{id,name,uri,bytes,mime,kind,createdAt}] }
  * kind 为 md 或 zip，createdAt 是毫秒时间戳。文件可能重名，记录用创建时生成的 UUID v4 标识。
@@ -21,7 +21,7 @@ let loadError = null;
 let support = { supported: false, sdkInt: 0, reason: 'web' };
 let supportOverride = null;
 
-/** 新建历史默认开启记录（schema v1，A9）。 */
+/** 新建历史默认开启记录（schema v1）。 */
 export function emptyState() {
   return { schemaVersion: SCHEMA_VERSION, keepHistory: true, records: [] };
 }
@@ -109,7 +109,7 @@ export function parseState(text) {
   const obj = safeParse(text);
   if (!obj) return { ok: false, error: 'corrupt' };
   if (obj.schemaVersion !== SCHEMA_VERSION) return { ok: false, error: 'schema' };
-  // F8：缺失、字符串 "false" 和数字 0 都算损坏，不能默认成 true。
+  // 缺失、字符串 "false" 和数字 0 都算损坏，不能默认成 true。
   if (typeof obj.keepHistory !== 'boolean') return { ok: false, error: 'corrupt' };
   if (!Array.isArray(obj.records)) return { ok: false, error: 'corrupt' };
   const records = collectRecords(obj.records);
@@ -206,7 +206,7 @@ const memoryBackend = {
   },
   load: async () => ({ ok: true, json: memoryBackend.json || '' }),
   save: async (json) => {
-    // 测试用：模拟慢写（F1 并发回归用；真实后端走原生 IPC）
+    // 测试用：模拟慢写（并发回归用；真实后端走原生 IPC）
     if (memoryBackend.delayMs > 0) {
       await new Promise((resolve) => {
         setTimeout(resolve, memoryBackend.delayMs);
@@ -284,7 +284,7 @@ export function __setBackend(kind, opts) {
   const o = opts || {};
   if (kind === 'memory') {
     applyMemoryOptions(o);
-    // A11 测试缝：强制 simulate API 24–28 / 浏览器这类「不支持」的系统。
+    // 测试用：模拟 API 24–28 / 浏览器这类「不支持」的系统。
     supportOverride = supportOverrideOf(o);
     backend = memoryBackend;
     backendKind = 'memory';
@@ -323,7 +323,7 @@ function emptyLoadResult(error) {
   return { ok: false, error, state: snapshot() };
 }
 
-/* 单写队列（F1）：所有「读-改-写」串行执行 —— 并发的 append 若各自基于旧 state 构造 next，
+/* 单写队列：所有「读-改-写」串行执行 —— 并发的 append 若各自基于旧 state 构造 next，
  * 后到的旧 JSON 会覆盖先到的新 JSON（实测 3 件只剩 1 条）。队列保证同一时刻只有一个
  * 「构造 next → persist → 提交/回滚」在跑，后来者读到的是前一个提交后的 state。 */
 let writeChain = Promise.resolve();

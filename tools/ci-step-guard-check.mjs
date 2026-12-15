@@ -1,10 +1,10 @@
-/* ci-step-guard-check.mjs —— 结构性守卫：CI 的守卫步不许被 lint 一步堵死（卡 021 · 2026-10-01）
+/* ci-step-guard-check.mjs —— 结构性守卫：CI 的守卫步不许被 lint 一步堵死（2026-10-01）
  *
  * 用户 2026-10-01 截图里，Lint 失败后 10 步全是 0s，测试和守卫一次也没跑。
  * Lint 本身不能带 if 或 continue-on-error。后面的步骤要显式写 if: always() 才能在失败后继续。
  * 按位置检查，新增步骤也能覆盖。按名称列清单容易漏检。
  *
- * 卡 009 把依赖审计放在 tests.yml 末尾，避免外部故障挡住测试（run 35458379084）。
+ * 把依赖审计放在 tests.yml 末尾，避免外部故障挡住测试（run 35458379084）。
  * Lint 需要尽早给出结果，不能照搬这个顺序。
  *
  * 退出码（三态，与仓内 G1/G2/G3 同体例）：
@@ -23,7 +23,7 @@ export const EXIT = { PASS: 0, FAIL: 1, UNVERIFIED: 2 };
 
 /** 把 `if:` 的值归一化，便于与 `always()` 比对
  *  ⚠️ 必须先剥 **YAML 行内注释**：`if: always()   # 备注` 是**合法 YAML**，
- *     检查器不该被一句解释绊倒（本卡自己的 10 行就是这么写的）。 */
+ *     检查器不该被一句解释绊倒。 */
 export function normalizeIf(value) {
   return value
     .replace(/#.*/, '')

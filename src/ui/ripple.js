@@ -1,7 +1,6 @@
-/* src/ui/ripple.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { prefersReducedMotion } from './fmt.js';
 
-/* ── 卡 070 · R4：按下涟漪（WAAPI，不阻塞点击；reduced-motion 全关） ───────── */
+/* 按下涟漪（WAAPI，不阻塞点击；reduced-motion 全关） ───────── */
 const RIPPLE_DURATION = 320;
 const rippleHosts = new WeakMap();
 const rippleFinishers = new Set();

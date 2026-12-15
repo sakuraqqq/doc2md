@@ -1,4 +1,4 @@
-/* tools/build.mjs —— doc2md 正式构建（防屎山② t8；2026-09-06 重写：修复产物与源码脱节）
+/* tools/build.mjs —— doc2md 正式构建（防屎山；2026-09-06 重写：修复产物与源码脱节）
  *
  * 流程：esbuild bundle src/app.js（IIFE，无压缩、确定性输出）→ 读 src/template.html
  * （head/样式/body DOM/vendor <script src> 标记/fflate 内联/静态文案 + <!-- __APP_BUNDLE__ --> 标记）
@@ -84,7 +84,7 @@ if (outputDir) {
 
 fs.writeFileSync(path.join(ROOT, 'index.html'), html, 'utf8');
 
-/* 卡 052（2026-10-10）：Capacitor 打包的是 www/。以前只更新仓根，v0.1.11 的 APK 里装的还是 v0.1.10。
+/* 2026-10-10：Capacitor 打包的是 www/。以前只更新仓根，v0.1.11 的 APK 里装的还是 v0.1.10。
  * 实测仓根 144,738 B，www/ 141,958 B，差 2,780 B。www/ 不入库，Git 也看不出它落后了。
  * 除了 index.html，还要同步 vendor/（解析库约 16 MB）、langs/ 等交付文件。
  * 首次约 24 MB，之后只复制大小或内容不同的文件。多余的顶层项只提示，保留原文件。 */
@@ -121,8 +121,8 @@ for (const entry of DELIVERY) {
   syncEntry(src, path.join(WWW, entry));
 }
 
-/* 卡 052 · A8-②(a)：「未来一定会忘，所以要写对应的门禁守卫」。
- * 写完后从磁盘读回两份 index.html 比 SHA256。只看内存里的 html 发现不了漏同步（A8-①(ii)）。 */
+/* 「未来一定会忘，所以要写对应的门禁守卫」。写完后从磁盘读回两份 index.html 比 SHA256。
+ * 只看内存里的 html 发现不了漏同步。 */
 const sha256 = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex').toUpperCase();
 const shaRoot = sha256(path.join(ROOT, 'index.html'));
 const shaWww = sha256(path.join(WWW, 'index.html'));

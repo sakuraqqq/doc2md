@@ -1,6 +1,6 @@
-/* android-permission-audit.mjs —— G2「权限面」守卫（卡 012 · 2026-09-21）
+/* android-permission-audit.mjs —— G2「权限面」守卫（2026-09-21）
  *
- * Android 最初没有断言，新增 INTERNET 等权限也不会触发检查。现在按源码清单逐项核对（A3/A4）。
+ * Android 最初没有断言，新增 INTERNET 等权限也不会触发检查。现在按源码清单逐项核对。
  * android/app/src/main/AndroidManifest.xml 的 uses-permission 必须与 docs/android-permissions.json 一致。
  * 权限增减、改名、缺少 reason 或找不到 manifest 都以 1 退出。
  *

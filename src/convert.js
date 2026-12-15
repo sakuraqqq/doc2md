@@ -14,7 +14,7 @@ export { setPreflightHook } from './preflight.js';
 
 export const MAX_BYTES = 50 * 1024 * 1024; // 50MB 护栏
 
-/* OCR 提示和方向重试共用固定阈值（v0.1.6/v0.1.7，2026-09-15）。 */
+/* OCR 质量阈值固定，不做成可调参数（v0.1.6/v0.1.7，2026-09-15）。 */
 const OCR_CONF_MIN = 60; // 置信度低于此 → 结果可能不准确（并触发方向重试）
 const OCR_CJK_MIN = 20; // 判「中文场景」的最小汉字数（纯英文图无中文 → 不判版面问题）
 const OCR_LATIN_MAX = 0.4; // 中文场景里拉丁占比高于此 → 疑似版面/方向问题
@@ -41,9 +41,9 @@ async function tesseractConvert(file, buf) {
   // v0.1.6（2026-09-15）：长边最多 1500px，小图不放大。
   const prepared = await prepareOcrImage(blob);
   let best = await ocrOnce(worker, prepared);
-  // v0.1.7（2026-09-15）：同一张图用 AUTO，顺时针转 90° 得 CJK 118/123，逆时针转 90° 只剩 CJK 7。
-  // 后者顺时针转回 90° 就能读。OSD 词典会多占 10MB，没采用。
-  // 首次识别有警告才旋转重试一次。重试分数更高才替换，同分留原结果。
+  // v0.1.7（2026-09-15）：同一张中文样图用 AUTO，顺时针转 90° 得 CJK 118/123，逆时针转 90° 只剩 7。
+  // 对逆时针转过、识别成乱码的输入再顺时针转 90°，CJK 从 7 恢复到 118。OSD 词典会多占 10MB，没用。
+  // 重试条件与 ocrWarnings 完全相同，正常结果不用再跑一遍。只重试一次，分数更高才替换。
   if (poorOcr(best)) {
     const retry = await ocrOnce(worker, await rotateImage90(prepared));
     if (ocrScore(retry) > ocrScore(best)) best = retry;
@@ -128,12 +128,12 @@ export async function convert(file) {
   const read = await readAndSniff(file);
   if (read.error) return done({ error: read.error });
   meta.type = read.type;
-  // 卡 045（A7.4）：OLE2 分型子字段透出（只有 OLE2 才有；其余路径的 meta 形状一字不变）
+  // 仅 OLE2 文件在 meta 中附带子类型。
   if (read.ole2Subtype) meta.ole2Subtype = read.ole2Subtype;
   return runOrExplain(file, read.buf, meta, t0, done);
 }
 
-/* XLSX 预检（2026-09-19 卡 002，A9/A10）
+/* XLSX 预检（2026-09-19）
  * 从 ZIP 中央目录 offset+24 读各条目解压后的大小，无需解压。总量达到 PREFLIGHT_MIN_BYTES 才提示。
  * 379 / 383 MB 两档样本都会触发，2-mid 6.3 MB 不会。按耗时判断会漏掉慢手机，
  * 流式解析后本机跑大样本已不到 3 s，通常只需前 1000 行和引用到的字符串。
@@ -141,7 +141,7 @@ export async function convert(file) {
 const PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
 const PREFLIGHT_BYTES_PER_SEC = 4 * 1024 * 1024;
 
-/** xlsx 预检（A9）：只读中央目录估规模 → 命中阈值则「提示 + 双让帧」后再解析；任何失败静默（预检不得影响转换） */
+/** 只读中央目录估算规模。大文件先显示提示并让出两帧，预检失败仍照常解析。 */
 async function xlsxPreflight(buf) {
   try {
     const hook = preflightHook;
@@ -157,7 +157,7 @@ async function xlsxPreflight(buf) {
   }
 }
 
-/* 先给出不支持该类型的原因。转换器报错时也走单文件的错误出口（R9-1）。 */
+/* 先给出不支持该类型的原因。转换器报错时也走单文件的错误出口。 */
 async function runOrExplain(file, buf, meta, t0, done) {
   const unsupported = unsupportedError(meta.type, meta.ole2Subtype);
   if (unsupported) return done({ error: unsupported });
@@ -169,7 +169,7 @@ async function runOrExplain(file, buf, meta, t0, done) {
   }
 }
 
-/* 文件被移走、权限被拒或嗅探失败时返回 { error }（R9-1，2026-09-18）。
+/* 文件被移走、权限被拒或嗅探失败时返回 { error }（2026-09-18）。
  * 旧版抛出的异常会中断整批转换，状态栏一直停在「正在处理」（Z1/Z2/Z3）。 */
 async function readAndSniff(file) {
   try {
@@ -188,7 +188,7 @@ function guardError(file) {
   return null;
 }
 
-/* 卡 045（A7.4）：按 OLE2 子类型追加另存格式建议，保留通用提示（O2/O3）和原有 type 集合（E5）。 */
+/* 按 OLE2 子类型追加另存格式建议，保留通用提示（O2/O3）和原有 type 集合。 */
 const OLE2_HINT = {
   word: '（已按内容识别为 Word 97-2003 文档，请另存为 .docx）',
   excel: '（已按内容识别为 Excel 97-2003 工作簿，请另存为 .xlsx）',
@@ -196,7 +196,6 @@ const OLE2_HINT = {
   encrypted: '（已识别为加密的 Office 文档，请先解除密码保护再另存）',
 };
 
-/* 类型层不支持（含 unknown/pptx/zip/doc 的友好指引；t11 §1.6 OLE2 通用口径 O2/O3 不得变） */
 function unsupportedError(type, ole2Subtype) {
   if (type === 'pptx') return 'PPTX 不在 v1 支持范围（见 README），v2 再议';
   if (type === 'zip') return '暂不支持普通 ZIP 文件，请解压后再转换';
@@ -269,9 +268,9 @@ async function runConverter(type, file, buf, meta, t0) {
   meta.backend = res.backend || null;
   if (res.byoFailed) meta.byoFailed = true;
   meta.warnings = conversionWarnings(type, res);
-  meta.truncated = !!res.truncated; // 契约字段同步（审查报告 §1.5：转换器截断结果落地）
+  meta.truncated = !!res.truncated; // 同步转换器的截断标记
   if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
-  // 卡 002（2026-09-19）：XLSX 解析量只供 UI 和测试诊断，写入 meta，保持 Markdown 字节不变（2026-09-18，Y1）。
+  // XLSX 解析量只供 UI 和测试诊断，写入 meta，不写进 Markdown（2026-09-18，2026-09-19）。
   if (res.scan) meta.scan = res.scan;
   meta.elapsedMs = Math.round(performance.now() - t0);
   const markdown = res.markdown || '';

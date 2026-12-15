@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * CSS 结构守卫（卡 065 重构引入）
+ * CSS 结构守卫
  *
  * 把「踩过的坑」变成机器判据，改样式表时当场变红：
  *  C1 动画容器不得带 transform —— 有 transform 的元素会成为 fixed/absolute 后代的包含块，
@@ -48,7 +48,7 @@ function topRules(text) {
   return out;
 }
 
-/** 切出规则：顶层 + @media/@supports 内一层；关键帧展开成逐 step 规则（卡 066 · F3） */
+/** 切出规则：顶层 + @media/@supports 内一层；关键帧展开成逐 step 规则 */
 function collect(css, ctx = 'top', out = []) {
   for (const r of topRules(css)) {
     const sel = r.sel.replace(/^\/\*[\s\S]*?\*\//, '').trim();
@@ -56,7 +56,7 @@ function collect(css, ctx = 'top', out = []) {
     if (sel.startsWith('@media') || sel.startsWith('@supports')) {
       collect(r.body, sel, out);
     } else if (sel.startsWith('@keyframes')) {
-      /* 卡 066 · F3：原实现整块跳过 @keyframes ⇒ 把 panelIn 改回 translateY(6px) 仍全绿，
+      /* 原实现整块跳过 @keyframes ⇒ 把 panelIn 改回 translateY(6px) 仍全绿，
        * 而「动画里的 transform」和「规则里的 transform」是同一种包含块陷阱（065 踩过三次）。 */
       const name = sel.replace(/^@keyframes\s+/, '').trim();
       for (const step of topRules(r.body)) {

@@ -44,10 +44,10 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 
-// 卡 008（A7/A8）：插件由 MainActivity 注册，Capacitor 直接导出到 window.Capacitor.Plugins。
-// 排查桥接先试 echo()。WebView 自带的文件选择器不够用时，可用 pickFile() 调起 SAF（A2）。
+// 插件由 MainActivity 注册，Capacitor 直接导出到 window.Capacitor.Plugins。
+// 排查桥接先试 echo()。WebView 自带的文件选择器不够用时，可用 pickFile() 调起 SAF。
 // 实测 WebView 里点 <a download> 没反应，Capacitor 没有接管 DownloadListener / onDownloadStart。
-// 文本用 saveText() 写到用户可见的 Downloads（A4），zip 等二进制文件分块写入（卡 055）。
+// 文本用 saveText() 写到用户可见的 Downloads，zip 等二进制文件分块写入。
 //
 // 中文注释用行注释，字符串保留 ASCII。部分中文 Windows 上 javac 默认编码不是 UTF-8，
 // 错位解码可能吞掉块注释的结束符，导致编译失败。
@@ -56,10 +56,10 @@ public class Doc2mdNativePlugin extends Plugin {
 
     private static final String TAG = "Doc2mdNative";
     private static Doc2mdNativePlugin themeInstance = null;
-    // 卡 044：API 29+ 的 MediaStore 和 24-28 的公共目录写入共用 Download/WenZhuanMD/。
+    // API 29+ 的 MediaStore 和 24-28 的公共目录写入共用 Download/WenZhuanMD/。
     private static final String DOWNLOAD_SUBDIR = "WenZhuanMD";
 
-    // 卡 055（B2/R3）：真机上 1.06 MB 载荷带来的增量淹没在浮层重绘的 ±10 MB 波动里，没法量准。
+    // 真机上 1.06 MB 载荷带来的增量淹没在浮层重绘的 ±10 MB 波动里，没法量准。
     // 20 MB 整包转 base64 时，同一进程约有 5 份副本。分块后过桥的瞬时内存不随 zip 大小增长。
     // 每次 beginBinary 到 endBinary 共用一份状态，只在当前插件实例内有效。
     private OutputStream binOut;
@@ -71,7 +71,7 @@ public class Doc2mdNativePlugin extends Plugin {
     @Override
     public void load() {
         themeInstance = this;
-        // 卡 059 验收问题（F6）：冷启动先在这里发起后台读取。Capacitor 8.5.2 的 BridgeActivity.load()
+        // 冷启动先在这里发起后台读取。Capacitor 8.5.2 的 BridgeActivity.load()
         // 还会把启动 Intent 交给 handleOnNewIntent，重复请求由 startOpenRead 过滤。
         try {
             Activity act = getActivity();
@@ -93,7 +93,7 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 卡 068 / R8：WebView 的 prefers-color-scheme 在部分真机上滞后（系统浅色仍报 dark）；
+    // WebView 的 prefers-color-scheme 在部分真机上滞后（系统浅色仍报 dark）；
     // 「跟随系统」以 Activity 的 uiMode 为准。返回 theme=light|dark + 诊断字段。
     private JSObject readSystemTheme() {
         JSObject ret = new JSObject();
@@ -139,7 +139,7 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 卡 093（B121）：走 WebView.performHapticFeedback(KEYBOARD_TAP) —— 零权限、遵守系统触摸反馈开关。
+    // WebView.performHapticFeedback(KEYBOARD_TAP) 无需权限，也遵守系统的触摸反馈开关。
     @PluginMethod
     public void haptic(PluginCall call) {
         final int effect = HapticFeedbackConstants.KEYBOARD_TAP;
@@ -187,7 +187,7 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    // A2 环节：用 SAF（ACTION_OPEN_DOCUMENT）选文件，返回 content:// URI + 显示名 + 字节数。
+    // 用 SAF（ACTION_OPEN_DOCUMENT）选文件，返回 content:// URI + 显示名 + 字节数。
     @PluginMethod
     public void pickFile(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -235,16 +235,16 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 卡 059（B018 / A7.6-A7）：Bridge.onNewIntent 会转给 Plugin.handleOnNewIntent，打开文件无需另接 @capacitor/app。
+    // Bridge.onNewIntent 会转给 Plugin.handleOnNewIntent，打开文件无需另接 @capacitor/app。
     // 后台读完暂存最新结果，发 doc2mdOpen 通知。冷启动时 JS 可能尚未订阅，启动后还会主动调用 consumePendingOpen()。
-    // 文件上限 50 MB（AGENTS.md §2），预览另限 4 Mi 字符（A7）。
+    // 文件上限 50 MB，预览另限 4 Mi 字符。
     private static final long MAX_OPEN_BYTES = 50L * 1024 * 1024;
-    // 卡 059 第三轮（C1）：bridge 只送预览 —— 裁到 JS 的 4 Mi 字符硬限；只读 16 MB 字节即可解出足够字符。
+    // 桥只传预览，最多 4 Mi 个 JS 字符。读 16 MB 就够了。
     private static final int MAX_PREVIEW_CHARS = 4 * 1024 * 1024;
     private static final int PREVIEW_READ_BYTES = 16 * 1024 * 1024;
-    // A7c：暂定 1 MiB（UTF-8 字节），超限提示改用「下载原文」。
+    // 暂定 1 MiB（UTF-8 字节），超限提示改用「下载原文」。
     private static final int COPY_MAX_BYTES = 1024 * 1024;
-    // F6/F19：pending 与 reading 共用锁；openSeq = 单调 generation，只有最新请求能写结果。
+    // pending 和 reading 共用一把锁。openSeq 单调递增，只有最新的请求能写回结果。
     private final Object openLock = new Object();
     private JSObject pendingOpen;
     private boolean openReading;
@@ -264,7 +264,7 @@ public class Doc2mdNativePlugin extends Plugin {
         startOpenRead(intent);
     }
 
-    // F6：只处理 ACTION_VIEW。同一 URI 仍在读取或结果尚未取走时才去重，取走后允许再次打开。
+    // 只处理 ACTION_VIEW。同一 URI 仍在读取或结果尚未取走时才去重，取走后允许再次打开。
     private void startOpenRead(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) {
             return;
@@ -283,7 +283,7 @@ public class Doc2mdNativePlugin extends Plugin {
             clearActionStateLocked();
             raceLog("OPEN_REQUEST seq=" + seq + " name=" + shortUri(intent.getData()));
         }
-        // 读取放到后台线程（冷启动不卡主线程）；只有最新 generation 能写结果（F19：后完成者不得覆盖新请求）。
+        // 读取放到后台线程（冷启动不卡主线程）；只有最新 generation 能写结果。
         // JS 侧 consumePendingOpen 在 reading=true 时退避重试（≤10 s：40 × 250 ms）。
         new Thread(() -> {
             JSObject data = null;
@@ -336,7 +336,7 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    /** 卡 059 / Z9-16：debug 变体把竞态证据写到外部 files/race/native.log（ROM 会丢 app 日志）。 */
+    /** debug 变体把竞态证据写到外部 files/race/native.log（ROM 会丢 app 日志）。 */
     private void raceLog(String line) {
         if (!isDebuggable()) {
             return;
@@ -549,7 +549,7 @@ public class Doc2mdNativePlugin extends Plugin {
         }, "doc2md-save").start();
     }
 
-    /** 卡 059 / Z9-16：debug-only —— JS 把查看器实际状态写进 race 日志（R1 的确定性 oracle）。 */
+    /** 仅调试版记录 JS 查看器的实际状态，供竞态测试核对（Z9-16）。 */
     @PluginMethod
     public void raceViewerState(PluginCall call) {
         if (!isDebuggable()) {
@@ -720,7 +720,7 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    // MediaStore 重名时可能改成 "x.zip (1)"。查不到实际显示名就返回 null，不用请求名补写历史（F7）。
+    // MediaStore 重名时可能改成 "x.zip (1)"。查不到实际显示名就返回 null，不用请求名补写历史。
     private String queryDisplayName(ContentResolver cr, Uri uri) {
         Cursor c = null;
         try {
@@ -810,7 +810,7 @@ public class Doc2mdNativePlugin extends Plugin {
         return out.toString();
     }
 
-    // A4 环节：把文本写到**用户可见**的 Downloads。
+    // 把文本写到**用户可见**的 Downloads。
     @PluginMethod
     public void saveText(PluginCall call) {
         String filename = call.getString("filename", "doc2md-output.txt");
@@ -823,9 +823,9 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    // 卡 055（P1=A · zip 原生接线）第 1 步：在 Download/WenZhuanMD/ 里先建一行。
+    // 在 Download/WenZhuanMD/ 里先建一行。
     // API 29+ 走 MediaStore 且 IS_PENDING=1（提交前用户在文件管理器里**看不到半成品**）；
-    // API 24-28 退化为公开目录直写（与 writeTextToDownloads 同口径，失败如实抛错）。
+    // API 24-28 退化为公开目录直写（与 writeTextToDownloads 一致，失败如实抛错）。
     @PluginMethod
     public void beginBinary(PluginCall call) {
         String filename = call.getString("filename", "doc2md-output.zip");
@@ -893,9 +893,8 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    // 第 3 步：收尾。commit=true ⇒ 提交（IS_PENDING=0）并回报**插入后的真实 DISPLAY_NAME**
-    //（MediaStore 重名会改名成 "x.zip (1)" —— 卡 055 的 B3 要求回话用真实名，⛔ 不用请求名）；
-    // commit=false ⇒ 关流 + 删掉半截行（失败/取消都不留垃圾）。
+    // commit=true 时清除 IS_PENDING，返回实际的 DISPLAY_NAME。重名时 MediaStore 可能改成 "x.zip (1)"。
+    // 失败或取消时传 commit=false，关流并删除未写完的记录。
     @PluginMethod
     public void endBinary(PluginCall call) {
         if (binOut == null) {
@@ -926,7 +925,7 @@ public class Doc2mdNativePlugin extends Plugin {
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.Downloads.IS_PENDING, 0);
                 if (getContext().getContentResolver().update(binUri, done, null, null) <= 0) {
-                    // F7：提交失败不能留下「待发布」行 ⇒ 清理并抛错。
+                    // 提交失败不能留下「待发布」行 ⇒ 清理并抛错。
                     try {
                         getContext().getContentResolver().delete(binUri, null, null);
                     } catch (Exception ignored) {
@@ -959,7 +958,7 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    // ===== 卡 060 / 2-5：转换历史库（app 私有 JSON · 原子写 · 逐条核验 · 打开/分享） =====
+    // 转换历史保存在应用私有目录，原子写入 JSON，逐条核验。
     // 2026-10-22：src/history-store.js 定义 schema v1。原生端整份读写 filesDir/doc2md-history.json，
     // 逐条核验 URI 并报告 API 支持情况。写入先同步临时文件再重命名，失败时保留旧文件并返回 ok=false。
     private boolean historyFailOnce = false;
@@ -1195,7 +1194,7 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 卡 060 / A6：历史行点开 = 内置查看器；内容经 ContentResolver 读（⛔ 走 <a download> / 外域）。
+    // 点历史记录时通过 ContentResolver 读取文件，在应用内打开。
     @PluginMethod
     public void readContentUri(PluginCall call) {
         String s = call.getString("uri", "");
@@ -1324,7 +1323,7 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // F4 测试缝（仅 debug 包）：强制「没有分享应用」分支 —— 用于真机验证 no_app 的可见错误。
+    // 仅调试版：强制「没有分享应用」分支 —— 用于真机验证 no_app 的可见错误。
     @PluginMethod
     public void shareForceNoApp(PluginCall call) {
         if (!isDebuggable()) {
@@ -1379,7 +1378,7 @@ public class Doc2mdNativePlugin extends Plugin {
         binBytes = 0;
     }
 
-    // F7：回查插入后的显示名，查不到就返回 null，不能拿请求名代替。
+    // 回查插入后的显示名，查不到就返回 null，不能拿请求名代替。
     private String queryDisplayName(Uri uri) {
         Cursor cursor = null;
         try {
@@ -1408,7 +1407,7 @@ public class Doc2mdNativePlugin extends Plugin {
         super.handleOnDestroy();
     }
 
-    // Card 087 A3: normalize MIME by stripping parameters (e.g. ";charset=utf-8") for MediaStore.
+    // normalize MIME by stripping parameters (e.g. ";charset=utf-8") for MediaStore.
     private static String normalizeMime(String mime) {
         if (mime == null) return "text/plain";
         int semi = mime.indexOf(';');
@@ -1416,7 +1415,7 @@ public class Doc2mdNativePlugin extends Plugin {
         return clean.isEmpty() ? "text/plain" : clean;
     }
 
-    // Card 087 A3: split requested name into base + ext (dot > 0 keeps dotfiles intact).
+    // split requested name into base + ext (dot > 0 keeps dotfiles intact).
     private static String[] splitFileName(String requested) {
         String safe = (requested == null || requested.isEmpty()) ? "doc2md-output.txt" : requested;
         int dot = safe.lastIndexOf('.');
@@ -1426,7 +1425,7 @@ public class Doc2mdNativePlugin extends Plugin {
         return new String[] {safe, ""};
     }
 
-    // Card 087 A3: pre-query existing DISPLAY_NAMEs in Download/WenZhuanMD and pick first free "base (n).ext".
+    // pre-query existing DISPLAY_NAMEs in Download/WenZhuanMD and pick first free "base (n).ext".
     private String resolveUniqueDownloadName(ContentResolver cr, String requested) {
         String[] parts = splitFileName(requested);
         String base = parts[0];
@@ -1466,7 +1465,7 @@ public class Doc2mdNativePlugin extends Plugin {
         return base + " (" + System.currentTimeMillis() + ")" + ext;
     }
 
-    // Card 087 A3: legacy API 24-28 unique file name before extension.
+    // legacy API 24-28 unique file name before extension.
     private static File resolveUniqueLegacyFile(File dir, String requested) {
         String[] parts = splitFileName(requested);
         String base = parts[0];
@@ -1491,7 +1490,7 @@ public class Doc2mdNativePlugin extends Plugin {
             String uniqueName = resolveUniqueDownloadName(cr, filename);
             ContentValues values = new ContentValues();
             values.put(MediaStore.Downloads.DISPLAY_NAME, uniqueName);
-            // 卡 044（A1/A2）：落点 = Download/WenZhuanMD/ —— 用【两分支共用常量】拼，不写字面量。
+            // 两个 Android 版本分支共用 Download/WenZhuanMD/。
             // RELATIVE_PATH 是 API 29+ 的字段，而本分支正是 >= Q，故安全。
             values.put(
                     MediaStore.Downloads.RELATIVE_PATH,
@@ -1518,7 +1517,7 @@ public class Doc2mdNativePlugin extends Plugin {
             ContentValues done = new ContentValues();
             done.put(MediaStore.Downloads.IS_PENDING, 0);
             if (cr.update(target, done, null, null) <= 0) {
-                // F7：提交失败 ⇒ 删掉待发布行并报错（⛔ 留半截行 + 假装成功）。
+                // 提交失败时先删除待发布记录，再报错。
                 try {
                     cr.delete(target, null, null);
                 } catch (Exception ignored) {
@@ -1526,13 +1525,13 @@ public class Doc2mdNativePlugin extends Plugin {
                 throw new Exception("update IS_PENDING failed");
             }
             ret.put("uri", target.toString());
-            // 卡 060 / A3：重名时实际文件可能是 "x (1).md"。卡 011 真机踩过「两次都显示 x.md，指向一个不存在的文件」。
-            // 回查不到 DISPLAY_NAME 就返回空名，调用方跳过历史记录（F7）。
+            // 重名时实际文件可能是 "x (1).md"。真机踩过「两次都显示 x.md，指向一个不存在的文件」。
+            // 回查不到 DISPLAY_NAME 就返回空名，调用方跳过历史记录。
             String realName = queryDisplayName(target);
             ret.put("filename", realName == null ? "" : realName);
             ret.put("location", "Downloads/" + DOWNLOAD_SUBDIR + " (MediaStore, user-visible)");
         } else {
-            // 卡 044（A3）：API 24-28 走公开 Downloads 下的【子目录】—— 与 29+ 分支共用同一个常量。
+            // API 24-28 写到公共 Downloads 下与 29+ 相同的子目录。
             // 子目录可能不存在 ⇒ 先建；建不出来也不吞（后面的 FileOutputStream 会以真实异常暴露给 Web 侧）。
             File dir = new File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DOWNLOAD_SUBDIR);

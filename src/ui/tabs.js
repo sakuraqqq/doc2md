@@ -1,4 +1,3 @@
-/* src/ui/tabs.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { actionSheet, mdViewer, navEl, searchPage } from './dom.js';
 import { prefersReducedMotion } from './fmt.js';
 import { isNativeRuntime } from './native.js';
@@ -49,9 +48,8 @@ function prepareMarkerTransition(marker, instant, settling) {
   if (settling) startMarkerSettling(marker);
   else clearMarkerSettling(marker);
 }
-/** 卡 068 · A5：单枚胶囊横移 —— 宽度与位移按当前 Tab 实测（不依赖固定等分）。
- *  卡 070 · R3：拖拽期由 swipe 代码直接写 transform（.dragging 关过渡）。
- *  卡 090 · A5（B118）：滑动松手临时挂 .settling（无过冲），保留点击切 Tab 原有弹簧曲线不动。 */
+/** 胶囊宽度和位移按当前 Tab 实测。拖拽时由手势直接写 transform，.dragging 关闭过渡。
+ * 松手时临时加 .settling 防止过冲，点击切换仍用弹簧曲线。 */
 function updateNavMarker(target, instant = false, settling = false) {
   const marker = document.getElementById('navMarker');
   if (!navEl || !marker || !target) return;
@@ -114,7 +112,7 @@ function enterPanel(panel, reduce, delay = 0) {
     clearPanelOverride(panel);
   };
 }
-/** 卡 068 · A5：旧面板退场（90ms 透明度）
+/** 旧面板退场（90ms 透明度）
  *  ⚠️ 不能只加 `.leaving`：去掉 `.active` 会先触发重排，旧面板以新布局闪一下。
  *  ⚠️ rect 必须由调用方在**新面板入场之前**快照 —— 否则新面板在上方时会把旧面板推下去。
  *  做法：退场期 `position:fixed` + 快照 rect 钉在视口原位，结束再清。 */
@@ -185,8 +183,8 @@ function collectTabPanels(target) {
   }
   return { toEnter, toLeave };
 }
-/** aria-selected / tabindex / 面板 active+hidden 三处同步（A2 的可判面）
- * 卡 068 · A5：Material fade-through —— 旧面板 90ms 退场（fixed 锁原位），
+/** aria-selected / tabindex / 面板 active+hidden 三处同步
+ * Material fade-through —— 旧面板 90ms 退场（fixed 锁原位），
  *   结束后新面板 210ms 入场；减少动态效果时即时切换。
  *   退场层只是视觉副本 —— 不拦截点击（pointer-events:none）。
  *   ⚠️ 必须**先快照/退场、后入场**，否则新面板插入上方会推动旧面板的 rect。 */
@@ -201,7 +199,7 @@ function syncTabButtons(target, opts = {}) {
   if (!home) for (const panel of toEnter) enterPanel(panel, reduce, remainingLeaveDelay(reduce));
   updateNavMarker(target, Boolean(opts.instantMarker), Boolean(opts.settlingMarker));
 }
-/** 卡 060：进「文件」页才刷新历史（读盘 + 核验 uri）；离开时退出搜索并清关键词（A8）。 */
+/** 进「文件」页才刷新历史（读盘 + 核验 uri）；离开时退出搜索并清关键词。 */
 function afterTabChange(active) {
   if (active === 'files') uiState.refreshFilesPanel().catch(() => {});
   if (active !== 'convert') uiState.closeRowMenu();
@@ -220,7 +218,7 @@ export function activateTab(name, opts = {}) {
   }
   syncTabButtons(target, opts);
   uiState.activeTabName = active;
-  /* 星图（fixed 背景层）只在「转换」显示：body[data-tab] 供 CSS 判断（卡 065 真机反馈） */
+  /* 星图（fixed 背景层）只在「转换」显示：body[data-tab] 供 CSS 判断（真机反馈） */
   document.body.dataset.tab = active || 'convert';
   afterTabChange(active);
   return active;
@@ -254,14 +252,14 @@ export function initTabs() {
     t.addEventListener('click', () => activateTab(t.dataset.tab));
   }
   if (navEl) navEl.addEventListener('keydown', onNavKey);
-  /* 卡 068 · A5：首帧与视口变化时重算胶囊（字体/安全区/横竖屏都会改变 Tab 宽度） */
+  /* 首帧与视口变化时重算胶囊（字体/安全区/横竖屏都会改变 Tab 宽度） */
   const syncMarker = () => updateNavMarker(tabButtons().find((t) => t.getAttribute('aria-selected') === 'true'));
   if (typeof window !== 'undefined') {
     requestAnimationFrame(syncMarker);
     window.addEventListener('resize', syncMarker);
   }
 }
-/* ── 卡 070 · R2：左右滑动切 Tab ─────────────────────────────────────────────
+/* 左右滑动切 Tab ─────────────────────────────────────────────
  * 成熟做法（Swiper / ViewPager2 / WebKit bug 203335）：方向锁不因一次纵向抖动就放弃；
  * 横向锁定后胶囊**朝目标 Tab** 跟手（与 content offset 同向，⛔ 不是 1:1 跟手指 ——
  * 后者会先反向再回弹，真机实测被判成 bug）。松手判定 = 距离 >30% 宽 或快速轻扫。
@@ -539,7 +537,7 @@ function suppressClickAfterSwipe(e) {
   e.stopPropagation();
 }
 export function initSwipe() {
-  /* 卡 071：浏览器保留系统横扫导航，应用切 Tab 仅点击；横滑只在原生壳接管。 */
+  /* 浏览器保留系统横扫导航，应用切 Tab 仅点击；横滑只在原生壳接管。 */
   if (typeof document === 'undefined' || !isNativeRuntime()) return;
   /* Touch Events + 全程 passive：纵向滚动交给浏览器（.tabpanel 的 touch-action:auto）。
    * 不做 preventDefault ⇒ 斜向拖/长按选择都不会被本手势掐死。 */

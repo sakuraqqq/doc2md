@@ -14,7 +14,7 @@ import {
 import { mountPreview, renderMarkdown } from './markdown-preview.js';
 import * as historyStore from './history-store.js';
 
-/* 卡 068 · A2：等最后一批结束再清除 is-busy。否则快的一批先完成，慢的 OCR 还在跑，界面就显示完成了（D11）。 */
+/* 等最后一批结束再清除 is-busy。否则快的一批先完成，慢的 OCR 还在跑，界面就显示完成了。 */
 let busyDepth = 0;
 let busyTotal = 0;
 let busyDone = 0;
@@ -62,9 +62,9 @@ export async function handleFiles(files) {
   const list = Array.from(files || []);
   if (list.length === 0) return;
   hintEl.style.display = 'none';
-  /* 卡 068 · A2：处理期间减弱背景，暂停星点呼吸。 */
+  /* 处理期间减弱背景，暂停星点呼吸。 */
   beginBusy(list);
-  /* 卡 044（A5）：逐件处理，只收集成功项。单件异常由 processOne 处理。 */
+  /* 逐件处理，只收集成功项。单件异常由 processOne 处理。 */
   const saved = [];
   try {
     for (const file of list) {
@@ -74,13 +74,13 @@ export async function handleFiles(files) {
         saved.push({ fileName: file.name, text: r.markdown });
       }
     }
-    renderBatchSave(saved); // 卡 044：批次结束时定位末行。批量保存取当前勾选的结果，见 ui/results.js。
+    renderBatchSave(saved); // 批次结束时定位末行。批量保存取当前勾选的结果，见 ui/results.js。
   } finally {
     endBusy();
   }
 }
 
-/* R9-1（2026-09-18）：单件失败也返回结果对象（卡 044 之前返回 boolean）。
+/* 2026-09-18：单件失败也返回结果对象（以前返回 boolean）。
  * 这样整批能继续，状态栏也不会一直停在「正在处理」。 */
 async function processOne(file) {
   try {
@@ -109,8 +109,7 @@ window.addEventListener('dragover', (e) => {
   if (dropzone.contains(e.target)) dropzone.classList.add('over');
 });
 window.addEventListener('dragleave', () => dropzone.classList.remove('over'));
-/* R9-1（2026-09-18）：两条入口都兜住 —— handleFiles 内部已逐文件隔离，这里是最后一道防线
- * （防将来改动重新引入 rejection ⇒ 状态栏卡在「正在处理」）。 */
+/* handleFiles 已隔离单文件错误。两个入口再接住未处理的异常，避免状态栏卡在「正在处理」（2026-09-18）。 */
 function safeHandleFiles(files) {
   const p = handleFiles(files);
   if (p && typeof p.catch === 'function') {
@@ -128,11 +127,11 @@ fileInput.addEventListener('change', () => {
   fileInput.value = '';
 });
 
-/* OCR 语言包懒初始化（DD-14）：不再页面加载时预热（避免首载全量拉取）；首次 OCR 时 getOcrWorker 才创建 */
 
-/* 原生返回与契约测试共用。embedMaxBytes 默认 20MB（2026-09-08），
- * Q 会调低上限验证自动切换 zip，免去存放大于 20MB 的样例。
- * R 直接调用 collapseCjkSpaces 检查 OCR 汉字间空格（2026-09-09）。 */
+/* 原生返回和契约测试共用这个接口。
+ * Q 组测预览截断和导出上限（2026-09-08）。测试调低 embedMaxBytes 就能验证超限自动改用 zip，
+ * 不用存一份超过默认上限 20MB 的样例。
+ * R 组测 OCR 中文空格合并，直接调用 collapseCjkSpaces 检查汉字间的空格（2026-09-09）。 */
 window.__doc2md = {
   convert,
   sniff,
@@ -205,7 +204,7 @@ async function listenForAndroidBack() {
 }
 listenForAndroidBack().catch(() => setStatus('系统返回键接入失败，请重启应用', true));
 
-/* 卡 059（B018 / A7.6-A7）：系统「打开方式」传来的 content:// 文本由原生暂存，取走即清。
+/* 系统「打开方式」传来的 content:// 文本由原生暂存，取走即清。
  * 冷启动时 WebView 可能错过事件，启动后主动取一次。热启动由 doc2mdOpen 通知。 */
 function nativeOpenPlugin() {
   const cap = typeof window === 'undefined' ? null : window.Capacitor;
@@ -222,7 +221,7 @@ async function consumePendingOpen(attempt) {
       openExternalDocument(res);
       return;
     }
-    // 卡 059 验收问题（F6）：冷启动时后台可能还在读文件。只在 reading 为真时重试。
+    // 冷启动时后台可能还在读文件。只在 reading 为真时重试。
     // 10–49 MB 的大文件过桥较慢，最多重试约 10 s（40 × 250 ms）。
     if (res && res.reading && (attempt || 0) < 40) {
       setTimeout(() => { consumePendingOpen((attempt || 0) + 1); }, 250);

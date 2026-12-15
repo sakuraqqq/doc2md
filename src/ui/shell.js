@@ -1,4 +1,3 @@
-/* src/ui/shell.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { diagBoot } from './diag.js';
 import { $, mdViewer, searchPage } from './dom.js';
 import { closeClearDialog, closeSearchPage, filesEls, initHistoryUI, paintSearchButton, paintSearchSummary, paintSessionResult, recordHistory, refreshFilesPanel, saveSummary, searchRecordButton, shareMimeOf, showingResultSearch } from './files.js';

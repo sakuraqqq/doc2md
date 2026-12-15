@@ -1,4 +1,3 @@
-/* src/ui/notice.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { setPreflightHook } from '../preflight.js';
 import { diag } from './diag.js';
 import { searchPage, searchStatus, statusEl } from './dom.js';
@@ -10,7 +9,7 @@ const ICON_SHAPES = {
   check: [['path', { d: 'm5 12.5 4.5 4.5L19 7' }]],
   warn: [['path', { d: 'M12 4 3.5 19h17z' }], ['path', { d: 'M12 9.5v4.5' }], ['path', { d: 'M12 16.8h.01' }]],
 };
-/** 卡 088 · 内联线性 SVG 图标工厂（纯 DOM API，零 innerHTML / 零外域依赖） */
+/** 用 DOM API 创建内联 SVG 图标。 */
 function createSvgIcon(name) {
   const shapes = ICON_SHAPES[name];
   if (!shapes) return null;
@@ -54,7 +53,7 @@ export function setStatus(msg, isError, iconName) {
     renderNotice(searchStatus, msg, icon);
     searchStatus.classList.toggle('error', Boolean(isError));
   }
-  // 卡 060（A12）：保存提示可能含真实文件名和路径，诊断日志只记类别和长度。
+  // 保存提示可能含真实文件名和路径，诊断日志只记类别和长度。
   if (msg) diag('status', (isError ? 'error' : 'ok') + ' len=' + String(msg).length);
 }
 function clearIfError(el) {
@@ -62,18 +61,18 @@ function clearIfError(el) {
   el.textContent = '';
   el.classList.remove('error');
 }
-/** 仅清除带 `.error` 类的状态节点，不误清进行中进度或无关成功提示（卡 107 · B135）。 */
+/** 仅清除带 `.error` 类的状态节点，不误清进行中进度或无关成功提示。 */
 export function clearErrorStatus() {
   clearIfError(statusEl);
   clearIfError(document.getElementById('mdViewerStatus'));
   clearIfError(searchStatus);
 }
-/* 卡 011（A10）真机反馈：「以保存那个在最上面的文件的上方，根本看不见，要滑屏幕到最上面才看得到那个小字」。
- * 长页面滚到底部时看不到 #status。A8 只检查文案是否在 DOM 里，漏掉了这个问题。
+/* 真机反馈：「以保存那个在最上面的文件的上方，根本看不见，要滑屏幕到最上面才看得到那个小字」。
+ * 长页面滚到底部时看不到 #status。之前只检查文案是否在 DOM 里，漏掉了这个问题。
  * 原生保存要在视口内提示。浏览器已有下载反馈，不再弹第二次。复制操作也会用到这个浮层。
  *
  * 最初只需成功和失败两种提示，按 Material Snackbar 做了约 30 行。notyf 和 toastify-js 都是 MIT，
- * 但多引一个库还要增加包体、登记许可并做交付审计。元素和样式首次使用时一起创建，保留两端共享模板（卡 010）。 */
+ * 但多引一个库还要增加包体、登记许可并做交付审计。元素和样式首次使用时一起创建，保留两端共享模板。 */
 const TOAST_MS = 3200;
  // 2026-10-18（真机反馈）：6s → 3.2s —— 「存完想立刻点底栏，却被浮层挡着看不着」
 let toastEl = null;
@@ -143,7 +142,7 @@ export function showToast(msg, isError, iconName) {
     ].join(';');
     document.body.appendChild(toastEl);
   }
-  /* 卡 087 · A2：查看器只避让自己的底栏。其他页面避让导航、主按钮和批量条，都不可见时用 navH + 12。
+  /* 查看器只避让自己的底栏。其他页面避让导航、主按钮和批量条，都不可见时用 navH + 12。
    * 浮层离顶部不足 8px 时再下移，底部至少留 8px。 */
   const bottom = toastBottomOffset();
   toastEl.style.bottom = bottom + 'px';
@@ -159,12 +158,12 @@ export function showToast(msg, isError, iconName) {
     if (toastEl) toastEl.style.display = 'none';
   }, TOAST_MS);
 }
-/** A10：原生保存同时更新状态行和浮层，页面滚动后也能看到结果。 */
+/** 原生保存同时更新状态行和浮层，页面滚动后也能看到结果。 */
 export function nativeNotice(msg, isError) {
   setStatus(msg, isError);
   showToast(msg, isError);
 }
-/* 卡 002（A10，2026-09-19）：大文件解析会占住主线程。先等动画帧，再让出一个宏任务，
+/* 2026-09-19：大文件解析会占住主线程。先等动画帧，再让出一个宏任务，
  * 给浏览器机会画出状态提示，否则用户可能等到解析结束才看到它。 */
 export function nextPaint() {
   return new Promise((resolve) => {
@@ -183,7 +182,7 @@ const copyRestoreState = new WeakMap();
 function isRippleNode(node) {
   return node?.nodeType === 1 && node.classList?.contains('ripple');
 }
-/** 文本按钮复制反馈：过滤瞬态 `.ripple` 节点、缓存首次原始子节点并清理前一次恢复计时器（卡 108 · B145）。 */
+/** 文本按钮复制反馈：过滤瞬态 `.ripple` 节点、缓存首次原始子节点并清理前一次恢复计时器。 */
 function flashCopiedButton(btn) {
   let state = copyRestoreState.get(btn);
   if (state) {
@@ -220,7 +219,7 @@ export async function copyText(text, btn) {
   }
   triggerHaptic();
   if (!btn) return;
-  // 卡 081：顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，
+  // 顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，
   // 所以走图标态反馈：复制图标 → 对勾，约 1.5s 后自动还原（2026-12-03 真机要求）。
   if (!btn.textContent.trim()) {
     flashCopied(btn);

@@ -1,14 +1,14 @@
-// docs/BASELINE.json 校验（卡 001-C，2026-09-19）。2026-09-15 改版本号后文件长度没变，
+// docs/BASELINE.json 校验（2026-09-19）。2026-09-15 改版本号后文件长度没变，
 // 只对尺寸没发现哈希已过期。发布物从 tag 的 index.html blob 重算，线上记录从 online.source_commit 复核。
 // 这里只能证明记录的出处。实际线上内容另按 RELEASE-CHECKLIST §3/§4 核对。
 // HEAD 不写入 JSON，源码与产物的一致性由契约组 T 检查。
-// 契约数要有 measured 和 scope，且 pass + fail + skip == total。卡 003 增加 --from-tap，
+// 契约数要有 measured 和 scope，且 pass + fail + skip == total。加上 --from-tap，
 // 本机带夹具和 CI 干净检出分别对账。
 // 用法：
 //   node tools/baseline-check.mjs              → 全量校验（不符 exit 1）
 //   node tools/baseline-check.mjs --selftest   → 负例必红自测（4 条变异，全红才 exit 0；第 4 条 = 可达性）
 //   node tools/baseline-check.mjs --from-tap <tap 文件> --scope <口径>
-//                                              → **契约数 ↔ 实跑 TAP 对账**（卡 003；不符 exit 1）
+//                                              → **契约数 ↔ 实跑 TAP 对账**（不符 exit 1）
 // 判定：exit 0 = 通过；exit 1 = 有漂移 / 缺溯源 / 与 TAP 不符；exit 2 = 用法或读文件错误。
 //
 // ⚠️ 沙箱口径：本脚本要 spawn git，但**不使用管道 stdio**（会话沙箱禁管道 ⇒ `encoding` 捕获得
@@ -310,8 +310,8 @@ export function checkBaseline(data, actual) {
   return { ok: errors.length === 0, errors, checks };
 }
 
-/* TAP 对账（卡 003，2026-09-19）：把 tests/pass/fail/skipped 与 contract[scope].counts 对照。
- * 差异只报告并返回 1，自动改写 JSON 会掩盖意外少跑的用例（A5/A9）。
+/* TAP 对账（2026-09-19）：把 tests/pass/fail/skipped 与 contract[scope].counts 对照。
+ * 差异只报告并返回 1，自动改写 JSON 会掩盖意外少跑的用例。
  * 当时实测 Node 20 默认 tap、Node 24 默认 spec，所以显式指定 --test-reporter=tap。
  * 读不到 TAP 摘要要报错，不能按 0 计。 */
 const TAP_REQUIRED = ['tests', 'pass', 'fail', 'skipped'];
@@ -366,7 +366,7 @@ export function reconcileTap(tapText, data, scope) {
 }
 
 /* ---------- 篡改负例（负例必红；guard-selftest 与 --selftest 共用同一份定义） ----------
- * 前三条 = 卡 001 C6 点名的三种；⭐ 第 4 条 = 2026-10-10 增补（可达性 —— 见上方 reachabilityOf）。 */
+ * 2026-10-10 加入 source_commit 可达性检查，见 reachabilityOf。 */
 const flipChar = (s, i) => s.slice(0, i) + (s[i] === 'A' ? 'B' : 'A') + s.slice(i + 1);
 export const BASELINE_NEGATIVES = [
   {
@@ -460,7 +460,7 @@ function argValue(flag) {
   return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : null;
 }
 
-/** 契约数 ↔ 实跑 TAP 对账（卡 003 A1/A5）；exit 0 一致 / 1 不一致 / 2 用法或读取错误 */
+/** 契约数 ↔ 实跑 TAP 对账；exit 0 一致 / 1 不一致 / 2 用法或读取错误 */
 function runFromTap() {
   const file = argValue('--from-tap');
   const scope = argValue('--scope');

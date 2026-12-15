@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 卡 059 / Z9-16·Z9-17：不同 URI 竞态 + C3 四漏洞真机驱动（adb）。
+ * Z9-16·Z9-17：不同 URI 竞态 + C3 四漏洞真机驱动（adb）。
  *
  * 用法：
  *   node tools/race-059.mjs [--serial S] [--apk debug.apk] [--suite race|c3|all]

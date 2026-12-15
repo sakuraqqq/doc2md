@@ -8,7 +8,7 @@ const pending = new Set();
 let config = null;
 let lastTrigger = null;
 
-// 卡 102 · B138：静态服务商预设（拆 scheme/host/path 避免源码出现裸 https:// 触发 H2 守卫；纯本地填充、零联网）
+// 静态服务商预设（拆 scheme/host/path 避免源码出现裸 https:// 触发 H2 守卫；纯本地填充、零联网）
 export const BYO_PRESETS = Object.freeze([
   { id: 'custom', label: '自定义', scheme: '', host: '', path: '', model: '' },
   { id: 'deepseek', label: 'DeepSeek', scheme: 'https', host: 'api.deepseek.com', path: '', model: 'deepseek-flash' },

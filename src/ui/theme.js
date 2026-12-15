@@ -1,8 +1,7 @@
-/* src/ui/theme.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { prefersReducedMotion } from './fmt.js';
 import { nativePluginObject } from './native.js';
 
-/* 主题偏好存在 localStorage（卡 056）。选「跟随系统」后要继续监听变化，
+/* 主题偏好存在 localStorage。选「跟随系统」后要继续监听变化，
  * 页面回到前台时也要同步。WebView 的配色查询可能滞后，见下方真机记录。
  * 深色对比度由 pwa-audit 检查，浅色另见契约组 Z6。 */
 const THEME_KEY = 'doc2md-theme';
@@ -20,7 +19,7 @@ function nativeThemePlugin() {
   const p = nativePluginObject();
   return p && typeof p.getSystemTheme === 'function' ? p : null;
 }
-/** 卡 070 · R1：Capacitor 8 的 SystemBars（核心插件）—— 状态栏图标明暗跟随主题。
+/** Capacitor 8 的 SystemBars（核心插件）—— 状态栏图标明暗跟随主题。
  *  ⚠️ 命名反直觉：SystemBarsStyle.Light = 浅底深图标；Dark = 深底浅图标（原生映射见 SystemBars.java）。
  *  桥不可用（浏览器 / 老 APK）时静默跳过：Web 端没有状态栏。 */
 function nativeSystemBarsPlugin() {
@@ -110,7 +109,7 @@ export function initTheme() {
   }
   const plugin = nativeThemePlugin();
   if (plugin && typeof plugin.addListener === 'function') plugin.addListener('systemThemeChanged', onNativeThemeChanged);
-  /* 卡 070 · R1：桥就绪后再同步一次（首帧时插件可能还没注册） */
+  /* 桥就绪后再同步一次（首帧时插件可能还没注册） */
   document.addEventListener('deviceready', () => syncSystemBars(resolveTheme(themeChoice)));
   syncSystemBars(resolveTheme(themeChoice));
   reapplySystemTheme();

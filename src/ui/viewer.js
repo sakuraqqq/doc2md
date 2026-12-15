@@ -1,4 +1,3 @@
-/* src/ui/viewer.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { mountPreview } from '../markdown-preview.js';
 import { mdViewer, mdViewerBody, mdViewerClose, mdViewerCopy, mdViewerDownload, mdViewerExt, mdViewerName, mdViewerPreview, mdViewerRaw, searchInput, searchPage } from './dom.js';
 import { anchorDownload, clearCopiedFlash, flashCopied, fmtSize, truncatePreview } from './fmt.js';
@@ -7,14 +6,14 @@ import { clearErrorStatus, copyText, nativeNotice, setStatus, showToast } from '
 import { reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
 
-/** 卡 058：用户说的「编辑版本」指未渲染的 Markdown。打开查看器时才渲染，原文用只读 textarea 显示。 */
+/** 用户说的「编辑版本」指未渲染的 Markdown。打开查看器时才渲染，原文用只读 textarea 显示。 */
 let viewerState = null;
 let viewerTrigger = null;
 // 关闭与切换模式时都释放正文及续渲染按钮持有的原文，避免隐藏的查看器常驻整篇 DOM。
 function clearViewerBody() {
   mdViewerBody?.replaceChildren();
 }
-/** 卡 059 / A6：失败态也必须有可见内容（主区域非空白）——错误文案进查看器，不只留在状态栏。 */
+/** 失败态也必须有可见内容（主区域非空白）——错误文案进查看器，不只留在状态栏。 */
 function renderViewerError(msg) {
   const box = document.createElement('div');
   box.className = 'md-preview md-preview-error';
@@ -35,7 +34,7 @@ function renderViewerPreview() {
 }
 function renderViewerRaw() {
   if (viewerState.truncated) {
-    // A8b（卡 059 第三轮）：>4 Mi 字符时 raw 态不得拿截断文本冒充全文 —— 显式说明 + 指向下载。
+    // 超过 4 Mi 字符时，原文视图要说明预览已截断，并提示下载全文。
     const box = document.createElement('div');
     box.className = 'md-preview md-preview-error';
     box.textContent = '全文未加载（文件过大）—— ' + originalFileHint(viewerState.entry) + '（复制上限 1 MB）。';
@@ -45,7 +44,7 @@ function renderViewerRaw() {
   const ta = document.createElement('textarea');
   ta.className = 'md md-viewer-raw';
   ta.readOnly = true;
-  // 卡 059 / A7：外部文件已完整加载时，原文视图不再按普通预览上限截断。
+  // 外部文件已完整加载时，原文视图不再按普通预览上限截断。
   ta.value = viewerState.fullText ? viewerState.text : truncatePreview(viewerState.text);
   mdViewerBody.appendChild(ta);
 }
@@ -68,7 +67,7 @@ function renderViewerMode(mode) {
   else renderViewerRaw();
   mdViewerBody.dataset.mode = mode;
 }
-/* 卡 081 · 三入口的按钮集合（2026-12-03 用户口径）：
+/* 三入口的按钮集合（2026-12-03）：
  *   · 转换 Tab 进预览 ⇒ 复制 + 下载（下载的是本次转换出的 Markdown，不是源文件）
  *   · 文件 Tab 进预览 ⇒ 只复制（文件本来就在手机公共文件夹里，再给「下载」是重复动作）
  *   · 外部「打开方式」进预览 ⇒ 复制 + 下载（复制/保存的是**源文件原文**，走原生 pending 通道） */
@@ -146,8 +145,8 @@ export function closeMarkdownViewer() {
   restoreViewerFocus();
   viewerTrigger = null;
 }
-/* 卡 059（B018 / A7.6-A7）：.md 和 .markdown 默认预览。其他扩展名在 MIME 为空或 text/plain 时显示原文（A8）。
- * 显示时归一化换行。原生复制和下载优先读原文件，避免把预览当全文或改变下载文件的 SHA256（A7）。 */
+/* .md 和 .markdown 默认预览。其他扩展名在 MIME 为空或 text/plain 时显示原文。
+ * 显示时归一化换行。原生复制和下载优先读原文件，避免把预览当全文或改变下载文件的 SHA256。 */
 const EXTERNAL_ERROR_TEXT = {
   no_access: '无法读取该文件（文件管理器未授予读取权限）',
   empty: '文件内容为空（0 字节）',
@@ -155,14 +154,14 @@ const EXTERNAL_ERROR_TEXT = {
   too_large: '文件超过 50 MB 上限，暂不支持打开',
   read_failed: '读取文件失败，请重试',
 };
-// 卡 059（P1，2026-10-22）：显示时将 CRLF、单独的 CR 和 LF 视为同一种换行。保留其余空白和 BOM。
+// 2026-10-22：显示时将 CRLF、单独的 CR 和 LF 视为同一种换行。保留其余空白和 BOM。
 export function normalizeExternalText(text) {
   return String(text == null ? '' : text).replace(/\r\n?/g, '\n');
 }
 function looksLikeMarkdown(name) {
   return /\.(md|markdown)$/i.test(String(name || ''));
 }
-/** 没有原生流式下载接口时，完整文本可交给 saveText。浏览器走 <a download>（卡 008）。 */
+/** 没有原生流式下载接口时，完整文本可交给 saveText。浏览器走 <a download>。 */
 function saveExternalText(name, text) {
   const plugin = nativeSavePlugin();
   if (plugin) {
@@ -181,7 +180,7 @@ function saveExternalText(name, text) {
 /** 外部打开的入口（原生调用与 window.__doc2md.openExternal 测试缝共用）。 */
 const MAX_PREVIEW_CHARS = 4 * 1024 * 1024;
 let lastExternalSeq = 0;
-/** F19：generation —— 旧请求的迟到回包不得覆盖新请求（原生侧也有 generation，JS 侧再兜一层）。 */
+/** generation —— 旧请求的迟到回包不得覆盖新请求（原生侧也有 generation，JS 侧再兜一层）。 */
 function acceptExternalSeq(p) {
   if (typeof p.seq !== 'number') return true;
   if (p.seq < lastExternalSeq) return false;
@@ -211,7 +210,7 @@ function presentExternal(name, raw, preview, truncated, mime, size, sizeKnown) {
       external: true, fullText: !truncated, defaultMode: mode },
     null
   );
-  // Z9-16 / R1：debug 壳把「查看器实际状态」落到 race 日志（浏览器无此插件 ⇒ 跳过）。
+  // Z9-16：debug 壳把「查看器实际状态」落到 race 日志（浏览器无此插件 ⇒ 跳过）。
   const plugin = nativePluginObject();
   if (plugin && typeof plugin.raceViewerState === 'function') {
     plugin.raceViewerState({ name: name, mode: mode, truncated: truncated }).catch(() => {});

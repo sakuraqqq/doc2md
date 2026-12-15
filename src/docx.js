@@ -20,7 +20,7 @@ const IMAGE_EXT_MAP = {
 export function extForContentType(ct) {
   const m = /^image\/([\w.+-]+)$/i.exec(String(ct || ''));
   const t = m ? m[1].toLowerCase() : 'png';
-  // 卡 102 · B024：表驱动归一常见 MIME 子类型（含 svg+xml / x-emf / x-wmf），其余原样
+  // 表驱动归一常见 MIME 子类型（含 svg+xml / x-emf / x-wmf），其余原样
   return IMAGE_EXT_MAP[t] || t;
 }
 function docxSafeBase(name) {
@@ -29,12 +29,12 @@ function docxSafeBase(name) {
 }
 // C1（v0.1.4，2026-09-14）：先取 Word「可选文字」descr。为空才用 name 并去掉已知图片扩展名。
 // 两者都空就留空，不生成描述。
-// 卡 006（2026-09-20）用户实测「我看这括号有问题啊」：多行 alt 在空行处断开，只剩裸的 ![ 和 ](。
+// 2026-09-20 用户实测「我看这括号有问题啊」：多行 alt 在空行处断开，只剩裸的 ![ 和 ](。
 // Word 用 &#10; 存换行，DOM 解析后会还原。拼 Markdown 前把换行、制表符和连续空格压成一个空格，保留文字。
 function docxCollapseWs(s) {
   return String(s || '').replace(/\s+/g, ' ').trim();
 }
-// 已知图片扩展名（卡 102 · B021：仅在 descr 为空回落 name 时剥离，避免误伤 "Figure 3.1" 等非扩展名点号）
+// 已知图片扩展名（仅在 descr 为空回落 name 时剥离，避免误伤 "Figure 3.1" 等非扩展名点号）
 const DOCX_IMG_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|tiff?|bmp|emf|wmf|ico|avif)$/i;
 export function docxAltFromName(entry) {
   const descr = docxCollapseWs(entry?.descr);
@@ -67,7 +67,7 @@ function ommlFracTex(el) {
   return '\\frac{' + (num ? ommlConcat(num) : '') + '}{' + (den ? ommlConcat(den) : '') + '}';
 }
 /* 上/下标（sSup / sSub / sSubSup）：m:e 为基，按名取 m:sub / m:sup（缺则空段）。
- * 缺 m:e（结构异常/第三方工具）时 base 置空串，**不**退化为整个元素（否则 sup 内容被重复输出——复审 §1.6） */
+ * 缺 m:e（结构异常/第三方工具）时 base 置空串，**不**退化为整个元素（否则 sup 内容被重复输出） */
 function ommlScript(el, parts, subName, supName) {
   const base = ommlChild(el, 'e');
   const sub = subName ? ommlChild(el, subName) : null;
@@ -91,7 +91,7 @@ function ommlDelim(el, parts, df) {
   const inner = ommlChild(el, 'e');
   parts.push(lc + (inner ? ommlConcat(inner, df) : '') + rc);
 }
-/* OMML localName → 处理器（t2 重构：表驱动分派；未命中 → 退化/递归兜底） */
+/* OMML localName → 处理器（表驱动分派；未命中 → 退化/递归兜底） */
 const OMML_HANDLERS = new Map([
   ['t', (el, parts) => parts.push(texText(el.textContent))],
   ['r', ommlChildren],
@@ -127,7 +127,7 @@ function docxParseDoc(docXml) {
   }
   return doc;
 }
-/* 图片 docPr（文档序）：name/descr（t2 重构） */
+/* 图片 docPr（文档序）：name/descr */
 function docxImageNames(doc) {
   const out = [];
   for (const c of Array.from(doc.getElementsByTagNameNS(PIC_NS, 'cNvPr'))) {
@@ -135,7 +135,7 @@ function docxImageNames(doc) {
   }
   return out;
 }
-/* 向上查找包裹的 oMathPara（第四轮 2 / L3；t2 重构：遇 w:p 或非元素即停——null = 无包裹） */
+/* 向上查找包裹的 oMathPara（遇 w:p 或非元素即停——null = 无包裹） */
 function ommlEnclosingPara(om) {
   for (let p = om.parentNode; p && p.nodeType === 1; p = p.parentNode) {
     if (ommlIs(p, 'oMathPara')) return p;
@@ -143,7 +143,7 @@ function ommlEnclosingPara(om) {
   }
   return null;
 }
-/* 单个 oMath → { latex, rawText, degraded }（t2 重构；degraded = 退化标记或「空 LaTeX 但有文本」） */
+/* 单个 oMath → { latex, rawText, degraded }（degraded = 退化标记或「空 LaTeX 但有文本」） */
 function ommlMathEntry(o) {
   const df = { degraded: false };
   const parts = [];
@@ -152,7 +152,7 @@ function ommlMathEntry(o) {
   const rawText = texText(o.textContent || '').replace(/\s+/g, ' ').trim();
   return { latex, rawText, degraded: df.degraded || (latex === '' && rawText !== '') };
 }
-/* 占位符运行 <w:r><w:t>⟦MATHn⟧</w:t></w:r>（t2 重构） */
+/* 占位符运行 <w:r><w:t>⟦MATHn⟧</w:t></w:r> */
 function ommlPlaceholderRun(doc, n) {
   const r = doc.createElementNS(W_NS, 'w:r');
   const t = doc.createElementNS(W_NS, 'w:t');
@@ -177,7 +177,7 @@ function docxMathFragment(doc, maths, list, para) {
  * readBooleanElement 只把 false 和 0 当作关闭，直接改名会让 off 也显示删除线。
  * 因此 false/0/off 保留原标签。其余改为 w:strike，去掉 w:val，保留其他属性。 */
 const DSTRIKE_OFF = new Set(['false', '0', 'off']);
-/* ST_OnOff 关闭值判定（口径核心，可单进程断言）：false/0/off（忽略大小写与首尾空白）= 关；其余（含缺省）= 开 */
+/* ST_OnOff 关闭值判定：false/0/off（忽略大小写与首尾空白）= 关；其余（含缺省）= 开 */
 export function dstrikeIsOff(val) {
   return DSTRIKE_OFF.has(String(val === null || val === undefined ? '' : val).trim().toLowerCase());
 }
@@ -252,7 +252,7 @@ function docxInjectLatex(md, maths) {
   let out = md;
   maths.forEach((m, i) => {
     const tok = '⟦MATH' + (i + 1) + '⟧';
-    // 扁平 if（t12：no-nested-conditional）——正常公式：块级 $$..$$ / 内联 $..$；退化公式：纯文本
+    // 正常公式：块级 $$..$$ / 内联 $..$；退化公式：纯文本
     let rep;
     if (m.latex !== null) rep = m.block ? '$$' + m.latex + '$$' : '$' + m.latex + '$';
     else rep = m.rawText || '';
@@ -278,7 +278,7 @@ async function docxImageElement(image, state, docBase, imgNames, assets) {
   assets.push({ name, blob: new Blob([bytes], { type: ct }), size: bytes.length, type: ct });
   return { src: name, alt };
 }
-/* warnings 汇总（t11 重构：从 docxConvert 抽出）——mammoth 非图片提示 + 图片抽取提示（顺序保持） */
+/* 先列 mammoth 的非图片提示，再列图片抽取提示。 */
 function docxCollectWarnings(result, assets, warnings) {
   if (result.messages && result.messages.length > 0) {
     // 图片相关消息：成功路径已由「全量抽取」处理，不再提示「已忽略」；仅透出非图片提示
@@ -288,7 +288,7 @@ function docxCollectWarnings(result, assets, warnings) {
   if (assets.length > 0) warnings.push(assets.length + ' 张图片已抽取为附件，下载时随 zip 一并取出');
 }
 
-/** docx 转换器（注册表 contract：见 docs/architecture.md §4.2 + t6 扩展） */
+/** docx 转换器（注册表 contract：见 docs/architecture.md §4.2） */
 export async function docxConvert(file, buf) {
   const warnings = [];
   const assets = [];
@@ -312,7 +312,7 @@ export async function docxConvert(file, buf) {
   const result = await window.mammoth.convertToHtml({ arrayBuffer }, { convertImage: window.mammoth.images.imgElement(convertImage) });
   docxCollectWarnings(result, assets, warnings);
   // DOMParser 还原 HTML 实体；共享 htmlToMarkdown（TXT/HTML 路径同款，回归由契约组 text-html 用例保障）
-  // ctx.warnings：透出表格合并单元格等结构性提示（P0 修复 §1.2）
+  // ctx.warnings：透出表格合并单元格等结构性提示
   const md0 = htmlToMarkdown(result.value || '', { warnings });
   const md = docxInjectLatex(md0, parsed.maths);
   return { markdown: md, warnings, assets, backend: 'mammoth' };

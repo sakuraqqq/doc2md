@@ -1,7 +1,7 @@
-/* apk-artifact-check.mjs —— G1「产物同源」守卫（卡 012 · 2026-09-21）
+/* apk-artifact-check.mjs —— G1「产物同源」守卫（2026-09-21）
  *
- * 卡 011 真机验收时曾手工解包比对。漏跑 build、cap sync 或重新打包，都可能让 APK 仍带着旧网页。
- * 因此直接从 APK 读 assets/public/index.html，与仓库 index.html 比字节和 SHA256（A1/A2）。
+ * 真机验收时曾手工解包比对。漏跑 build、cap sync 或重新打包，都可能让 APK 仍带着旧网页。
+ * 因此直接从 APK 读 assets/public/index.html，与仓库 index.html 比字节和 SHA256。
  * 工作区 android/app/src/main/assets/public/ 不入库，也不保证和已打包的内容相同。
  * 同时检查原生文件清单和包体大小，见 checkBinaryGates。
  *
@@ -22,12 +22,12 @@ import { readZip } from '../tests/lib/zipio.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** APK 内 Web 产物的固定路径（`capacitor.config.json` 的 `webDir: "www"` ⇒ `assets/public/`） */
 export const APK_ENTRY = 'assets/public/index.html';
-/** 卡 098 A4：包内 `lib/**` 与 `assets/ocr/**` 逐项冻结基线（基于 `main@d4f4ad2` 干净 release APK：0 条目）。
+/** 包内 `lib/**` 与 `assets/ocr/**` 逐项冻结基线（基于 `main@d4f4ad2` 干净 release APK：0 条目）。
  *  任何多出/缺少的条目或 size 漂移均判 mismatch（挡住本机残留 .so/.ort 与依赖悄悄带进新原生库）。 */
 export const FROZEN_NATIVE_ENTRIES = Object.freeze({});
-/** 卡 098 A4：release APK 体积硬上限 = 25 MB（26,214,400 B） */
+/** release APK 体积硬上限 = 25 MB（26,214,400 B） */
 export const MAX_RELEASE_APK_BYTES = 25 * 1024 * 1024;
-/** 三态退出码 —— ⚠️ **「未验」必须区别于「通过」**（卡面 A2），别把两者并成 0 */
+/** 未验证有独立退出码，只有验证通过才返回 0。 */
 export const EXIT = { PASS: 0, MISMATCH: 1, UNVERIFIED: 2 };
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex').toUpperCase();
@@ -67,7 +67,7 @@ function formatWhitelistWhy(extra, missing, sizeChanged) {
   return parts.join('；');
 }
 
-/** 卡 098 A4：校验包内 `lib/**` 与 `assets/ocr/**` 条目 + 每项 size 是否与冻结基线逐项一致 */
+/** 校验包内 `lib/**` 与 `assets/ocr/**` 条目 + 每项 size 是否与冻结基线逐项一致 */
 export function checkNativeWhitelist(entries, frozen = FROZEN_NATIVE_ENTRIES) {
   const actual = new Map(entries.filter((e) => isWatchedNative(e.name)).map((e) => [e.name, e.data.length]));
   const extra = [];

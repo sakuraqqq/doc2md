@@ -1,12 +1,12 @@
-/* Android 工具自测（卡 012 起）。直接调用检查函数，在 .tmp/ 构造正例和负例。
+/* Android 工具自测。直接调用检查函数，在 .tmp/ 构造正例和负例。
  *
  * 覆盖：
  *   G1 `apk-artifact-check`：正例（同源）· 负例（内容不同源 / APK 内无该条目）· 无 APK 三种成因
  *   G2 `android-permission-audit`：正例（真实 manifest ↔ 真实清单）· 负例（多 / 少 / 改名 / 缺理由 /
  *      manifest 缺失 / 清单不是合法 JSON）
- *   G3 `apk-version-check`（卡 013）：正例（产物侧 == package.json）· 负例（产物侧 stale 「1.0」·
+ *   G3 `apk-version-check`：正例（产物侧 == package.json）· 负例（产物侧 stale 「1.0」·
  *      manifest 不存在 · package.json 解析失败 / 缺 version · 产物侧无 versionName）
- *   G3 ⭐（卡 048 扩 R2-a/R2-b）：**versionCode** 也算数了 ——
+ *   G3 还要检查 versionCode。
  *      公式算例（`0.1.10⇒110` · `0.2.0⇒200` · `1.0.0⇒10000`；负例：段 >99 · 格式非法）
  *      · R2-a 正例（产物侧 == f(version)）· R2-a **负例**（产物侧 109 / 缺 versionCode ⇒ 必红）
  *      · R2-b 正例（0.1.10 > 0.1.9）· R2-b **负例**（同版 / 倒退 ⇒ 必红）· 首版放行但要打印理由
@@ -79,7 +79,7 @@ ok(
   JSON.stringify(codes)
 );
 
-/* --- 卡 098 A4：lib/** 与 assets/ocr/** 白名单 + 25 MB 上限 --- */
+/* --- lib/** 与 assets/ocr/** 白名单 + 25 MB 上限 --- */
 const apkExtraSo = mkApk('extra-so.apk', [
   { name: APK_ENTRY, data: repoBuf },
   { name: 'lib/arm64-v8a/libonnxruntime.so', data: Buffer.from('fake-so', 'utf8') },
@@ -189,7 +189,7 @@ const badJson = writeFixture('registry-bad.json', '{ 这不是 JSON');
 r = checkAndroidPermissions({ manifestPath: realManifest, registryPath: badJson });
 ok('G2 负例：清单不是合法 JSON ⇒ 红', !r.ok && /JSON/.test(r.why || ''), JSON.stringify(r.why));
 
-/* G3（卡 013，卡 048 扩展 R2-a/R2-b）：核对合并后 manifest 的 versionName 和 versionCode。
+/* G3：核对合并后 manifest 的 versionName 和 versionCode。
  * 只读 build.gradle 会重复验证同一个公式，发现不了构建产物还在用旧版本。 */
 const realPkg = path.join(ROOT, 'package.json');
 const pkgVersion = JSON.parse(fs.readFileSync(realPkg, 'utf8')).version;
@@ -198,7 +198,7 @@ const mergedXml = (versionName, versionCode) =>
   `<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android"\n    package="io.github.sakuraqqq.doc2md"\n    android:versionCode="${versionCode}"\n    android:versionName="${versionName}" >\n</manifest>\n`;
 const mergedOk = writeFixture('merged-ok.xml', mergedXml(pkgVersion, pkgCode));
 
-/* --- 卡 048：公式算例（与 build.gradle 的 Groovy 实现独立、喂同一批算例） --- */
+/* --- 公式算例（与 build.gradle 的 Groovy 实现独立、喂同一批算例） --- */
 ok(
   'G3 公式：0.1.10 ⇒ 110 · 0.2.0 ⇒ 200 · 1.0.0 ⇒ 10000',
   versionCodeFrom('0.1.10').code === 110 && versionCodeFrom('0.2.0').code === 200 && versionCodeFrom('1.0.0').code === 10000,
@@ -227,7 +227,7 @@ r = checkApkVersion({ manifestPath: mergedOk, packagePath: realPkg });
 ok('G3 正例：产物侧 versionName == package.json 的 version ⇒ ok', r.ok === true, JSON.stringify(r.why));
 ok('G3 正例（R2-a）：产物侧 versionCode == f(package.json.version) ⇒ ok', r.ok === true && r.wantCode === pkgCode, JSON.stringify(r));
 
-/* --- 卡 048 / R2-a 负例：产物侧 versionCode 与推导值不符 ⇒ 必红 --- */
+/* --- R2-a 负例：产物侧 versionCode 与推导值不符 ⇒ 必红 --- */
 const staleCode = pkgCode - 1;
 r = checkApkVersion({ manifestPath: writeFixture('merged-code-off.xml', mergedXml(pkgVersion, staleCode)), packagePath: realPkg });
 ok(
@@ -281,7 +281,7 @@ const noVName = writeFixture(
 r = checkApkVersion({ manifestPath: noVName, packagePath: realPkg });
 ok('G3-b 负例：产物侧 manifest 里没有 versionName ⇒ 必红', r.ok === false && /解析不出/.test(r.why || ''), JSON.stringify(r.why));
 
-/* --- 卡 048 / R2-b：单调性（0.1.10 > 0.1.9）--- */
+/* --- R2-b：单调性（0.1.10 > 0.1.9）--- */
 let mono = checkVersionMonotonic({ currentVersion: '0.1.10', prevVersion: '0.1.9' });
 ok(
   'G3 正例（R2-b）：0.1.10（110）> 0.1.9（109）⇒ ok',

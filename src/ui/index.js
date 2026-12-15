@@ -1,4 +1,4 @@
-/* UI 入口先加载 shell.js 初始化界面，再集中导出各模块接口（卡 092 从 src/ui.js 拆分时共 34 个）。 */
+/* 先加载 shell.js 初始化界面，再导出各模块接口。 */
 import './shell.js';
 export { $, dropzone, fileInput, hintEl } from './dom.js';
 export { nativeSavePlugin, nativeBinaryPlugin, isAndroidRuntime } from './native.js';

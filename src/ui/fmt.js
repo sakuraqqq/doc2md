@@ -1,11 +1,9 @@
-/* src/ui/fmt.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
-
 export function fmtSize(n) {
   if (n < 1024) return n + ' B';
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
   return (n / 1024 / 1024).toFixed(2) + ' MB';
 }
-/** 浏览器下载共用 Blob URL 和 <a download>（卡 010，B1）。 */
+/** 浏览器下载共用 Blob URL 和 <a download>。 */
 export function anchorDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -73,7 +71,7 @@ function durationText(ms) {
   if (n < 100) return n + ' ms';
   return (n / 1000).toFixed(1) + ' s';
 }
-/* 卡 068 · A3：结果行第二行 = 类型 · 大小 · 真实耗时（≥100ms 用秒；<100ms 保留毫秒更可读） */
+/* 结果行第二行 = 类型 · 大小 · 真实耗时（≥100ms 用秒；<100ms 保留毫秒更可读） */
 export function metaText(file, result) {
   const meta = (result && result.meta) || {};
   const type = meta.type ? String(meta.type).toUpperCase() : '未知';

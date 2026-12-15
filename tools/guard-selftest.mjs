@@ -123,8 +123,8 @@ ok('audit-delivery 负例：vendor 清单大小漂移必红', v.errors.some((e) 
 v = checkVendorManifest(manifest, real.lock);
 ok('audit-delivery 正例：vendor 清单与实际一致', v.errors.length === 0, JSON.stringify(v.errors));
 
-/* ---------- baseline（docs/BASELINE.json · 2026-09-19 卡 001-C） ----------
- * 四个负例 = 卡 001 C6 点名的三种篡改（产物哈希改一位 / 契约数改一个 / tag_sha 改一位）
+/* ---------- baseline（docs/BASELINE.json · 2026-09-19） ----------
+ * 四个负例包括三种篡改（产物哈希改一位 / 契约数改一个 / tag_sha 改一位）
  *   + ⭐ 2026-10-10 增补：source_commit 换成**取不到的提交**（可达性 —— 见 baseline-check.mjs 的 reachabilityOf）。
  * **守卫自己必须能被测红** —— 不加负例的守卫等于没有守卫。 */
 const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'docs', 'BASELINE.json'), 'utf8'));
@@ -134,7 +134,7 @@ for (const neg of BASELINE_NEGATIVES) {
   ok(`baseline 负例：${neg.name} 必红`, r.errors.some((e) => neg.expect.test(e)), JSON.stringify(r.errors));
 }
 
-/* ---------- baseline · TAP 对账（卡 003 A6：负例必红） ----------
+/* ---------- baseline · TAP 对账（差异必须报错） ----------
  * 合成 TAP 摘要沿用 JSON 里的本机计数，避免基线更新后测试还用旧值。
  * reporter 不依赖默认值（Node 20 默认 tap / Node 24 默认 spec，2026-09-19 实测）。 */
 const tapCounts = baseline.contract.local_with_fixtures.counts;
@@ -220,7 +220,7 @@ ok(
   `status=${g.status} ${emptyText.trim().slice(0, 160)}`
 );
 
-/* ---------- privacy-gate：B034 签名文件与明文口令端到端（卡 106） ---------- */
+/* ---------- privacy-gate：B034 签名文件与明文口令端到端 ---------- */
 const SYNTH_PASS = ['synthetic', 'signing', 'pass99'].join('-');
 const synthPassLine = ['store', 'Password = "', SYNTH_PASS, '"'].join('');
 fs.mkdirSync(path.join(NEG_DIR, 'android'), { recursive: true });
@@ -260,7 +260,7 @@ ok(
 );
 fs.rmSync(NEG_DIR, { recursive: true, force: true });
 
-/* ---------- metrics：B131 fail-closed + B103 报告稳定化自测（卡 106） ---------- */
+/* ---------- metrics：B131 fail-closed + B103 报告稳定化自测 ---------- */
 const metricsPath = path.join(ROOT, 'tools', 'metrics.mjs');
 const mRes = spawnSync(process.execPath, [metricsPath, '--selftest'], { cwd: ROOT, encoding: 'utf8' });
 const mText = `${mRes.stdout}${mRes.stderr}`;

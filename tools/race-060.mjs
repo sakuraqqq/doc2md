@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 卡 060 / 2-5：转换历史库真机驱动（adb）。
+ * 转换历史库真机驱动（adb）。
  *
  * 用法：
  *   node tools/race-060.mjs [--serial S] [--apk debug.apk] [--suite store|seed|restart|matrix|all]
