@@ -175,8 +175,9 @@ ok(
 const NEG_DIR = path.join(TMP, 'privacy-range');
 fs.rmSync(NEG_DIR, { recursive: true, force: true });
 fs.mkdirSync(NEG_DIR, { recursive: true });
+const gitSafeEnv = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '*' };
 /* eslint-disable-next-line sonarjs/no-os-command-from-path -- 命令名是固定字面量 `git`（不接受外部输入）；本仓 tools/ 只在 CI 与开发者本机受控环境运行 */
-const gitIn = (...args) => spawnSync('git', args, { cwd: NEG_DIR, encoding: 'utf8' });
+const gitIn = (...args) => spawnSync('git', args, { cwd: NEG_DIR, encoding: 'utf8', env: gitSafeEnv });
 gitIn('init', '-q');
 gitIn('config', 'user.name', 'guard-selftest');
 /* ⚠️⭐ 身份也要**拼**（同款理由）：首版把夹具身份写成了「本地部分 + @ + 域名.后缀」的**字面量** ⇒
@@ -204,7 +205,8 @@ gitIn('add', '-A');
 gitIn('commit', '-q', '--no-verify', '-m', 'add-synthetic-email-and-mobile');
 
 const gatePath = path.join(ROOT, 'tools', 'privacy-gate.mjs');
-const runGate = (range) => spawnSync(process.execPath, [gatePath, '--range', range], { cwd: NEG_DIR, encoding: 'utf8' });
+const runGateArgs = (...args) => spawnSync(process.execPath, [gatePath, ...args], { cwd: NEG_DIR, encoding: 'utf8', env: gitSafeEnv });
+const runGate = (range) => runGateArgs('--range', range);
 
 let g = runGate('HEAD~2..HEAD~1');
 ok('privacy-gate 正例：干净区间 exit 0（红不是环境噪声）', g.status === 0, `status=${g.status} ${g.stderr.trim()}`);
@@ -222,7 +224,56 @@ ok(
   g.status !== 0 && !emptyText.includes('✅'),
   `status=${g.status} ${emptyText.trim().slice(0, 160)}`
 );
+
+/* ---------- privacy-gate：B034 签名文件与明文口令端到端（卡 106） ---------- */
+const SYNTH_PASS = ['synthetic', 'signing', 'pass99'].join('-');
+const synthPassLine = ['store', 'Password = "', SYNTH_PASS, '"'].join('');
+fs.mkdirSync(path.join(NEG_DIR, 'android'), { recursive: true });
+fs.writeFileSync(path.join(NEG_DIR, 'android', 'synth.jks'), Buffer.from([0xfe, 0xed, 0x00, 0x01, 0x02]));
+fs.writeFileSync(path.join(NEG_DIR, 'android', 'sample.gradle'), `${synthPassLine}\n`, 'utf8');
+gitIn('add', '-A');
+gitIn('commit', '-q', '--no-verify', '-m', 'add-synthetic-signing');
+
+g = runGate('HEAD~1..HEAD');
+const signRangeText = `${g.stdout}${g.stderr}`;
+ok(
+  'privacy-gate B034 负例：range 命中二进制 .jks 与明文口令且不回显口令值',
+  g.status === 1 && /\[signing-keystore-file\]/.test(signRangeText) && /\[signing-password\]/.test(signRangeText) && !signRangeText.includes(SYNTH_PASS),
+  `status=${g.status} ${signRangeText.trim().slice(0, 200)}`
+);
+
+g = runGateArgs('--all', '--strict');
+const signAllText = `${g.stdout}${g.stderr}`;
+ok(
+  'privacy-gate B034 负例：--all --strict 命中含 NUL 二进制 .jks 与明文口令且不回显口令值',
+  g.status === 1 && /\[signing-keystore-file\]/.test(signAllText) && /\[signing-password\]/.test(signAllText) && !signAllText.includes(SYNTH_PASS),
+  `status=${g.status} ${signAllText.trim().slice(0, 200)}`
+);
+
+fs.writeFileSync(
+  path.join(NEG_DIR, 'android', 'clean-signing.gradle'),
+  'storePassword keystoreProps["storePassword"]\nkeyPassword = System.getenv("DOC2MD_KEY_PASSWORD")\n',
+  'utf8'
+);
+gitIn('add', 'android/clean-signing.gradle');
+gitIn('commit', '-q', '--no-verify', '-m', 'add-normal-signing-refs');
+g = runGate('HEAD~1..HEAD');
+ok(
+  'privacy-gate B034 正例：正常变量/环境变量签名写法不误伤（exit 0）',
+  g.status === 0,
+  `status=${g.status} ${g.stderr.trim().slice(0, 160)}`
+);
 fs.rmSync(NEG_DIR, { recursive: true, force: true });
+
+/* ---------- metrics：B131 fail-closed + B103 报告稳定化自测（卡 106） ---------- */
+const metricsPath = path.join(ROOT, 'tools', 'metrics.mjs');
+const mRes = spawnSync(process.execPath, [metricsPath, '--selftest'], { cwd: ROOT, encoding: 'utf8' });
+const mText = `${mRes.stdout}${mRes.stderr}`;
+ok(
+  'metrics B131+B103 自测：四类 jscpd 失败必红且无变化不重写报告',
+  mRes.status === 0 && mText.includes('[metrics --selftest]'),
+  `status=${mRes.status} ${mText.trim().slice(-160)}`
+);
 
 /* ---------- 汇总 ---------- */
 let failed = 0;

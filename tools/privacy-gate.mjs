@@ -54,6 +54,56 @@ const isPrivateV4 = (s) => {
   return a === '172' && /^(?:1[6-9]|2\d|3[01])$/.test(b)
 }
 
+// ── Android 签名/密钥库路径与口令赋值判定（B034）──────────────────────────────
+// 路径层：按文件名后缀/全名精确判定（纯字符串操作，先于二进制 NUL 跳过检查）。
+// 内容层：仅拦明文赋值；变量引用（keystoreProps[...] / System.getenv(...)）、占位符（<…>）与
+//         环境变量插值（$VAR / ${VAR}）均放行，避免误伤正常 Gradle 配置与文档模板。
+const ENV_INTERP_RE = /^\$(?:\{[\w.-]{1,64}\}|\w{1,64})$/
+const SAFE_UNQUOTED_WORDS = new Set(['null', 'undefined', 'true', 'false'])
+
+function stripOuterQuotes(s) {
+  let out = String(s || '')
+  while (out.startsWith('"')) out = out.slice(1)
+  while (out.endsWith('"')) out = out.slice(0, -1)
+  return out
+}
+
+function isSigningFilePath(filePath) {
+  if (!filePath || filePath === '/dev/null') return false
+  const cleaned = stripOuterQuotes(filePath).replaceAll('\\', '/')
+  const base = cleaned.slice(cleaned.lastIndexOf('/') + 1).toLowerCase()
+  return base === 'keystore.properties' || base.endsWith('.jks') || base.endsWith('.keystore')
+}
+
+function checkForbiddenPath(filePath, commit) {
+  if (!isSigningFilePath(filePath)) return null
+  return {
+    rule: 'signing-keystore-file',
+    desc: 'Android 签名密钥库 / 签名配置文件（*.jks / *.keystore / keystore.properties）',
+    fix: '移出仓库并加入 .gitignore；私钥与口令绝不入库',
+    file: stripOuterQuotes(filePath),
+    line: 0,
+    commit,
+  }
+}
+
+function isQuotedLiteral(rawVal) {
+  return (
+    (rawVal.startsWith('"') && rawVal.endsWith('"')) ||
+    (rawVal.startsWith("'") && rawVal.endsWith("'"))
+  )
+}
+
+function ignoreSigningPassword(fullMatch, rawVal) {
+  const quoted = isQuotedLiteral(rawVal)
+  const sep = fullMatch.slice(0, fullMatch.length - rawVal.length)
+  if (!quoted && !/[:=]/.test(sep)) return true
+  const val = (quoted ? rawVal.slice(1, -1) : rawVal).trim()
+  if (!val || isPlaceholder(val) || ENV_INTERP_RE.test(val)) return true
+  if (quoted) return false
+  return SAFE_UNQUOTED_WORDS.has(val.toLowerCase()) || /[([.]/.test(val)
+}
+
 // ── 规则表 ────────────────────────────────────────────────────────────────
 // ⚠️ 全部使用**有界量词**，且**禁止相邻无界量词**（见 gate-design：一条坏正则能冻死整个事件循环）。
 // ⚠️ 刻意**不**收录泛化的 `token` / `password` 模式 —— 本项目到处是 `token` 字样，
@@ -143,6 +193,13 @@ const RULES = [
   { id: 'secret-openai', desc: 'API key（sk- 前缀）', find: /sk-[A-Za-z0-9]{20,80}/g, fix: '立即吊销并轮换' },
   { id: 'secret-aws', desc: 'AWS access key', find: /AKIA[0-9A-Z]{16}/g, fix: '立即吊销并轮换' },
   { id: 'secret-private-key', desc: '私钥头', find: /BEGIN [A-Z ]{0,32}PRIVATE KEY/g, fix: '绝不入库' },
+  {
+    id: 'signing-password',
+    desc: 'Android 签名口令明文赋值（storePassword / keyPassword）',
+    find: /\b(?:store|key)Password["']?(?:\s*[:=]\s*|\s+)(["'][^"']{1,128}["']|[^\s"'#,;)}]{1,128})/g,
+    ignore: ignoreSigningPassword,
+    fix: '改用环境变量或未入库的 keystore.properties 读取，绝不硬编码明文口令',
+  },
 ]
 
 /** --explain：只输出命中值的**掩码形状**与**哈希**，用于判断"真泄漏还是误报"。仍不回显原文。 */
@@ -281,27 +338,66 @@ function gitToFile(args, outPath, cwd) {
 /** hunk 头：`@@ -a,b +c,d @@`（⚠️ **不带 `g`**：带 `g` 会让 `.test/.exec` 的 `lastIndex` 跨行残留） */
 const HUNK_RE = /^@@ -\d{1,9}(?:,\d{1,9})? \+(\d{1,9})(?:,\d{1,9})? @@/
 
+function extractDiffTarget(raw) {
+  const quoted = /"b\/([^"]+)"$/.exec(raw)
+  if (quoted) return quoted[1]
+  const idx = raw.lastIndexOf(' b/')
+  return idx >= 0 ? raw.slice(idx + 3).trim() : ''
+}
+
+function flushPendingPath(st, findings, trackCommit) {
+  if (!st.pendingPath || st.pendingDeleted) return
+  const hit = checkForbiddenPath(st.pendingPath, trackCommit ? st.commit : undefined)
+  if (hit) findings.push(hit)
+}
+
+/** 前缀到 patch 行类型的顺序表（顺序敏感：`+++ /dev/null` 先于 `+++ `，`+++ ` 先于 `+`） */
+const PATCH_PREFIX_KINDS = [
+  ['diff --git ', 'diff'],
+  ['deleted file mode ', 'deleted'],
+  ['+++ /dev/null', 'deleted'],
+  ['rename to ', 'rename'],
+  ['+++ ', 'file'],
+  ['+', 'added'],
+  ['-', 'del'],
+  ['\\', 'marker'],
+]
+
 /**
- * 给一条 patch 行分类（卡 022 抽出来：原来这条 `if` 链整个压在 `scanPatch` 里，圈 11 / 认知 24）。
+ * 给一条 patch 行分类（卡 022 抽出来；卡 106 表驱动化以容纳新增/删除文件头并保持低复杂度）。
  * ⚠️ **判定顺序逐条照抄原实现**（`+++ ` 必须先于 `+`），否则会把文件头当成新增行。
  */
 function patchLineKind(raw, trackCommit) {
   if (trackCommit && raw.startsWith('commit ')) return 'commit'
-  if (raw.startsWith('+++ ')) return 'file'
   if (HUNK_RE.test(raw)) return 'hunk'
-  if (raw.startsWith('+')) return 'added'
-  if (raw.startsWith('-')) return 'del'
-  if (raw.startsWith('\\')) return 'marker'
+  for (const [prefix, kind] of PATCH_PREFIX_KINDS) {
+    if (raw.startsWith(prefix)) return kind
+  }
   return 'context'
 }
 
 /** 单行状态更新**表**（卡 022 表驱动化：把这几条 `if` 从 `scanPatch` 主体搬出来，降认知复杂度） */
 const PATCH_STATE_UPDATES = {
-  commit: (raw, st) => {
+  commit: (raw, st, findings, trackCommit) => {
+    flushPendingPath(st, findings, trackCommit)
+    st.pendingPath = ''
+    st.pendingDeleted = false
     st.commit = raw.slice(7, 19)
+  },
+  diff: (raw, st, findings, trackCommit) => {
+    flushPendingPath(st, findings, trackCommit)
+    st.pendingPath = extractDiffTarget(raw)
+    st.pendingDeleted = false
+  },
+  deleted: (_raw, st) => {
+    st.pendingDeleted = true
+  },
+  rename: (raw, st) => {
+    st.pendingPath = raw.slice(10).trim()
   },
   file: (raw, st) => {
     st.file = raw.slice(4).replace(/^b\//, '').trim()
+    if (!st.pendingPath) st.pendingPath = st.file
   },
   hunk: (raw, st) => {
     st.newLine = Number(HUNK_RE.exec(raw)[1])
@@ -317,16 +413,17 @@ function addedFindings(raw, st, trackCommit) {
   }))
 }
 
-/** 解析 `git diff/log -p` 输出：只取新增行，并跟踪当前文件与行号。 */
+/** 解析 `git diff/log -p` 输出：只取新增行，并跟踪当前文件与行号；同时对新增/修改的文件头检查敏感路径。 */
 function scanPatch(patchText, { trackCommit = false } = {}) {
   const findings = []
-  const st = { file: '(unknown)', commit: '', newLine: 0 }
+  const st = { file: '(unknown)', commit: '', newLine: 0, pendingPath: '', pendingDeleted: false }
   for (const raw of patchText.split(/\r?\n/)) {
     const kind = patchLineKind(raw, trackCommit)
-    PATCH_STATE_UPDATES[kind]?.(raw, st)
+    PATCH_STATE_UPDATES[kind]?.(raw, st, findings, trackCommit)
     if (kind === 'added') findings.push(...addedFindings(raw, st, trackCommit))
     if (kind === 'added' || kind === 'context') st.newLine += 1
   }
+  flushPendingPath(st, findings, trackCommit)
   return findings
 }
 
@@ -375,6 +472,22 @@ const POSITIVE = [
   ['secret-npm', J('token=', 'npm_', 'abcdefghijklmnopqrstuvwxyz0123456789')],
   ['secret-github', J('ghp_', 'abcdefghijklmnopqrstuvwxyz0123456789')],
   ['secret-private-key', J('-----BEGIN RSA', ' PRIVATE KEY-----')],
+  ['signing-password', J('store', 'Password = "', 'synthetic-store-pass', '"')],
+  ['signing-password', J('key', "Password = '", 'synthetic-key-pass', "'")],
+  ['signing-password', J('store', 'Password "', 'synthetic-dsl-pass', '"')],
+  ['signing-password', J('store', 'Password=', 'synthetic-prop-pass')],
+  ['signing-password', J('"', 'key', 'Password": "', 'synthetic-json-pass', '"')],
+]
+const PATH_POSITIVE = [
+  'android/synth.jks',
+  'release.keystore',
+  'android/keystore.properties',
+  'keystore.properties',
+]
+const PATH_NEGATIVE = [
+  'android/app/build.gradle',
+  'docs/RELEASE-CHECKLIST.md',
+  'android/keystore.properties.example',
 ]
 const NEGATIVE = [
   ['win-user-path', '报告里写 <工作区> 而不是本机路径'],
@@ -401,6 +514,14 @@ const NEGATIVE = [
   // which is exactly what happened with the previous value (2026-09-30).
   ['cn-mobile', 'SHA256 9f3a2b7c4e1d8056 里的十六进制子串（取值须避开 1[3-9]\\d{9}，否则夹具会被别的门禁当成真命中）'],
   ['device-id', '序列号 `<设备序列号>` / 机型 `<机型>`'],
+  ['signing-password', 'storePassword keystoreProps["storePassword"]'],
+  ['signing-password', 'keyPassword keystoreProps["keyPassword"]'],
+  ['signing-password', "storePassword doc2mdKeystoreProps['storePassword']"],
+  ['signing-password', "doc2mdKeystoreProps['storePassword'] = envStorePass"],
+  ['signing-password', 'storePassword = System.getenv("DOC2MD_KEYSTORE_PASSWORD")'],
+  ['signing-password', 'keyPassword = System.getenv("DOC2MD_KEY_PASSWORD")'],
+  ['signing-password', 'storePassword=<…>'],
+  ['signing-password', 'storePassword = "${DOC2MD_KEYSTORE_PASSWORD}"'],
 ]
 
 /** 跑一组用例（正例 = 必须命中 / 白名单 = 必须不命中），返回**不合格条数**（卡 022 表驱动化） */
@@ -443,9 +564,50 @@ function selfCleanCheck() {
   return bad
 }
 
+const PATCH_PATH_CASES = [
+  [
+    'patch-binary-add',
+    true,
+    'android/synth.jks',
+    'diff --git a/android/synth.jks b/android/synth.jks\nnew file mode 100644\nBinary files /dev/null and b/android/synth.jks differ\n',
+  ],
+  [
+    'patch-binary-delete',
+    false,
+    'android/synth.jks',
+    'diff --git a/android/synth.jks b/android/synth.jks\ndeleted file mode 100644\nBinary files a/android/synth.jks and /dev/null differ\n',
+  ],
+]
+
+function runPathCases(paths, wantHit, missNote) {
+  let bad = 0
+  for (const p of paths) {
+    const hit = Boolean(checkForbiddenPath(p))
+    const ok = wantHit ? hit : !hit
+    if (!ok) bad += 1
+    console.log(`  ${ok ? '✓' : '✗'} signing-keystore-file ${ok ? '' : missNote} ${p}`)
+  }
+  return bad
+}
+
+function runPathSelftest() {
+  console.log('— 敏感文件路径与二进制补丁头（正例必红 / 负例必绿）—')
+  let bad = runPathCases(PATH_POSITIVE, true, '← 未命中！')
+  bad += runPathCases(PATH_NEGATIVE, false, '← 误伤！')
+  for (const [label, wantHit, target, patch] of PATCH_PATH_CASES) {
+    const hit = scanPatch(patch).some((h) => h.rule === 'signing-keystore-file')
+    const ok = wantHit ? hit : !hit
+    const missNote = wantHit ? '← 未命中！' : '← 误伤！'
+    if (!ok) bad += 1
+    console.log(`  ${ok ? '✓' : '✗'} ${label.padEnd(21)} ${ok ? '' : missNote} ${target}`)
+  }
+  return bad
+}
+
 function selftest() {
   let bad = runCases(POSITIVE, true, '— 正例（必须命中）—', '← 未命中！')
   bad += runCases(NEGATIVE, false, '— 白名单（必须不命中）—', '← 误伤！')
+  bad += runPathSelftest()
   console.log('— 私有 denylist（合成样本，运行时拼接）—')
   const fake = J('合成', '反面样例', 'X')
   DENY = [fake]
@@ -561,6 +723,8 @@ try {
       process.exit(2)
     }
     for (const rel of readFileSync(listFile, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean)) {
+      const pathHit = checkForbiddenPath(rel)
+      if (pathHit) findings.push(pathHit)
       const abs = join(cwd, rel)
       if (!existsSync(abs)) continue
       let buf
@@ -592,7 +756,8 @@ console.error(`\n${advisoryOnly ? '⚠️' : '✗'} 隐私门禁：发现 ${find
 }敏感内容（**值已隐去**，请自行打开对应行查看）\n`)
 for (const f of findings.slice(0, 60)) {
   const at = f.commit ? `${f.commit} ` : ''
-  console.error(`   ${at}${f.file}:${f.line}   [${f.rule}] ${f.desc}`)
+  const loc = f.line > 0 ? `${f.file}:${f.line}` : f.file
+  console.error(`   ${at}${loc}   [${f.rule}] ${f.desc}`)
   if (f.shape) console.error(`        命中形状：${f.shape}`)
   console.error(`        处理：${f.fix}`)
 }
