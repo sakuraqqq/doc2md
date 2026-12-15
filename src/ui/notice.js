@@ -54,8 +54,7 @@ export function setStatus(msg, isError, iconName) {
     renderNotice(searchStatus, msg, icon);
     searchStatus.classList.toggle('error', Boolean(isError));
   }
-  // A12（卡 060）：诊断日志不得含文件名 / 路径 / 内容 —— 状态文案本身带真实文件名（保存回话），
-  // 因此只记「类别 + 长度」，⛔ 不落 msg 文本。
+  // 卡 060（A12）：保存提示可能含真实文件名和路径，诊断日志只记类别和长度。
   if (msg) diag('status', (isError ? 'error' : 'ok') + ' len=' + String(msg).length);
 }
 function clearIfError(el) {
@@ -69,22 +68,12 @@ export function clearErrorStatus() {
   clearIfError(document.getElementById('mdViewerStatus'));
   clearIfError(searchStatus);
 }
-/* ── 视口内提示浮层（A10 · 卡 011 第三轮，用户真机实测打回） ──────────────────────────
- * 为什么不能只靠 `#status`：它在**文档流顶部**（`template.html`：`margin:14px 2px 0; font-size:13px`）。
- *   多文件时页面很长，用户滚到下面点保存，反馈却出现在**页面顶端** ⇒ 视觉上等于没反馈。
- *   用户原话：「以保存那个在**最上面的文件的上方**，根本看不见，要**滑屏幕到最上面**才看得到那个小字」。
- *   ⚠️ 上一轮（A8）只断言了"文案在 DOM 里" —— 那是**测到了 DOM，没测到人眼**。
- * 为什么自己写、不引库：需求只有 1 个成功 + 1 个失败文案；候选库（notyf / toastify-js，均 MIT）
- *   的类型/位置/时长/图标/DOM API 我们**一条都用不上**，而为 ≈30 行引入 `vendor/` 库还要多过
- *   `licenses.md` 声明 + 交付面审计 CI 步 + APK 体积三道门 ⇒ 成本 > 收益。
- *   ⚠️「自己写」≠「自己发明」：形态**照抄 Material Snackbar 规范**（底部 · 浮于内容之上 · 单行 ·
- *   自动消失），不发明新形态。
- * 为什么样式写在 JS 里、不改 `src/template.html`：`template.html` 是**两端共享**的模板，往里加
- *   原生专用 CSS = 动了 Web 的样式表（本卡要求 **Web 侧一字不动**）；而浮层**本来就只在原生分支创建**
- *   ⇒ 元素与样式一起**懒创建**，差异全部留在 `src/` 里可读（与卡 010「一处真相」同口径）。
- * ⚠️ **保存**时只在原生壳调用 —— Web 侧浏览器**自带**下载完成反馈，再加一层就是
- *   一个动作两条成功提示（用户已明确否掉）。
- */
+/* 卡 011（A10）真机反馈：「以保存那个在最上面的文件的上方，根本看不见，要滑屏幕到最上面才看得到那个小字」。
+ * 长页面滚到底部时看不到 #status。A8 只检查文案是否在 DOM 里，漏掉了这个问题。
+ * 原生保存要在视口内提示。浏览器已有下载反馈，不再弹第二次。复制操作也会用到这个浮层。
+ *
+ * 最初只需成功和失败两种提示，按 Material Snackbar 做了约 30 行。notyf 和 toastify-js 都是 MIT，
+ * 但多引一个库还要增加包体、登记许可并做交付审计。元素和样式首次使用时一起创建，保留两端共享模板（卡 010）。 */
 const TOAST_MS = 3200;
  // 2026-10-18（真机反馈）：6s → 3.2s —— 「存完想立刻点底栏，却被浮层挡着看不着」
 let toastEl = null;
@@ -154,7 +143,8 @@ export function showToast(msg, isError, iconName) {
     ].join(';');
     document.body.appendChild(toastEl);
   }
-  /* 卡 087 · A2：动态避让可见的底栏 / 主按钮容器 / 批量条，三者皆不可见时退化为 navH + 12，且距视口上下边 ≥8px */
+  /* 卡 087 · A2：查看器只避让自己的底栏。其他页面避让导航、主按钮和批量条，都不可见时用 navH + 12。
+   * 浮层离顶部不足 8px 时再下移，底部至少留 8px。 */
   const bottom = toastBottomOffset();
   toastEl.style.bottom = bottom + 'px';
   renderNotice(toastEl, msg, noticeIconOf(msg, isError, iconName));
@@ -169,22 +159,19 @@ export function showToast(msg, isError, iconName) {
     if (toastEl) toastEl.style.display = 'none';
   }, TOAST_MS);
 }
-/** 原生壳里的「保存」回话：**既**写状态行（旧行为一字不变 ⇒ 旧断言不动）**也**弹视口内浮层（A10）。
- * 两者职责不同：状态行 = 转换进度/汇总（长驻，在页面顶部）；浮层 = 本次保存的结局（随视口走）。 */
+/** A10：原生保存同时更新状态行和浮层，页面滚动后也能看到结果。 */
 export function nativeNotice(msg, isError) {
   setStatus(msg, isError);
   showToast(msg, isError);
 }
-/* A10（2026-09-19 卡 002）：**解析前先画提示 → 双让帧 → 再开始解析**。
- * 为什么需要：大文件解析期间主线程被占，界面不刷新 ⇒ 用户看不到任何反馈，容易以为卡死。
- * 双让帧 = 先让浏览器画完这一帧（提示真的上屏，而不是排在解析之后），再让出一个宏任务，
- * 然后才把主线程交给解析 —— 顺序反了（先解析后提示）等于没提示。 */
+/* 卡 002（A10，2026-09-19）：大文件解析会占住主线程。先等动画帧，再让出一个宏任务，
+ * 给浏览器机会画出状态提示，否则用户可能等到解析结束才看到它。 */
 export function nextPaint() {
   return new Promise((resolve) => {
     requestAnimationFrame(() => setTimeout(resolve, 0));
   });
 }
-/** 解析前提示（只改状态栏；**不进产物** —— 卡面 #9） */
+/** 解析前的提示只进状态栏，不写入转换结果。 */
 export function preflightNotice(msg) {
   setStatus(msg);
 }

@@ -1,8 +1,4 @@
-/* bline.js —— B线资源层：vendor 同源分文件 URL 与 tesseract worker 入口（t8 重构：由 index.html 迁移，行为不变）
- * 决策史：T9′ 首载优化（DD-15）vendor 分文件；P1 二批（审查报告 §2.1）corePath 同源化，
- *         patch 降级为「仅当 URL 指向外域时抛错」双保险（零外发红线；worker 内 importScripts 拦截）。
- */
-/* ---------- B线资源：vendor 同源分文件（T9′；零外发：全同源相对路径） ---------- */
+/* worker 脚本从同源 vendor 目录按需加载，减小首屏体积（T9′，DD-15）。 */
 const BLINE = (() => {
   const fetchTxt = (p) => fetch(p).then((r) => {
     if (!r.ok) throw new Error('资源加载失败 ' + p + ' (HTTP ' + r.status + ')');

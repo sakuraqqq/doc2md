@@ -1,8 +1,4 @@
-/* android-guard-selftest.mjs —— 卡 012 两个新守卫的自测（正例 + **负例必红**）
- *
- * 体例**照抄** `tools/guard-selftest.mjs`（同一套：引库调用检查函数 + `.tmp/` 造夹具 + `ok()` 汇总
- * + 末尾 `N/M 通过`）—— ⚠️ 刻意**不发明**新的自证方式，也**不改**既有的 `guard-selftest.mjs`
- * （卡面 inScope 明写「不改既有工具」）。
+/* Android 工具自测（卡 012 起）。直接调用检查函数，在 .tmp/ 构造正例和负例。
  *
  * 覆盖：
  *   G1 `apk-artifact-check`：正例（同源）· 负例（内容不同源 / APK 内无该条目）· 无 APK 三种成因
@@ -18,8 +14,7 @@
  *
  * 用法：node tools/android-guard-selftest.mjs  → 全过 exit 0；任一失败 exit 1
  * 夹具：`.tmp/android-guard-selftest/`（gitignored，每次重建 ⇒ 幂等）。
- *   ⚠️ 与 `guard-selftest.mjs` 的一处**有意差异**：末尾**不删夹具** —— 回执要拿同一批夹具
- *      跑 **CLI 原始输出**（卡面回执第 2/3 条要求"负例给原始输出"）。路径在汇总行打印。
+ * 保留本轮夹具，方便用同一批输入从命令行复现失败。汇总行会打印路径。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -194,9 +189,8 @@ const badJson = writeFixture('registry-bad.json', '{ 这不是 JSON');
 r = checkAndroidPermissions({ manifestPath: realManifest, registryPath: badJson });
 ok('G2 负例：清单不是合法 JSON ⇒ 红', !r.ok && /JSON/.test(r.why || ''), JSON.stringify(r.why));
 
-/* ==================== G3：apk-version-check（产物侧版本对齐，卡 013；卡 048 扩 R2-a/R2-b） ====================
- * 守的是**产物侧**的 versionName/versionCode == package.json 的 version 及其推导值（**不是** build.gradle
- * 的源文本 —— 那个由构造相同、恒真；卡面「修订记录·第三条」）。 */
+/* G3（卡 013，卡 048 扩展 R2-a/R2-b）：核对合并后 manifest 的 versionName 和 versionCode。
+ * 只读 build.gradle 会重复验证同一个公式，发现不了构建产物还在用旧版本。 */
 const realPkg = path.join(ROOT, 'package.json');
 const pkgVersion = JSON.parse(fs.readFileSync(realPkg, 'utf8')).version;
 const pkgCode = versionCodeFrom(pkgVersion).code;

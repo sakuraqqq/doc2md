@@ -1,11 +1,6 @@
-/* app.js —— 入口/事件/测试挂钩/SW 注册（t8 重构：由 index.html 应用块迁移，行为不变）
- * 架构契约见 docs/architecture.md（B线实现 pdf/xlsx/image 时不得改接口）。
- * 决策史（保留）：
- *  - 拖放：document 级拦截——防止浏览器默认「下载/打开」被拖入的文件；dragover 默认行为必须连续拦住。
- *  - live FileList 快照化（2026-09-04，A线遗留 bug）：change handler 同步执行 fileInput.value='' 会清空
- *    live FileList，async 首个 await 挂起后引用已丢（多选只转首个、状态误报 0 个）。
- *  - SW 注册失败静默（不 console.error，见契约 C2「无 console error」）。
- */
+/* 文件入口与事件绑定，接口见 docs/architecture.md。
+ * 2026-09-04：多选只转了第一个文件，状态栏还报 0 个。change 回调重置 input 时会清空
+ * 实时的 FileList，所以 handleFiles 必须在第一次 await 前复制文件列表。 */
 import { initByo } from './ocr-byo.js';
 import { convert, registry, MAX_BYTES } from './convert.js';
 import { collapseCjkSpaces } from './cjk.js';
@@ -19,8 +14,7 @@ import {
 import { mountPreview, renderMarkdown } from './markdown-preview.js';
 import * as historyStore from './history-store.js';
 
-/* 卡 068 · A2：并发批次 —— 忙碌态按**在跑批次**计数，最后一批结束才摘 is-busy / 写完成态。
- * 单一计数在「快批先完成、慢 OCR 仍在跑」时会提前退出处理态（外部验收 D11）。 */
+/* 卡 068 · A2：等最后一批结束再清除 is-busy。否则快的一批先完成，慢的 OCR 还在跑，界面就显示完成了（D11）。 */
 let busyDepth = 0;
 let busyTotal = 0;
 let busyDone = 0;
@@ -68,10 +62,9 @@ export async function handleFiles(files) {
   const list = Array.from(files || []);
   if (list.length === 0) return;
   hintEl.style.display = 'none';
-  /* 卡 068 · A2：真实转换期间降低背景强度并暂停星点呼吸；成功/失败收尾都退出处理态。 */
+  /* 卡 068 · A2：处理期间减弱背景，暂停星点呼吸。 */
   beginBusy(list);
-  /* 卡 044（A5）：收集【成功项】供「全部保存」用 —— ⚠️ 逐文件隔离语义不变：
-   * 仍在同一个 for 里逐个 await；单件异常仍由 processOne 兜住，绝不打断整批。 */
+  /* 卡 044（A5）：逐件处理，只收集成功项。单件异常由 processOne 处理。 */
   const saved = [];
   try {
     for (const file of list) {
@@ -81,15 +74,14 @@ export async function handleFiles(files) {
         saved.push({ fileName: file.name, text: r.markdown });
       }
     }
-    renderBatchSave(saved); // 卡 044：≥2 个成功结果时出现「全部保存」入口（实现在 ui.js）
+    renderBatchSave(saved); // 卡 044：批次结束时定位末行。批量保存取当前勾选的结果，见 ui/results.js。
   } finally {
     endBusy();
   }
 }
 
-/* 单文件处理（R9-1，2026-09-18）：失败就地隔离 —— 不许打断整批、不许让状态栏停在「正在处理」。
- * 返回**结果对象**（卡 044 起；此前是 boolean）—— 成功项被 handleFiles 收集，供「全部保存」；
- * ⚠️ 失败路径仍返回一个带 error 的结果对象，调用方的成败判定语义与旧版一致。 */
+/* R9-1（2026-09-18）：单件失败也返回结果对象（卡 044 之前返回 boolean）。
+ * 这样整批能继续，状态栏也不会一直停在「正在处理」。 */
 async function processOne(file) {
   try {
     const result = await convert(file);
@@ -138,10 +130,9 @@ fileInput.addEventListener('change', () => {
 
 /* OCR 语言包懒初始化（DD-14）：不再页面加载时预热（避免首载全量拉取）；首次 OCR 时 getOcrWorker 才创建 */
 
-/* 应用门面（原生返回与 C 线契约测试共用）
- * embedMaxBytes：单文件内嵌上限（默认 20MB，2026-09-08 拍板）——可读写，契约组 Q 用调低上限
- * 验证「超限自动切 zip」分支（无需入库 >20MB 样例）。
- * collapseCjkSpaces：OCR 中文空格合并纯函数（2026-09-09）——契约组 R 直接喂用例表验证。 */
+/* 原生返回与契约测试共用。embedMaxBytes 默认 20MB（2026-09-08），
+ * Q 会调低上限验证自动切换 zip，免去存放大于 20MB 的样例。
+ * R 直接调用 collapseCjkSpaces 检查 OCR 汉字间空格（2026-09-09）。 */
 window.__doc2md = {
   convert,
   sniff,
@@ -214,9 +205,8 @@ async function listenForAndroidBack() {
 }
 listenForAndroidBack().catch(() => setStatus('系统返回键接入失败，请重启应用', true));
 
-/* 卡 059（B018 / A7.6-A7）：系统「打开方式」——原生壳把 content:// 里的文本交过来。
- * 冷启动：原生侧先暂存（WebView 里的 JS 可能还没订阅，见卡面 §0 已知坑）⇒ 这里启动时主动取一次；
- * 热启动：原生再发 doc2mdOpen 事件，收到后同样取一次（取走即清，避免下次启动重复打开旧文件）。 */
+/* 卡 059（B018 / A7.6-A7）：系统「打开方式」传来的 content:// 文本由原生暂存，取走即清。
+ * 冷启动时 WebView 可能错过事件，启动后主动取一次。热启动由 doc2mdOpen 通知。 */
 function nativeOpenPlugin() {
   const cap = typeof window === 'undefined' ? null : window.Capacitor;
   const plugins = cap && cap.Plugins;
@@ -232,8 +222,8 @@ async function consumePendingOpen(attempt) {
       openExternalDocument(res);
       return;
     }
-    // 卡 059 退回（F6）：原生已把读取移到后台线程 ⇒ 冷启动可能短暂拿到「还在读」。
-    // 大文件（10–49 MB）经 bridge 传输更慢，重试窗口放到 ~10 s（40 × 250 ms）。
+    // 卡 059 验收问题（F6）：冷启动时后台可能还在读文件。只在 reading 为真时重试。
+    // 10–49 MB 的大文件过桥较慢，最多重试约 10 s（40 × 250 ms）。
     if (res && res.reading && (attempt || 0) < 40) {
       setTimeout(() => { consumePendingOpen((attempt || 0) + 1); }, 250);
     }
@@ -249,9 +239,8 @@ if (openPlugin) {
   }
 }
 
-/* PWA：service worker 注册（离线缓存；仅 http(s)/localhost 生效，
- * file:// 双击打开时静默跳过——单文件本身离线可用，SW 是增强）。
- * 注册失败静默（不 console.error，见契约 C2「无 console error」）。 */
+/* 仅在浏览器支持 SW 且使用 HTTPS、localhost 或 127.0.0.1 时注册。
+ * file:// 直接跳过，注册失败也不写 console.error（C2）。 */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

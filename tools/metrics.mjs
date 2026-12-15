@@ -239,9 +239,8 @@ function analyzeTargets(rootDir, targets) {
   return { funcs, parseErrors };
 }
 
-/* ---------- jscpd 重复率（B131：四类失败全部 fail-closed，绝不沿用旧报告） ----------
- * 口径（2026-09-10 拍板）：只度量 src/ + tools/ —— **tests/ 排除**（契约测试各组的
- * 浏览器/服务器样板天然重复，不代表产品代码债）。 */
+/* jscpd 只计算 src/ 和 tools/（2026-09-10）。契约测试共用大量浏览器和服务器样板，计入会抬高重复率。
+ * 本次度量失败就报错，不能拿上一次的报告顶替（B131）。 */
 function collectJscpdIgnored(rootDir, dirs, isIgnored) {
   const ignored = dirs
     .filter((d) => fs.existsSync(d))

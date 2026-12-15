@@ -1,7 +1,4 @@
-/* markdown-preview.js —— Markdown 渲染预览的唯一入口（卡 058 / A7.7）
- *
- * 为什么单独成模块：转换结果页 / 文件页（2-5）/「打开方式」（059）要接同一个组件，
- *   ⛔ 不允许各写一套。页面只暴露 renderMarkdown / mountPreview（见 app.js 的 __doc2md）。
+/* 转换结果、文件页和系统「打开方式」（卡 059）共用 renderMarkdown 和 mountPreview（卡 058 / A7.7）。
  *
  * 安全链（A3）：
  *   marked（GFM）→ 预清洗图片（DOM API，非正则）→ DOMPurify.sanitize（含 afterSanitizeAttributes 钩子）
@@ -16,17 +13,14 @@
  *   · 其它（http(s)/file/相对/data: 超限）⇒ <span class="md-img-placeholder">，声明不显示原因；
  *   · ⛔ 不静默裂图。
  *
- * 分段渲染（R2 · 2026-10-20 · B 方案；2026-10-21 对齐调度线裁决）：
- *   · 首段 = 256 KB「文本」（base64 负载不计）；「继续渲染」按需追加下一段；
- *   · 块按空行切，不从代码围栏/表格中间切；极端无空行输入退回行边界；
- *   · 单图 ≤2 MB 规则不变（A5）；图片不占文本预算（卡面 §13.2.3）；
- *   · **4 MB 原始总上限保留**（裁决 §二.1）：超过即明示截断，沿用旧提示语义；
- *     4 MB 以内的文本按 256 KB/段分段，全文可通过续渲染查看。
+ * 分段渲染（R2，2026-10-20，2026-10-21 修订）
+ *   原文最多取 4 × 1024 × 1024 个 UTF-16 码元，超出时提示截断。
+ *   每段默认按 256 × 1024 个码元估算，base64 图片不计入分段文本量，单图仍限 2 MB（A5）。
+ *   优先在空行处分段，避开代码围栏。大表允许按行拆开，剩余内容点「继续渲染」追加。
  */
 const MAX_SOURCE_CHARS = 4 * 1024 * 1024;
 const SEGMENT_TEXT_CHARS = 256 * 1024;
-/* 结构成本预算（v0.2.1 · F1）：字符预算之外再卡块/表格行/内联标记，
- * 防止「小段落地狱」「表格地狱」「单行 + 大量加粗」把首屏拖到 >500ms。 */
+/* v0.2.1（F1）：大量短段落、表格行或单行加粗标记会让首屏耗时超过 500ms，单靠字符数限制不住。 */
 const SEGMENT_BLOCKS = 900;
 const SEGMENT_TABLE_ROWS = 240;
 const SEGMENT_INLINE_MARKS = 12000;
@@ -208,7 +202,7 @@ function installSanitizeHook(purifier) {
 
 const DATA_URI_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
 
-/** 文本成本：base64 图片负载不计（卡面 §13.2.3「文本与 base64 分开预算」）。 */
+/** 分段时单独计算文本长度，扣除 base64 图片。 */
 function textCost(text) {
   let cost = text.length;
   DATA_URI_RE.lastIndex = 0;
@@ -378,7 +372,7 @@ function humanSize(chars) {
   return chars + ' 字符';
 }
 
-/** 4 MB 原始总上限（裁决 §二.1）：超限即截断并明示（沿用旧提示语义）。 */
+/** 原文总上限按 UTF-16 码元计算，包含图片数据。截断时避开代理对并提示用户。 */
 function truncateSource(source) {
   if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
   let end = MAX_SOURCE_CHARS;
@@ -436,7 +430,7 @@ export function renderMarkdown(text, opts) {
 
 /**
  * 把渲染结果挂到容器（同一次输入 ⇒ 同一段 HTML；不含实例态，A7）。
- * 大文本：首段 256 KB +「继续渲染」按需追加；⛔ 不静默丢内容。
+ * 首段受文本长度和结构限制，其余按「继续渲染」逐段追加。
  * @param {Element} el
  * @param {string} text
  * @param {{segmentChars?: number}} [opts]

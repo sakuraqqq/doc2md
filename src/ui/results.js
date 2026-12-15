@@ -205,7 +205,7 @@ async function saveSelected() {
     syncBatchActions();
   }
 }
-/** 一批转换结束（app.js 固定调用一次）：只把最后一行带进视口；不再创建批量卡。 */
+/** 批次结束后才定位末行，已完全可见就不滚动。 */
 function revealResultsTail() {
   const cards = resultsEl.querySelectorAll('.card');
   const card = cards[cards.length - 1];
@@ -504,7 +504,7 @@ function wireResultRow(row, card, head) {
 const ROW_ENTER_MS = 240;
 const ROW_STAGGER_MS = 30;
 const ROW_STAGGER_CAP = 150;
-/* 卡面整批 ≤400ms；预算留 20ms 给插入/首帧调度，实测「首行插入→末行结束」也能压进 400 */
+/* 整批限 400ms，给插入和首帧调度留 20ms。实测从首行插入到末行动画结束能控制在 400ms 内。 */
 export const ROW_ENTER_BUDGET_MS = 380;
 const resultEnterByFile = new WeakMap();
 function makeResultEnterBatch(count) {
@@ -608,5 +608,5 @@ export function renderResult(file, result, retry) {
   }
   updateResultsChrome();
   diagConvert(result);
-  // ⚠️ 这里不滚（2026-10-18 真机反馈：多选时每完成一个就滚一次）—— 批次结束由 renderBatchSave 定位一次。
+  // 2026-10-18 真机反馈：多选时每完成一个就滚一次。改在批次结束后由 renderBatchSave 定位末行。
 }

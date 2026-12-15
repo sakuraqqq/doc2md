@@ -135,7 +135,7 @@ for (const neg of BASELINE_NEGATIVES) {
 }
 
 /* ---------- baseline · TAP 对账（卡 003 A6：负例必红） ----------
- * 合成 TAP 摘要取自 JSON 本机口径（不写死数字 ⇒ JSON 变了也不会假红）；
+ * 合成 TAP 摘要沿用 JSON 里的本机计数，避免基线更新后测试还用旧值。
  * reporter 不依赖默认值（Node 20 默认 tap / Node 24 默认 spec，2026-09-19 实测）。 */
 const tapCounts = baseline.contract.local_with_fixtures.counts;
 const tapOK = `# tests ${tapCounts.total}\n# pass ${tapCounts.pass}\n# fail ${tapCounts.fail}\n# skipped ${tapCounts.skip}\n`;
@@ -180,17 +180,12 @@ const gitSafeEnv = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 's
 const gitIn = (...args) => spawnSync('git', args, { cwd: NEG_DIR, encoding: 'utf8', env: gitSafeEnv });
 gitIn('init', '-q');
 gitIn('config', 'user.name', 'guard-selftest');
-/* ⚠️⭐ 身份也要**拼**（同款理由）：首版把夹具身份写成了「本地部分 + @ + 域名.后缀」的**字面量** ⇒
- * **门禁当场命中本文件** ✗（实测：pre-commit 拦下提交，报的正是本文件该行的 `[email]` 类）。
- * ⛔ 本条注释的**初版也曾把那个值原样写进来** —— "描述这个坑"本身就是再踩一次 ✗ ⇒ 现在只留**形状描述** ✓
- * （形如「本地部分@域名.后缀」的 CJK 写法不构成命中：邮箱正则的本地部分只认 ASCII 字符类 ✓）。
- * 另：`.invalid` 这类后缀**不影响命中**（规则自述「后缀无关」）⇒ 只有"无点域名"那类才故意不拦 ✓。 */
+/* 夹具身份也要分段拼接。首版直接写了完整邮箱，pre-commit 的 [email] 规则当场拦住了本文件。
+ * 注释里复述也会命中。域名后缀换成 .invalid 无效，规则仍会识别带点的域名。 */
 gitIn('config', 'user.email', ['guard-selftest', 'example.invalid'].join('@'));
 const writeDoc = (t) => fs.writeFileSync(path.join(NEG_DIR, 'doc.md'), t, 'utf8');
-/* ⚠️⭐ 为什么这两个值要**拼出来**而不是写字面量：**本文件自己会被 privacy-gate 扫**（CI 的 `--range` 扫新增行、
- * 本地 pre-commit/pre-push 同样扫）⇒ 写死一个 `本地部分@域名.后缀` 或 11 位手机号 ⇒ **门禁命中本测试文件本身** ✗。
- * 同款先例：本文件 baseline 段那条「十六进制子串须避开 `1[3-9]\d{9}`」的注释 ✓。拼装后源码里**没有连续形态** ✓，
- * 而夹具里落盘的是**真连续值** ⇒ 仍然能被扫到 ⇒ 断言依旧有牙 ✓。 */
+/* CI 和本地钩子都扫描这份源码。合成邮箱和 11 位手机号在运行时拼接，
+ * 落到夹具里仍是连续的值，可以验证扫描器能否识别。 */
 const SYNTH_MAIL = ['12345', 'xx.com'].join('@'); // → 合成邮箱（⛔ 不是任何真人）
 const SYNTH_MOBILE = ['138', '0013', '8000'].join(''); // → 合成手机号（⛔ 不是任何真人）
 writeDoc('干净的基线内容\n');

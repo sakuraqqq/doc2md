@@ -1,15 +1,7 @@
-/* docx.js —— docx 转换器域（t8 重构：由 index.html 迁移，行为不变）
- * 决策史（任务书 t6 定版，保留）：
- *  - 拍板（2026-09-04 用户）：docx 保留 GFM 表格 —— mammoth→HTML（含 table 元素）→ 复用 htmlToMarkdown。
- *  - P1（t6；t2 修订：2026-09-07 方案 A 用户拍板——阈值 0 全抽取、废止 ≤100KB 内嵌分支，见 tests/CONTRACT.md 契约组 I）：
- *    图片全量抽取（→ meta.assets）+ alt 口径（C1：Word「可选文字」descr 优先、空 descr 回落图片名；
- *    去扩展名；禁 AI 生成描述——descr/name 均为文档自带属性，批 3 前只取 name）
- *    + OMML 公式 → LaTeX（占位令牌法保证顺序；fflate 内联解包+重打包，全本地零外发）。
- *  - S5（2026-09-11 契约组 S，t4）：`w:dstrike` → `w:strike` 归一（mammoth 源码实证：删除线只读 `w:strike`，
- *    `dstrike` 出现 0 次=整段静默丢弃）；`w:val=false/0/off` 语义为「关」→ **原样保留**，其余归一为不带 `w:val` 的 `w:strike`。
- *  - 复杂结构（m:nary 积分/求和、m:m 矩阵、m:limLow/limUpp/func/eqArr/groupChr/box 等）v1 退化 =
- *    提取全部文本按纯文本保留 + warning（README 注明支持范围）。
- */
+/* DOCX 经 mammoth 转成 HTML，再复用 htmlToMarkdown 保留 GFM 表格（2026-09-04）。
+ * 2026-09-07 起图片全部抽取到 meta.assets，替代文字取文档自带的 descr 或 name（契约组 I、C1）。
+ * OMML 先用占位符保留公式顺序，再填回 LaTeX。积分、矩阵等复杂结构保留纯文本并提示。
+ * 解包和重打包都在本地用 fflate 完成。双删除线兼容处理见 normalizeDstrikeXml（S5，2026-09-11）。 */
 import { htmlToMarkdown } from './html2md.js';
 
 // XML 命名空间标识符（仅用于 DOM 匹配/序列化，非网络请求——拆串拼接以保持契约 H2「零外域 URL 字面量」成立）
@@ -35,12 +27,10 @@ function docxSafeBase(name) {
   const b = String(name || 'doc').replace(/\.docx$/i, '');
   return b.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 64) || 'doc';
 }
-// alt 口径（C1，v0.1.4 批 3，2026-09-14）：Word「可选文字」docPr descr 优先；descr 为空/纯空白则回落
-// docPr name（旧行为）；取值去扩展名；两者都空 → 空 alt（仍禁 AI 生成描述——descr 是文档自带属性）
-// 卡 006（2026-09-20 用户实测）：alt 里的**连续空白**（`\n` / `\r\n` / 制表符 / 多空格）必须**压成单个空格** ——
-//   否则 `![alt](src)` 跨行 ⇒ 渲染器断在空行处 ⇒ 页面只剩**裸 `![` / `](`**（用户原话「我看这括号有问题啊」）。
-//   Word 的多行「可选文字」用字符引用 `&#10;` 存换行（字面换行会被 XML 属性值归一化成空格），DOM 解析后就是
-//   真换行 ⇒ 必须在拼进 markdown **之前**折叠。**只折叠空白，不删字**（保住无障碍信息）。
+// C1（v0.1.4，2026-09-14）：先取 Word「可选文字」descr。为空才用 name 并去掉已知图片扩展名。
+// 两者都空就留空，不生成描述。
+// 卡 006（2026-09-20）用户实测「我看这括号有问题啊」：多行 alt 在空行处断开，只剩裸的 ![ 和 ](。
+// Word 用 &#10; 存换行，DOM 解析后会还原。拼 Markdown 前把换行、制表符和连续空格压成一个空格，保留文字。
 function docxCollapseWs(s) {
   return String(s || '').replace(/\s+/g, ' ').trim();
 }
@@ -94,8 +84,7 @@ function ommlRad(el, parts) {
   const baseT = e ? ommlConcat(e) : '';
   parts.push(d !== '' ? '\\sqrt[' + d + ']{' + baseT + '}' : '\\sqrt{' + baseT + '}');
 }
-/* 定界符 m:d（ZCode A 批 ②（L2））：只渲染 m:e 内容（缺 e 则空）——此前 ommlConcat(el) 平铺整个 d，
- * 嵌套的 m:f 等结构被文本退化拍平（如 (\frac{a}{b}) 变成 (ab)）；df 透传冒泡退化 warning */
+/* L2：定界符 m:d 只渲染 m:e，缺失时留空。以前遍历整个 m:d，会把嵌套分式 (\frac{a}{b}) 压成 (ab)。 */
 function ommlDelim(el, parts, df) {
   const lc = el.getAttribute('m:begChr') || el.getAttribute('begChr') || '(';
   const rc = el.getAttribute('m:endChr') || el.getAttribute('endChr') || ')';
@@ -126,12 +115,11 @@ function ommlParts(el, parts, df) {
 }
 function ommlConcat(node, df) {
   const parts = [];
-  // df 透传（ZCode A 批 ②/L2b）：嵌套结构内的退化标记必须冒泡到顶层——此前恒传 null，degrade 链丢失 → 无 warning
+  // L2b：递归时共用同一个 df。以前总传 null，嵌套公式退化成纯文本时没有警告。
   for (const c of Array.from(node.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df || null);
   return parts.join('');
 }
-// 解析 document.xml：图片 docPr（文档序）+ OMML 公式（占位符替换）。返回 {imgNames, maths, xml}
-/* document.xml → DOM（t2 重构：从 docxParseForMd 抽出；解析失败 throw） */
+/* document.xml 解析失败时抛错，避免把错误页当文档处理。 */
 function docxParseDoc(docXml) {
   const doc = new DOMParser().parseFromString(docXml, 'application/xml');
   if (!doc.documentElement || doc.getElementsByTagName('parsererror').length) {
@@ -172,9 +160,8 @@ function ommlPlaceholderRun(doc, n) {
   r.appendChild(t);
   return r;
 }
-/* 一个 oMath 块 → 占位符片段 + maths 条目（t2 重构：整块一次替换，防块内其余 oMath 被摘下——第四轮 2 / L3）。
- * block 语义：仅「单公式 oMathPara」按块级 $$..$$（正常 display 公式形态）；多公式（异常结构）一律内联
- * $..$——t23 L3 契约以 $[^$\n]*$ 提取断言，块级双围栏会漏检 */
+/* 整段替换 oMathPara，逐个替换会把后面的公式一起移出 DOM（L3）。
+ * 单公式段落用块级 $$..$$，同段多个公式分别用行内 $..$，以便逐个识别。 */
 function docxMathFragment(doc, maths, list, para) {
   const frag = doc.createDocumentFragment();
   let degraded = 0;
@@ -186,12 +173,9 @@ function docxMathFragment(doc, maths, list, para) {
   }
   return { frag, degraded };
 }
-/* w:dstrike（双删除线）→ w:strike 归一（S5）。依据 = vendor mammoth 源码实证：
- *   删除线只读 `w:strike`（readBooleanElement：val !== "false" && val !== "0"），`dstrike` 出现 0 次 → 整段丢弃。
- *   归一规则：w:val=false/0/off = 「关」→ 原样保留 dstrike（mammoth 不读它，恒不产出删除线）；
- *   自闭合/配对标签或无 w:val/真值变体 → 改名 w:strike 且**丢弃 w:val**（无属性即「开」；把 "off"/"1"/"true"
- *   带过去会被 readBooleanElement 误判为开——它只认 false/0）。其余属性原样搬运。
- *   实现为 XML 文本 → 文本的纯函数（不触 DOM/window）：单进程 node 可直接 import 断言（.tmp/selfcheck-s5.mjs）。 */
+/* S5：随附的 mammoth 只读 w:strike，源码中 dstrike 出现 0 次，双删除线样式会丢。
+ * readBooleanElement 只把 false 和 0 当作关闭，直接改名会让 off 也显示删除线。
+ * 因此 false/0/off 保留原标签。其余改为 w:strike，去掉 w:val，保留其他属性。 */
 const DSTRIKE_OFF = new Set(['false', '0', 'off']);
 /* ST_OnOff 关闭值判定（口径核心，可单进程断言）：false/0/off（忽略大小写与首尾空白）= 关；其余（含缺省）= 开 */
 export function dstrikeIsOff(val) {
@@ -277,9 +261,7 @@ function docxInjectLatex(md, maths) {
   return out;
 }
 
-/* 单张图片 → { src, alt }（t11 重构：从 docxConvert 的 convertImage 回调抽出）。
- * state = { idx, seq }：idx 按文档序取 docPr（C1：descr → name 去扩展名）；seq 仅成功抽取时递增
- *（命名 assets/<base>-<N>.<ext>） */
+/* idx 按文档顺序匹配 docPr（C1），读图失败也要前进。附件序号 seq 只在抽取成功时递增。 */
 async function docxImageElement(image, state, docBase, imgNames, assets) {
   const ct = image.contentType || 'image/png';
   const metaEntry = imgNames[state.idx] || {};
@@ -289,8 +271,8 @@ async function docxImageElement(image, state, docBase, imgNames, assets) {
   const ab = await image.readAsArrayBuffer().catch(() => null);
   const bytes = ab ? new Uint8Array(ab) : null;
   if (!bytes || bytes.length === 0) return { src: '', alt: '' };
-  // 方案 A（2026-09-07 拍板）：阈值 0 = 全抽取——所有图片一律入 assets/ 附件 + md 相对路径引用
-  // （废止旧 ≤100KB 内嵌 data URI 分支；单文件内嵌由导出侧 ui.js 按需生成，见契约组 I）
+  // 2026-09-07 起统一用 assets/ 相对路径，取消 ≤100KB 图片直接内嵌的分支。
+  // 单文件导出时再由 ui/save.js 按需生成 data URI（契约组 I）。
   state.seq++;
   const name = 'assets/' + docBase + '-' + state.seq + '.' + extForContentType(ct);
   assets.push({ name, blob: new Blob([bytes], { type: ct }), size: bytes.length, type: ct });

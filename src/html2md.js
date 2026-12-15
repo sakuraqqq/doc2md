@@ -1,17 +1,10 @@
-/* html2md.js —— HTML → Markdown 结构化转换域（t8 重构：由 index.html 应用块迁移，行为不变）
- * 原位置：index.html「HTML → Markdown（结构化转换）」段
- * 决策史（保留）：
- *  - P0 修复（2026-09-05，审查报告 §1.1/§1.2）：行内拼接不再全局 out.join(' ')，改「片段流 + 相邻规则」；
- *    结构：UL/OL 递归缩进、LI 内子节点 walker、BLOCKQUOTE 多段逐行 >、TABLE 单元格 walker、
- *    A 包图片 [![alt](src)](href)、H1-H6 内 <br> 软换行保留。
- *  - 片段 { t: markdown 文本, lead/trail: 原始文本首/尾是否有空白（t14 §1.2——空格判定以原文空白为准） }
- */
+/* HTML 转 Markdown（2026-09-05，审查报告 §1.1/§1.2）。
+ * 行内片段保存 Markdown 文本 t 和原文首尾空白标记 lead/trail。拼接时看相邻片段，
+ * 直接用空格 join 会在原本连续的文字间插入空格。 */
 import { normWs } from './sniff.js';
 import { gfmTable } from './gfm-table.js';
 
 const BLOCK_TAGS = new Set(['H1','H2','H3','H4','H5','H6','P','UL','OL','LI','DL','DT','DD','BLOCKQUOTE','TABLE','PRE','HR','DIV','SECTION','ARTICLE','HEADER','FOOTER','MAIN','ASIDE','FIGURE','FIGCAPTION','ADDRESS','NAV']);
-// 注：早期版本曾有 INLINE_TRANSPARENT（透明行内标签集合），P0 重构后 fragFor 已统一改「未知标签一律
-// 子节点行内平铺」（与旧 textContent 抽取语义对齐），该集合路径不可达——t12 按 lint 删除（行为等价，见 fragFor 注释）。
 
 // MD 链接/图片目标 URL 转义（审查报告 §1.3）：() 与空白 → 百分号编码（%28/%29/%20），防语法截断
 function escUrl(u) {
@@ -85,9 +78,7 @@ function codeFrag(el) {
   return { t: fence + body + fence, lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
 }
 
-// ~~删除线~~：HTML `<s>`（不再准确）/`<del>`（删除标记）/`<strike>`（历史别名）语义 = 删除；
-// GFM 用 `~~…~~` 表示（S2 规范符合性，2026-09-10 拍板）。DOCX 的 `w:strike` 经 mammoth 输出 `<s>`，
-// 走同一分支。空内容不产出片段（与 emphasisFrag 同口径）。
+// HTML 的 <s>、<del>、<strike> 和 mammoth 从 w:strike 生成的 <s> 共用 GFM 删除线 ~~…~~（S2，2026-09-10）。
 function strikeFrag(el, mode) {
   return emphasisFrag(el, mode, '~~');
 }
@@ -351,8 +342,7 @@ function cellToMd(c, ctx) {
   return cell.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 }
 
-/* 一行 → 单元格数组（只取直接子级 th/td）。S3-② 拍板（2026-09-10）：colspan = 内容放首列、
- * 其余补空——GFM 无合并结构，补空可保持「列位置正确、后续列不挤位」（内容不重复膨胀）。 */
+/* GFM 不支持 colspan。内容只写第一列，其余补空，避免后续单元格左移（S3-②，2026-09-10）。 */
 function rowCells(tr, ctx) {
   const out = [];
   Array.from(tr.querySelectorAll(':scope > th, :scope > td')).forEach((c) => {

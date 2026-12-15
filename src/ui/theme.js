@@ -2,15 +2,9 @@
 import { prefersReducedMotion } from './fmt.js';
 import { nativePluginObject } from './native.js';
 
-/* ── 批次 2 · 门面骨架（卡 056）：三 Tab / 外观三档 / 文件页空态 ──────────────────
- * 范围（卡面 inScope）：把 Web 首屏从「落地页」改成三 Tab App 骨架。⛔ 不含历史数据面（另卡）、
- *   ⛔ 不含原生系统栏与 edge-to-edge（另卡）。
- * ⚠️ app.js 一字未动 —— 它依赖的 dropzone / fileInput / hintEl 三个导出与元素 id 全部保持不变
- *   （#dropzone 现在是「选择文档」卡片，不再是虚线拖放框；点击与拖放接线仍在 app.js）。
- * 主题：三档（跟随系统 / 浅 / 深）持久化在 localStorage；「跟随系统」用真实的 matchMedia 监听，
- *   系统切换时立即生效 —— 不是只在初始化时读一次。
- * ⚠️ 浅色令牌在 CSS 里用 rgb() 写（见 template.html 注释），深色仍是 #hex ⇒ pwa-audit 的对比度仍量深色；
- *   浅色对比度由契约组 Z6 单独量。 */
+/* 主题偏好存在 localStorage（卡 056）。选「跟随系统」后要继续监听变化，
+ * 页面回到前台时也要同步。WebView 的配色查询可能滞后，见下方真机记录。
+ * 深色对比度由 pwa-audit 检查，浅色另见契约组 Z6。 */
 const THEME_KEY = 'doc2md-theme';
 const THEME_CHOICES = ['system', 'light', 'dark'];
 const themeMq = typeof window !== 'undefined' && window.matchMedia

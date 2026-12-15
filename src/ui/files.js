@@ -19,11 +19,8 @@ import { ROW_ENTER_BUDGET_MS, closeRowMenu, markRowEnter, resultRows, updateResu
 import { state as uiState } from './state.js';
 import { openMarkdownViewer } from './viewer.js';
 
-/* ── 卡 060 / 2-5：转换历史库（文件页 + 保留开关 + 清除 + 上次转换同源） ────────────────
- * 数据面全部在 src/history-store.js（schema / 200 FIFO / 原子写 / 搜索 / keep）；本段只做 DOM 与原生动作。
- * 口径（2026-10-22 拍板）：只列本 App 转过的文件（⛔ 读全局 Download）；⛔ 新增权限；
- *   只删记录、⛔ 删已下载文件；失效行保留到用户「移除记录」。
- */
+/* 卡 060（2026-10-22）：文件页只读本应用的保存记录，不扫描整个 Download 目录，也不增加权限。
+ * history-store.js 管理最近 200 条记录。文件失效后仍保留记录，用户移除时只删记录，不删文件。 */
 
 let filesCleared = false;
 let checkFailed = false;
@@ -283,8 +280,8 @@ export async function refreshFilesPanel() {
   paintSessionResult();
   return state;
 }
-/** R2-01（2026-11-05 拍板 A）：结果面板出现后，「本次结果」仍须有**可见可点**载体。
- *  keep-off ⇒ 点击只说明真实原因、**留在当前结果**（⛔ 跳转）；已记入 ⇒ 走 A10 的定位 + 高亮。 */
+/** R2-01（2026-11-05）：显示结果面板后仍能点「本次结果」。
+ * 已记录就定位并高亮（A10），未记录就说明原因，留在当前结果。 */
 export function paintSessionResult() {
   const el = document.getElementById('sessionResult');
   if (!el) return;

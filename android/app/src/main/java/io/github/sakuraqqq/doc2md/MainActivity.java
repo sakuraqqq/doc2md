@@ -11,17 +11,12 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    // 卡 008 / A7：把直接写在原生工程里的插件注册进桥 —— 注册后 runtime 会把它导出为
-    // window.Capacitor.Plugins.Doc2mdNative，Web 侧无需打包任何东西（index.html 一字不动）。
-    //
-    // 卡 057：
-    //  A4 SplashScreen.installSplashScreen(this) **必须在 super.onCreate() 之前**（官方要求）；
-    //     之后由 postSplashScreenTheme 把主题切到 @style/AppTheme。
-    //  A5 EdgeToEdge.enable(this) 在 setContentView（由 super.onCreate 完成）**之前**调用，
-    //     系统栏透明 + insets 分发给 WebView；Web 侧值由 SystemBars(insetsHandling=css) 注入。
+    // 卡 008 / A7：注册后 Web 侧可直接访问 window.Capacitor.Plugins.Doc2mdNative。
+    // 卡 057：启动屏要在 super.onCreate() 前安装，随后由 postSplashScreenTheme 切到 AppTheme（A4）。
+    // EdgeToEdge 也要早于父类的 setContentView，SystemBars 再把系统栏边距注入 WebView 的 CSS（A5）。
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // 卡 057 / A3 的取证点：系统切深浅色时 Activity **不得重建** ⇒ logcat 里 onCreate 只应出现一次。
+        // 卡 057 / A3：切换深浅色时检查日志，onCreate 应只出现一次。
         Log.i("Doc2mdShell", "onCreate savedInstanceState=" + (savedInstanceState == null ? "null" : "non-null"));
         SplashScreen.installSplashScreen(this);
         EdgeToEdge.enable(this);

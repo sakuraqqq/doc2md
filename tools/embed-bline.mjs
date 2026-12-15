@@ -1,11 +1,6 @@
-// tools/embed-bline.mjs — B线：把 pdf.js / tesseract.js(+core+语言包) / read-excel-file 内联进 index.html
-// 幂等：若 index.html 已含 embed-pdfjs-worker 标记则跳过（重复运行安全）。
-// 运行：node tools/embed-bline.mjs --force （工作区根）
-// 内联库头部注释保留「包名 版本 许可 来源」（licenses.md 义务）。
-//
-// ⚠️ 致命护栏（2026-09-10 用户拍板）：T9′ 拆分后 index.html 的库由 **vendor/ 同源分文件**加载，
-//    src/ 是唯一源码真相；本脚本是**历史存档**——一跑就会把 ~16MB 库重新内联进 index.html，
-//    绕过 src/（第四轮审查 §13 已提过）。故默认**拒绝执行**且 exit 1，须显式 `--force` 才动手。
+// 历史内联脚本（2026-09-10 停用）。T9′ 起由 src/ 构建 index.html，从同源 vendor/ 分文件加载。
+// 强制执行会绕过正常构建，把约 16MB 的 pdf.js、tesseract.js、core、语言包和 read-excel-file 写回页面。
+// 未传 --force 时以 1 退出。已有 embed-pdfjs-worker 标记就跳过，保留库头的版本、许可和来源。
 import fs from 'node:fs';
 
 if (!process.argv.includes('--force')) {

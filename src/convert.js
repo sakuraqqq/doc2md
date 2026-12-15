@@ -1,7 +1,5 @@
-/* convert.js —— 转换器注册表 + 统一入口域（t8 重构：由 index.html 迁移，行为不变）
- * 契约：见 docs/architecture.md §2（convert(file) → { markdown, meta, error? }；转换器可 throw，顶层捕获转 error）。
- * 决策史（保留）：meta.truncated 契约同步（审查报告 §1.5）、meta.assets 抽取清单（t6 ⑨a）。
- */
+/* convert(file) 统一返回 { markdown, meta, error? }（docs/architecture.md §2）。
+ * 转换器可以抛异常，入口负责转成单个文件的错误。截断标记和附件清单分别写入 meta.truncated 和 meta.assets。 */
 import { recognizeByo } from './ocr-byo.js';
 import { sniff, decodeText } from './sniff.js';
 import { htmlToMarkdown } from './html2md.js';
@@ -16,13 +14,12 @@ export { setPreflightHook } from './preflight.js';
 
 export const MAX_BYTES = 50 * 1024 * 1024; // 50MB 护栏
 
-/* OCR 质量阈值（v0.1.6/v0.1.7，**写死**——用户 2026-09-15 拍板「阈值写死」，不做成可调参数）
- * 三者同时是「提示判据」与「方向重试触发条件」：口径同一 = 提示即行动。 */
+/* OCR 提示和方向重试共用固定阈值（v0.1.6/v0.1.7，2026-09-15）。 */
 const OCR_CONF_MIN = 60; // 置信度低于此 → 结果可能不准确（并触发方向重试）
 const OCR_CJK_MIN = 20; // 判「中文场景」的最小汉字数（纯英文图无中文 → 不判版面问题）
 const OCR_LATIN_MAX = 0.4; // 中文场景里拉丁占比高于此 → 疑似版面/方向问题
 
-/** image 转换器（OCR 域：worker 单例 + 置信度提示 + 方向重试；contract §4.5） */
+/** 图片 OCR（contract §4.5）。BYO 失败时回退本地识别，保留失败原因供界面提示。 */
 async function imageConvert(file, buf) {
   const remote = await recognizeByo(file, buf);
   if (remote?.backend) return remote;
@@ -41,21 +38,18 @@ async function imageConvert(file, buf) {
 async function tesseractConvert(file, buf) {
   const worker = await getOcrWorker();
   const blob = new Blob([buf], { type: file.type || 'image/png' });
-  // v0.1.6（2026-09-15 用户拍板）：大图先缩到长边 1500px 再识别（只缩不放；失败回退原图，见 src/ocr.js）
+  // v0.1.6（2026-09-15）：长边最多 1500px，小图不放大。
   const prepared = await prepareOcrImage(blob);
   let best = await ocrOnce(worker, prepared);
-  // v0.1.7（2026-09-15 用户拍板）：质量差 → **顺时针旋转 90° 重试一次**，取更优的那个。
-  // 动机（产品路径实测）：tesseract 的 AUTO 只认一个旋转方向 —— 同一夹具顺时针转 90° 得 CJK 118/123、
-  // 逆时针转 90° 得 CJK 7（整篇乱码）；对失败结果再顺时针转 90° 即救回。**不引入 OSD 词典资产**（用户否决 +10MB）。
-  // 三条约束：**只重试一次**（无循环）/ **取更优的**（按 ocrScore，不许「后到的赢」）/ **阈值写死**（见上方常量）；
-  // 触发条件与 ocrWarnings 完全同一口径 → **成本只落在坏例上**（好结果不重试）。
+  // v0.1.7（2026-09-15）：同一张图用 AUTO，顺时针转 90° 得 CJK 118/123，逆时针转 90° 只剩 CJK 7。
+  // 后者顺时针转回 90° 就能读。OSD 词典会多占 10MB，没采用。
+  // 首次识别有警告才旋转重试一次。重试分数更高才替换，同分留原结果。
   if (poorOcr(best)) {
     const retry = await ocrOnce(worker, await rotateImage90(prepared));
     if (ocrScore(retry) > ocrScore(best)) best = retry;
   }
-  // 2026-09-15（真机验收发现，缺陷修复）：**图片直传**与 PDF OCR 降级是两条独立 OCR 入口——
-  // 后者（pdf.js ocrPageToText）早已合并汉字间词分空格，前者漏了 → 用户看到「湖南 新 晃 侗 族 自治 县」。
-  // 仅 OCR 路径做后处理；文字层路径的空格是真实排版信息，不动（见 src/cjk.js）。
+  // 2026-09-15 真机发现：PDF 扫描页已合并汉字间的空格，直接传图却漏了，用户看到「湖南 新 晃 侗 族 自治 县」。
+  // 两个 OCR 入口都用 collapseCjkSpaces，PDF 文本层保留排版空格。
   return { markdown: best.text, warnings: ocrWarnings(best.text, best.conf), backend: 'tesseract' };
 }
 
@@ -74,12 +68,11 @@ function cjkLatin(text) {
   return { cjk, latin, ratio: latin / Math.max(1, cjk + latin) };
 }
 
-/** 结果质量打分（越大越好）：置信度 − 100 × 拉丁占比（阈值写死，见上方常量） */
+/** 置信度缺失时按 0 分算，再扣除 100 × 拉丁字母占比。 */
 function ocrScore(res) {
   return (res.conf === null ? 0 : res.conf) - 100 * cjkLatin(res.text).ratio;
 }
 
-/** 是否差到该重试：**与 ocrWarnings 完全同一口径**（会提示 → 就重试；口径同一 = 提示即行动） */
 function poorOcr(res) {
   return ocrWarnings(res.text, res.conf).length > 0;
 }
@@ -89,9 +82,8 @@ function ocrWarnings(text, conf) {
   if (!text) return ['OCR 未识别到文字（图片可能过小或模糊）'];
   const list = [];
   if (conf !== null && conf < OCR_CONF_MIN) list.push(`OCR 置信度较低（${conf}%），结果可能不准确`);
-  // v0.1.6（2026-09-15 用户拍板）：中文场景里混入高比例拉丁字符 = 版面/方向问题的典型形态
-  //（真机实测：崩的配置拉丁占比 0.45–0.63 且置信度 18–41；正常配置 ≤0.2）。
-  // 仅当含足量中文时才判——纯英文图（如 sample.png = HELLO DOC2MD 2026）拉丁占比必然高，不得误报。
+  // v0.1.6（2026-09-15）真机实测：出现乱码的配置拉丁字母占比 0.45–0.63，置信度 18–41。正常配置占比 ≤0.2。
+  // 汉字够多时才用这个比例判断版面或方向问题，避免误报纯英文图（如 sample.png 的 HELLO DOC2MD 2026）。
   const c = cjkLatin(text);
   if (c.cjk >= OCR_CJK_MIN && c.ratio > OCR_LATIN_MAX) {
     list.push('OCR 结果中非中文字符占比偏高，可能存在版面或方向问题——建议核对原图或调整拍摄角度');
@@ -141,15 +133,11 @@ export async function convert(file) {
   return runOrExplain(file, read.buf, meta, t0, done);
 }
 
-/* ---------- A9 预检 + A10 解析前提示（2026-09-19 卡 002） ----------
- * 目的：把「要等多久 / 页面会暂时无响应」说在**解析开始之前**，而不是让用户对着冻住的界面猜。
- * 口径（写死）：规模一律按**解压后规模**（ZIP 中央目录 offset+24，**只读不解压**）——与撤除的旧护栏同一判据。
- *  - 触发 = 规模 ≥ PREFLIGHT_MIN_BYTES（**规模判据**：设备无关、可判、可演示；两档大夹具 379 / 383 MB
- *    命中，2-mid 6.3 MB 不命中）。不用「预计耗时 > N 秒」触发：流式化后大档实测已 <3 s ⇒ 那样的判据
- *    会**永不触发**（等于死代码），而手机档确实可能等更久。
- *  - 「最坏约 M 秒」= 规模 ÷ 保守吞吐（慢机档）——**上界，不是预期值**：流式后实际只读「1000 行窗口 +
- *    被引用的字符串」，通常远低于此（本机实测见 docs/任务台账.md 卡 002 回执）。
- *  - 提示**只进状态栏**：不进 markdown、不进 meta（卡面 #9；Y1 产物逐字节不变）。 */
+/* XLSX 预检（2026-09-19 卡 002，A9/A10）
+ * 从 ZIP 中央目录 offset+24 读各条目解压后的大小，无需解压。总量达到 PREFLIGHT_MIN_BYTES 才提示。
+ * 379 / 383 MB 两档样本都会触发，2-mid 6.3 MB 不会。按耗时判断会漏掉慢手机，
+ * 流式解析后本机跑大样本已不到 3 s，通常只需前 1000 行和引用到的字符串。
+ * 「最坏约 M 秒」按慢机吞吐量保守估算。只更新状态栏，保持 markdown 和 meta 不变（Y1）。 */
 const PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
 const PREFLIGHT_BYTES_PER_SEC = 4 * 1024 * 1024;
 
@@ -169,8 +157,7 @@ async function xlsxPreflight(buf) {
   }
 }
 
-/* 类型层不支持 → 友好文案；否则执行转换并把异常兜成 { error }
- * （R9-1 批内童子军重构：抽出本段使 convert 的圈复杂度回到门禁线内 —— metrics 硬要求≤10） */
+/* 先给出不支持该类型的原因。转换器报错时也走单文件的错误出口（R9-1）。 */
 async function runOrExplain(file, buf, meta, t0, done) {
   const unsupported = unsupportedError(meta.type, meta.ole2Subtype);
   if (unsupported) return done({ error: unsupported });
@@ -182,9 +169,8 @@ async function runOrExplain(file, buf, meta, t0, done) {
   }
 }
 
-/* 读文件 + 类型嗅探（R9-1，2026-09-18）：两者都会失败（文件被移走 / 权限拒绝 / IO 错误），
- * 失败**不抛**、返回 { error } —— 否则 convert 抛异常会打断 handleFiles 的逐文件循环，
- * 导致整批中断且状态栏永久停在「正在处理」（契约组 Z 的先红用例 Z1/Z2/Z3 即守此规格）。 */
+/* 文件被移走、权限被拒或嗅探失败时返回 { error }（R9-1，2026-09-18）。
+ * 旧版抛出的异常会中断整批转换，状态栏一直停在「正在处理」（Z1/Z2/Z3）。 */
 async function readAndSniff(file) {
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
@@ -202,8 +188,7 @@ function guardError(file) {
   return null;
 }
 
-/* 卡 045（`A7.4`）：OLE2 **分型后的补充指引** —— 基础句（下方 `base`）一字不改（`O2`/`O3` 冻结口径在它上面），
- * 只在它**之后**按内容识别出的子类型补一句更准的扩展名指引。⛔ 不新增 `type` 名（`E5` 允许集合不动）。 */
+/* 卡 045（A7.4）：按 OLE2 子类型追加另存格式建议，保留通用提示（O2/O3）和原有 type 集合（E5）。 */
 const OLE2_HINT = {
   word: '（已按内容识别为 Word 97-2003 文档，请另存为 .docx）',
   excel: '（已按内容识别为 Excel 97-2003 工作簿，请另存为 .xlsx）',
@@ -223,11 +208,9 @@ function unsupportedError(type, ole2Subtype) {
   return null;
 }
 
-/* 截断提示写进产出（2026-09-17 用户拍板 形态①；契约组 G2 L4c/L4c-2 守卫）：
- * 背景：截断此前**只走界面 warnings**（`meta.warnings`）⇒ 下载/转发的 `.md` 与完整产出**外观无差别**
- *   （真机实测：3,054 行 xlsx 输入 → 恰好 1000 数据行且零标记）。
- * 口径：**仅在 truncated 时**于 markdown **首行**插一条单行 HTML 注释 —— 渲染时不可见（不污染正文/表格），
- *   原文可检索可 grep；内容取转换器的截断原文（保证口径一致，便于复核）。未截断时**不得**插入。 */
+/* 以前只在界面显示 meta.warnings，文件转发后就看不出截断了。
+ * 真机实测：3,054 行 xlsx 下载后恰好 1000 数据行，没有标记。
+ * 2026-09-17 起只给截断的文件加首行 HTML 注释。沿用转换器的提示，源码可搜，渲染时不占正文（G2 L4c/L4c-2）。 */
 function withTruncationNotice(markdown, warnings) {
   const note = (warnings || []).find((w) => typeof w === 'string' && w.startsWith('已截断'));
   const detail = note ? ' —— ' + note.replace(/^已截断：/, '') : '';
@@ -280,7 +263,7 @@ function conversionWarnings(type, res) {
   return warnings;
 }
 
-/* 转换器调用 + meta 同步（成功路径也要回填耗时——ZCode A 批 ① C7 断言 meta.elapsedMs > 0） */
+/* 成功时也要回填耗时（C7 检查 meta.elapsedMs > 0）。 */
 async function runConverter(type, file, buf, meta, t0) {
   const res = await registry[type](file, buf);
   meta.backend = res.backend || null;
@@ -288,8 +271,7 @@ async function runConverter(type, file, buf, meta, t0) {
   meta.warnings = conversionWarnings(type, res);
   meta.truncated = !!res.truncated; // 契约字段同步（审查报告 §1.5：转换器截断结果落地）
   if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
-  // t33+（2026-09-19 卡 002）：解析量埋点（xlsx 流式路径回传）——**只进 meta**（内部 UI/测试诊断），
-  // 绝不进 markdown（用户 2026-09-18 拍板 ④；Y1 产物逐字节不变是硬约束）
+  // 卡 002（2026-09-19）：XLSX 解析量只供 UI 和测试诊断，写入 meta，保持 Markdown 字节不变（2026-09-18，Y1）。
   if (res.scan) meta.scan = res.scan;
   meta.elapsedMs = Math.round(performance.now() - t0);
   const markdown = res.markdown || '';

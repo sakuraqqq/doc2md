@@ -1,8 +1,6 @@
-// tools/verify-ocr.mjs — 离线 OCR 验收工具（QA，DD-10）
-// 用 node 版 tesseract.js + 本地 tessdata（vendor/tessdata，4.0.0_best_int，eng+chi_sim）
-// 识别 tests/data/sample.png（Arial 渲染的契约图像样例），验证 HELLO/DOC2MD/2026 全部令牌命中。
-// 运行：npm run verify:ocr（或 node tools/verify-ocr.mjs）
-// 不带浏览器即可复验图像样例的 OCR 可读性（用户拍板 DD-10 的落地证据）。
+// 离线 OCR 自验（DD-10，npm run verify:ocr），直接在 Node 里运行。
+// 解压 vendor/tessdata 的 eng 和 chi_sim（4.0.0_best_int），样例只用 eng 识别。
+// tests/data/sample.png 由 Arial 渲染，HELLO、DOC2MD、2026 都要命中。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

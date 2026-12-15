@@ -7,8 +7,7 @@ import { clearErrorStatus, copyText, nativeNotice, setStatus, showToast } from '
 import { reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
 
-/** 全屏 Markdown 查看器（卡 058 返工）：卡片只留「查看」，点开才渲染；原始态是只读 textarea。
- *  ⚠️ 不做可写编辑：用户要的「编辑版本」= 最原始的、没渲染的 markdown；复制/下载仍走完整原文。 */
+/** 卡 058：用户说的「编辑版本」指未渲染的 Markdown。打开查看器时才渲染，原文用只读 textarea 显示。 */
 let viewerState = null;
 let viewerTrigger = null;
 // 关闭与切换模式时都释放正文及续渲染按钮持有的原文，避免隐藏的查看器常驻整篇 DOM。
@@ -46,7 +45,7 @@ function renderViewerRaw() {
   const ta = document.createElement('textarea');
   ta.className = 'md md-viewer-raw';
   ta.readOnly = true;
-  // 卡 059 / A7：外部打开的原文必须可供「复制/下载」逐字取全 —— fullText 时不做 1 MB 预览截断。
+  // 卡 059 / A7：外部文件已完整加载时，原文视图不再按普通预览上限截断。
   ta.value = viewerState.fullText ? viewerState.text : truncatePreview(viewerState.text);
   mdViewerBody.appendChild(ta);
 }
@@ -147,9 +146,8 @@ export function closeMarkdownViewer() {
   restoreViewerFocus();
   viewerTrigger = null;
 }
-/* 卡 059（B018 / A7.6-A7）：系统「打开方式」把文件交给我们 → 直接进查看器。
- * 口径：.md / .markdown 默认渲染态；text/plain（且扩展名不是 .md）默认原文态（A8）；
- *       「复制/下载原文」用未归一化的 raw（A7 要求 sha256 == 源文件），textarea 用 CRLF 归一后的 text（A8）。 */
+/* 卡 059（B018 / A7.6-A7）：.md 和 .markdown 默认预览。其他扩展名在 MIME 为空或 text/plain 时显示原文（A8）。
+ * 显示时归一化换行。原生复制和下载优先读原文件，避免把预览当全文或改变下载文件的 SHA256（A7）。 */
 const EXTERNAL_ERROR_TEXT = {
   no_access: '无法读取该文件（文件管理器未授予读取权限）',
   empty: '文件内容为空（0 字节）',
@@ -157,15 +155,14 @@ const EXTERNAL_ERROR_TEXT = {
   too_large: '文件超过 50 MB 上限，暂不支持打开',
   read_failed: '读取文件失败，请重试',
 };
-// 卡 059 退回（拍板 P1，2026-10-22）：接受平台归一 —— `\r\n`、单独 `\r`、`\n` 三者等价；
-// 只动行尾，其余字符（含 BOM）一律不变。⛔ 不要在这里 trim / 去 BOM。
+// 卡 059（P1，2026-10-22）：显示时将 CRLF、单独的 CR 和 LF 视为同一种换行。保留其余空白和 BOM。
 export function normalizeExternalText(text) {
   return String(text == null ? '' : text).replace(/\r\n?/g, '\n');
 }
 function looksLikeMarkdown(name) {
   return /\.(md|markdown)$/i.test(String(name || ''));
 }
-/** 复制/下载「原文」：浏览器走 <a download>，原生壳走 saveText（壳里 <a download> 静默无效，卡 008）。 */
+/** 没有原生流式下载接口时，完整文本可交给 saveText。浏览器走 <a download>（卡 008）。 */
 function saveExternalText(name, text) {
   const plugin = nativeSavePlugin();
   if (plugin) {
@@ -309,7 +306,7 @@ function saveNativeOriginal() {
 }
 function downloadViewerRaw() {
   if (!viewerState) return;
-  // A7b/G3：外部原文一律优先走原生 URI 流式（不经 bridge）；仅浏览器回退 saveText。
+  // A7b/G3：优先让原生端从 URI 流式保存，正文不用过桥。仅有截断预览时禁止回退到文本下载。
   const plugin = nativePluginObject();
   if (viewerState.entry === 'external') {
     if (plugin && typeof plugin.savePendingOriginal === 'function') {

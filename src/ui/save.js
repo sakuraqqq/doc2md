@@ -25,7 +25,7 @@ export async function exportDiagLog() {
   anchorDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
   return 'anchor';
 }
-/** 保存**文本**产物（.md）：原生可用走原生，否则 `<a download>`；返回 `'native' | 'anchor'`（供契约断言） */
+/** 保存文本返回 native 或 anchor。原生壳缺少插件时提示失败并返回 blocked。 */
 export async function saveTextArtifact(text, fileName, mime = MARKDOWN_MIME) {
   return saveSingleMarkdown(text, fileName, mime);
 }
@@ -50,7 +50,7 @@ async function persistMarkdown(text, fileName, mime, row) {
     return 'native';
   }
   if (isNativeRuntime()) {
-    // 洞 A（卡 011）：原生壳里没有插件 ⇒ 回落 `<a download>` 等于**静默无反应** ⇒ 改为明说（不回落）
+    // 卡 011（A）：WebView 里点 <a download> 没反应，缺少插件时直接提示保存失败。
     nativeNotice(NATIVE_LIMIT.noPlugin, true);
     return 'blocked';
   }
@@ -58,9 +58,7 @@ async function persistMarkdown(text, fileName, mime, row) {
   anchorDownload(new Blob([text], { type: mime }), base + '.md');
   return 'anchor';
 }
-/** 原生保存失败**不静默**（「静默无反应」正是本卡要治的病）⇒ 状态栏报错。
- * A10（第三轮）：原生壳里**同时**弹视口内浮层 —— 失败回话同样不能只留在页面顶部。
- * ⚠️ Web 侧**不加浮层**（本卡要求 Web 零变化；且浏览器路径本来就有自己的反馈）。 */
+/** 保存失败写入状态栏。原生壳还要在视口内提示，长页面滚到下面时看不到顶部状态栏（A10）。 */
 export function reportSaveError(e) {
   const msg = saveErrorMessage(e);
   diag('save', 'fail');
@@ -73,12 +71,10 @@ export function downloadMd(text, fileName) {
 export function downloadMarkdown(text, fileName, row) {
   return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
 }
-/* ── 卡 044 + 卡 107（B143）：一次点击「全部保存」（多文件结果） ──────────────────────
- * 无附件项：照旧复用 `persistMarkdown` 存 `.md`。
- * 带附件项（卡 107 · B143 拍板）：内嵌 `.md` 优先（≤20 MB 且均为 web 可显示图片），
- *   超限 / 含 WMF·EMF 等不可内嵌类型 / 内嵌失败时自动回落含 `assets/` 的 `.zip`；
- *   全程经无 `btn`、无逐件震动的共享 helper，批量收尾震动 ≤1 次（卡 093）；
- *   缺图或老 APK 缺二进制插件等失败项显式记失败并标 error，不写裸 `.md`、不写 `row.savedMarkdown`。 */
+/* 批量保存（卡 044、卡 107 · B143）。无附件直接存 .md。图片都能内嵌且总量不超过上限
+ * （默认 20 MB）时优先存单文件。超限、含 WMF/EMF 等格式或内嵌失败，改存带 assets/ 的 zip。
+ * 缺图或老 APK 无法写 zip 时记为失败，不能留下缺图的 .md 或更新 row.savedMarkdown。
+ * 整批结束最多振动一次（卡 093）。 */
 const WEB_IMAGE_MIMES = new Set([
   'image/png',
   'image/jpeg',
@@ -157,25 +153,16 @@ export async function saveAllArtifacts(items) {
   if (isNativeRuntime()) showToast(msg, counts.failed > 0);
   return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
 }
-/* ── 卡 042（`R9-5`）：导出的「缺图」从静默 → 有信号 ────────────────────────────────
- * 病（改前实测）：资产（图片）读取失败时，zip 与内嵌两条路径的 `catch` 都是空的 —— zip 少一张图、
- *   内嵌 md 里留一条**指不到的相对引用**，而界面**零提示**（状态栏还停在「完成：共 6 个文件。」）。
- * 药：收失败项 → **复用既有 warnings 渲染面**（`renderResult` 的 `.warnings` + `⚠ ` 前缀）**+ 状态栏明示**
- *   （卡面 I1 两条都要）⇒ ⛔ 不另造提示机制。
- * ⚠️ 只加「可见性」：失败资产**照旧跳过**、其余照常导出 ⇒ **产物字节不变**（卡面 A5 口径）。
- * ⚠️ 为什么落在卡片内、而不只写状态栏：`#status` 在**文档流顶部**，长页面滚到下面点导出时它远在视口之上
- *   （改前实测：点最后一张卡时 `#status.top = -1579px`）—— 这条病卡 011 的 A10 已踩过一次（只测「DOM 里有」= 没测到人眼）。
- * ⚠️ 为什么用 `[data-asset-fail]` 当锚：同一张卡的**转换期** warnings 由 `renderResult` 写，⛔ 不许被本卡顶掉；
- *   且重复点导出要**改写而非叠加**（幂等）⇒ 用自己的锚，不抢既有 `.warnings`。
- */
+/* 单件导出缺图（卡 042，R9-5）。实测读图失败时，zip 少一张图，内嵌版留下失效的相对引用，
+ * 状态栏还显示「完成：共 6 个文件。」。其余图片仍照常导出（A5）。
+ * 点最后一张卡时实测 #status.top = -1579px，单靠状态栏看不到提示（卡 011，A10）。
+ * 因此卡片和状态栏都要提示（I1）。用 data-asset-fail 更新同一条提示，避免覆盖转换时的警告。 */
 const ASSET_FAIL_TEXT = {
   zip: { verb: '打包', tail: '其余图片已照常打包' },
   embed: { verb: '内嵌', tail: '未内嵌的图在 .md 里仍是相对引用（单文件不自包含）' },
 };
-/** 「导出缺图」提示元素的定位/创建（同一张卡只有一个；重复点导出不叠加）
- *  ⚠️ 位置 = **按钮行【上方】**（与 `renderResult` 的转换期 warnings 同位置）—— 不只是为了整齐：
- *    用户点的是按钮 ⇒ 按钮可见 ⇒ **按钮上方的空间必然可见**（提示不会掉到折叠线以下）。
- *    改后首跑实测：append 到卡片末尾时提示落在**视口下方 8px**（`top=728 > 视口 720`）⇒ 看不见 = 白做。 */
+/** 有按钮行时把提示插在它前面，否则追加到卡片正文或卡片末尾。
+ * 实测直接追加到末尾，提示在视口下方 8px（top=728，视口 720），点完按钮看不见。 */
 function assetFailSlot(card) {
   const found = card.querySelector('[data-asset-fail]');
   if (found) return found;
@@ -188,7 +175,7 @@ function assetFailSlot(card) {
   else (body || card).appendChild(el);
   return el;
 }
-/** 收失败项 → 卡片内 `.warnings` + 状态栏。⚠️ `failed` 为空时**什么都不做**（无失败不许凭空报警 —— 卡面 A2） */
+/** 缺图时更新卡片和状态栏。本次没有缺图就移除卡片上的旧提示（A2）。 */
 function reportAssetFailures(btn, failed, mode) {
   const card = btn && btn.closest ? btn.closest('.card') : null;
   const slot = card && card.querySelector('[data-asset-fail]');
@@ -201,14 +188,11 @@ function reportAssetFailures(btn, failed, mode) {
   setStatus(msg, true);
   if (card) renderNotice(assetFailSlot(card), msg, 'warn');
 }
-/* ── 卡 055（P1=A · zip 原生接线）：二进制产物怎么写进原生 Downloads ──────────────────
- * 病：`downloadZip` 在原生壳里只弹「暂不支持」就 return ⇒ 带图文档在 APK 上**拿不到 zip 结果**
- *   （唯一出口是内嵌单文件 .md；图片合计 >20 MB 时那条也走 zip ⇒ **两个出口同时断**）。
- * 药：插件加二进制分块写入（`beginBinary` / `appendBinary` / `endBinary`），这里按 512 KB 切片逐块过桥。
- * ⚠️ 为什么是**分块**而不是整块 base64（由卡 055 的 B2 实测决定）：真机上量的"载荷项"被浮层重绘的
- *   ±10 MB 噪声吞掉（**测不出来**）⇒ 按卡面预登记规则 R3 取**保守侧**：过桥瞬时内存做成常数级
- *   （每块 base64 ≈ 0.68 MB），不随 zip 字节线性放大（整块方案在契约上限 20 MB 时约 5 份副本同时在内存）。
- * ⚠️ 成功回话必须用**插件回报的真实文件名**（MediaStore 重名会改成 `x.zip (1)`）—— 卡 055 的 B3。 */
+/* 卡 055：以前 APK 不能保存 zip，图片超过 20 MB 时内嵌版也会改走 zip，两个出口都用不了。
+ * 真机实测（B2）：浮层重绘带来 ±10 MB 波动，量不准传输本身的内存开销。整包转 base64，
+ * 20 MB 时同一进程约有 5 份副本。按 R3 保守处理，每次只传 512 KB（base64 约 0.68 MB）。
+ * beginBinary 开始，appendBinary 逐块写。MediaStore 重名时可能改成 x.zip (1)，
+ * 成功提示要用 endBinary 回报的实际文件名（B3）。 */
 const ZIP_CHUNK = 512 * 1024;
 async function saveZipNative(plugin, bytes, filename, opts = {}) {
   let started = false;
@@ -252,7 +236,7 @@ async function writeZipOutput(nativePlugin, out, haptic) {
   anchorDownload(new Blob([out.z], { type: 'application/zip' }), out.name);
   return 'anchor';
 }
-/** 共享无 btn / 可控震动的 zip 落盘通道（供批量兜底与单件复用）。 */
+/** 批量保存回退到 zip 时开启 strictAssets，缺图就不写出这个包。 */
 async function persistZip(text, fileName, assets, opts = {}) {
   const nativePlugin = isNativeRuntime() ? nativeBinaryPlugin() : null;
   if (isNativeRuntime() && !nativePlugin) return { how: 'blocked-zip', failedAssets: [] };
@@ -262,9 +246,8 @@ async function persistZip(text, fileName, assets, opts = {}) {
   const how = await writeZipOutput(nativePlugin, out, opts.haptic !== false);
   return { how, failedAssets };
 }
-/** 构建 zip 字节（.md 在根、图片进 assets/）—— 从 downloadZip 抽出（卡 055 的 B1 重构：
- * 加原生分支后该函数复杂度 11 超 lint 上限；抽出后职责分开：本函数只管**字节**，调用方管**去向**）。
- * ⚠️ `failed` 是**出参**（卡 042）：读取失败的资产名往这里塞，本函数不发任何提示。 */
+/** 卡 055（B1）：接入原生保存后 downloadZip 的复杂度升到 11，把打包和写入分开。
+ * .md 放在根目录，图片放在 assets/。读图失败的文件名写入 failed，由调用方决定如何提示（卡 042）。 */
 async function buildZipBytes(text, fileName, assets, failed) {
   const F = window.fflate;
   if (!F) throw new Error('fflate 未加载');
@@ -280,8 +263,7 @@ async function buildZipBytes(text, fileName, assets, failed) {
 }
 // 下载 .md + 抽取图片（zip）：fflate 内联打包，本地生成，零外发（t6 ⑨a）
 export async function downloadZip(text, fileName, assets, btn) {
-  // 卡 055：原生壳里**能存 zip 了** —— 前提是插件提供二进制分块三方法。
-  // 插件在却缺方法（老 APK / 未注册）⇒ 仍按卡 011 的洞 B「明说 + 指路」，⛔ 不静默 return。
+  // 卡 055：原生 zip 需要三个分块写入方法。老 APK 缺少方法时提示可用的替代方式（卡 011，B）。
   const nativePlugin = isNativeRuntime() ? nativeBinaryPlugin() : null;
   if (isNativeRuntime() && !nativePlugin) {
     nativeNotice(NATIVE_LIMIT.zip, true);
@@ -304,10 +286,9 @@ export async function downloadZip(text, fileName, assets, btn) {
   }
   reportAssetFailures(btn, failed, 'zip');
 }
-// 方案 A（2026-09-07 拍板）：单文件 .md 导出——assets 图片转 data URL 内嵌（自包含单文件）；
-// 引用替换：](assets/<name>) → ](data:<mime>;base64,…)（本地生成，零外发；预览区不内嵌——预览与导出分离）
-// 2026-09-08 拍板（第六轮审查 §2.4）：① 单遍替换（原实现每图两次 split/join 全串拷贝 = O(n²)）；
-// ② 内嵌上限 20MB——assets 总字节超限时不再内嵌，自动改用 zip 下载（见 downloadMdEmbedded）。
+// 2026-09-07：单文件导出时才把 assets/ 引用换成本地生成的 data URL，预览不内嵌。
+// 2026-09-08（审查 §2.4）：每张图做两次 split/join 会反复复制全文，复杂度 O(n²)，改为单遍替换。
+// 原图总量超过上限（默认 20MB）就改用 zip，避免先生成整份 base64。
 const EMBED_MAX_BYTES = 20 * 1024 * 1024;
 let embedMaxBytes = EMBED_MAX_BYTES;
  // 测试/调试可调（window.__doc2md.embedMaxBytes）

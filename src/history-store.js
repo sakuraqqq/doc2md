@@ -1,19 +1,12 @@
-/* history-store.js — 转换历史库数据层（卡 060 · 批次 2 · 2-5「文件」Tab）
+/* 转换历史（卡 060，2026-10-22）。原生端用应用私有目录下的 doc2md-history.json，
+ * 不依赖 SQLite、Room 或 localStorage。浏览器不保存历史。
+ * schema v1 = { schemaVersion:1, keepHistory:boolean, records:[{id,name,uri,bytes,mime,kind,createdAt}] }
+ * kind 为 md 或 zip，createdAt 是毫秒时间戳。文件可能重名，记录用创建时生成的 UUID v4 标识。
+ * 展示时最近的排在前面，同毫秒后插入的优先。超过 200 条就淘汰最旧的记录，不删下载的文件。
  *
- * 口径（2026-10-22 拍板，⛔ 不是待定）：
- *  ① 数据面 = 原生 JSON（app 私有 files 目录，`doc2md-history.json`）；⛔ SQLite / Room；⛔ localStorage。
- *  ② schema v1 = { schemaVersion:1, keepHistory:boolean, records:[{id,name,uri,bytes,mime,kind,createdAt}] }；
- *     kind 只能是 'md' / 'zip'；createdAt = epoch ms；记录按 createdAt 倒序（同值按插入序）。
- *  ③ 上限 LIMIT = 200，FIFO 淘汰**最旧记录**（只删记录，⛔ 不删已下载文件）；静默淘汰 + 断言。
- *  ④ 稳定 ID = UUID v4（创建时生成一次并持久化；⛔ 文件名 / 索引 / 纯时间戳判身份；
- *     不依赖 crypto.randomUUID 是否存在 —— 旧 WebView 回退到 getRandomValues）。
- *  ⑤ 只记**成功保存**（uri 非空 + bytes > 0 + 真实 MediaStore 名）；失败 / 取消 / keep off / 浏览器都不记。
- *  ⑥ 写失败**可见**：append 返回 error，调用方提示「已保存，但历史记录未写入」；⛔ 回滚已保存的文件。
- *  ⑦ 损坏**可见**：load 返回 corrupt，UI 显示「历史记录读取失败」+ 重置入口；⛔ 静默清空。
- *
- * 原子写：JS 只负责把整份 JSON 交给后端；native 后端（Doc2mdNativePlugin.historySave）负责
- *   `history.json.tmp` → fsync → rename 覆盖。浏览器 / 内存后端没有文件，不需要原子性。
- */
+ * 开启历史后只记保存成功、有真实文件名和 URI、字节数大于 0 的文件。
+ * 写失败要提示用户，已保存的文件不回滚。读到损坏数据时返回 corrupt，由用户决定是否重置。
+ * JS 提交整份 JSON，原生 historySave 同步 doc2md-history.json.tmp 后再重命名。 */
 
 export const LIMIT = 200;
 export const SCHEMA_VERSION = 1;
@@ -28,7 +21,7 @@ let loadError = null;
 let support = { supported: false, sdkInt: 0, reason: 'web' };
 let supportOverride = null;
 
-/** 空历史（schema v1）。keepHistory 默认开（拍板 A9：默认开）。 */
+/** 新建历史默认开启记录（schema v1，A9）。 */
 export function emptyState() {
   return { schemaVersion: SCHEMA_VERSION, keepHistory: true, records: [] };
 }
@@ -116,7 +109,7 @@ export function parseState(text) {
   const obj = safeParse(text);
   if (!obj) return { ok: false, error: 'corrupt' };
   if (obj.schemaVersion !== SCHEMA_VERSION) return { ok: false, error: 'schema' };
-  // F8：keepHistory 必须是**严格布尔** —— 缺省 / "false" / 0 一律判 corrupt（⛔ 静默改 true）。
+  // F8：缺失、字符串 "false" 和数字 0 都算损坏，不能默认成 true。
   if (typeof obj.keepHistory !== 'boolean') return { ok: false, error: 'corrupt' };
   if (!Array.isArray(obj.records)) return { ok: false, error: 'corrupt' };
   const records = collectRecords(obj.records);
@@ -127,7 +120,7 @@ export function parseState(text) {
   };
 }
 
-/** 列表展示顺序：createdAt 倒序；同毫秒按插入序（后来的在前）。返回新数组，⛔ 不改原数组。 */
+/** 按时间倒序返回新数组。同毫秒内，后插入的排在前面。 */
 export function listOrder(records) {
   return records
     .map((rec, index) => ({ rec, index }))

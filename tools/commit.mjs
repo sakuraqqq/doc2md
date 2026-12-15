@@ -33,8 +33,7 @@ if (argv.length === 0) {
 
 // 1) 先过门禁（等价于 pre-commit 钩子做的事）
 console.log('[commit.mjs] 先跑隐私门禁（--staged）…')
-// P3（卡 020）：用 process.execPath 而不是裸 `node` —— 裸命令名依赖 PATH，可能被可写目录劫持。
-// 本仓正解样板 = tools/metrics.mjs:248（早就这么写了）。
+// 卡 020（P3）：复用当前 Node 的绝对路径，避免从 PATH 的可写目录误加载同名程序。
 const gate = spawnSync(process.execPath, [GATE, '--staged'], { stdio: 'inherit' })
 if (gate.error) {
   console.error(`[commit.mjs] 门禁无法启动：${gate.error} ⇒ fail-closed，不提交。`)

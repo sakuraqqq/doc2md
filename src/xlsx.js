@@ -1,23 +1,17 @@
-/* xlsx.js —— xlsx 转换器域（t8 重构：由 index.html 迁移；t33 流式改造）
- * 决策史（保留）：
- *  - 口径与参考 项目A-file-upload-convert.js 一致（表格格式化）。
- *  - sheet 名列表自读 xl/workbook.xml（bundle 未导出 readSheetNames——t4 G 组实测红根因）；
- *    零依赖 ZIP 中央目录 + 浏览器内置 DecompressionStream('deflate-raw')（t5 定版）。
- *  - 截断口径（审查报告 §1.5）：只计已读 sheet 的行数，文案「已读取前 X 个 sheet 共 Y 行」。
- *  - L5（t32/t33）：「另有 N 个 sheet 未读取」仅当 skipped>0 时出现在文案（单 sheet/全读无「另有 0 个」）。
- */
+/* 随附的库没有导出 readSheetNames（G 组实测），从 xl/workbook.xml 读取工作表名称和顺序。
+ * 自行读 ZIP 中央目录，用浏览器的 DecompressionStream 解压。
+ * 截断时只统计已读工作表的行数，确有跳过的表才提示「另有 N 个 sheet 未读取」（L5）。 */
 
 import { gfmTable } from './gfm-table.js';
 
 const XLSX_SHEET_LIMIT = 5;
 const XLSX_ROW_LIMIT = 1000;
-// t33 的 sharedStrings 护栏（按**压缩**体积 >4 MB 即回退库解析）已于 2026-09-19 卡 002 **撤除**：
-//   ① 判据错位——compSize 反映压缩率，与内存无关（两档大夹具 comp 10.4/16.4 MB，解压后 87/214 MB）；
-//   ② 作用已消失——流式化后 sharedStrings 只解到被引用的 maxS 即停，峰值内存 O(窗口) 而非 O(条目)；
-//   ③ 回退路径本身才是内存大户（库解析实测 12.63 GiB / 369×）⇒ 保留护栏 = 只提供更差的路径。
-//   ⇒ 大文件一律走流式快路径；「要等多久」由 A9 预检（只读中央目录，按解压后规模）在解析前告知。
+// 卡 002（2026-09-19）：撤掉 sharedStrings 压缩后超过 4 MB 就回退库解析的限制。
+// 两档样本压缩后 10.4/16.4 MB，解压后 87/214 MB。压缩大小不能反映内存开销，
+// 回退到库解析反而更费内存（实测 12.63 GiB / 369×）。流式读取到引用的最大索引 maxS 就能停。
+// 大文件仍优先走流式解析，A9 预检按解压后大小提示等待时间。
 
-/* EOCD 定位（t8 重构：从 zipEntry 抽出）——尾部向前最多 65557 字节搜 0x06054b50；-1 = 未找到 */
+/* 从 ZIP 尾部向前最多搜 65557 字节，找不到 EOCD 签名 0x06054b50 时返回 -1。 */
 function findEocd(buf, n) {
   for (let i = n - 22; i >= Math.max(0, n - 65557); i--) {
     if (buf[i] === 0x50 && buf[i + 1] === 0x4b && buf[i + 2] === 0x05 && buf[i + 3] === 0x06) return i;
@@ -41,8 +35,7 @@ function centralEntryAt(buf, dv, off) {
   };
 }
 
-/* 中央目录条目定位（t8 重构：从 zipEntry 抽出）——遍历 EOCD 声明的条目找 wantedName；
- * 返回 { method, compSize, uncompSize, localOff }；签名/边界异常 → null（调用方按「无此条目」回退） */
+/* 按 EOCD 声明的条目数查找 wantedName。签名或边界异常时返回 null，由调用方回退。 */
 function findCentralEntry(buf, dv, n, eocd, wantedName) {
   const count = dv.getUint16(eocd + 10, true);
   let off = dv.getUint32(eocd + 16, true);
@@ -77,10 +70,9 @@ export function zipDirectory(buf) {
   return entries.length > 0 ? { entries, uncompBytes } : null;
 }
 
-/* 条目数据**整段**解压（t8 重构：从 zipEntry 抽出）——method 0 = 原样；否则 deflate-raw；
- * 无 DecompressionStream / 解压失败 → null（按「无此条目」处理，调用方回退；t12 线性无吞异常）
- * ⚠️ t33+（2026-09-19 流式化）：整段解压**只用于小条目**（workbook/rels/styles）——
- * 大条目（worksheet / sharedStrings，实测解压后 168 / 214 / 87 / 291 MB）一律走 entryStream 逐块读。 */
+/* 整段解压只用于 workbook、rels、styles 等小条目。method 0 直接取原文，其余按 deflate-raw 解压。
+ * 缺少 DecompressionStream 或读不到解压结果时返回 null。
+ * 工作表和 sharedStrings 解压后实测有 168 / 214 / 87 / 291 MB，2026-09-19 起用 entryStream 逐块读。 */
 async function inflateEntry(data, compSize, method) {
   if (method === 0) return { data, compSize };
   if (typeof DecompressionStream === 'undefined') return null; // 极端环境：无法解压
@@ -89,10 +81,8 @@ async function inflateEntry(data, compSize, method) {
   return out ? { data: new Uint8Array(out), compSize } : null;
 }
 
-/* 条目元数据（**只读中央目录，不解压**）→ { method, compSize, uncompSize, start } 或 null。
- * - 边界防护与旧 zipEntry 逐条一致（localOff 越界 → null，不透 DataView 裸异常：G4-1 契约）
- * - uncompSize = 中央目录 offset+24 = **解压后规模**（2026-09-19 拍板：护栏/预检一律按它判，
- *   compSize 只反映压缩率、与内存无关——旧护栏用 compSize 是「按体积猜内存」的口径错） */
+/* 从中央目录取条目大小，再读本地文件头计算数据起点，无需解压。越界返回 null（G4-1）。
+ * 预检取中央目录 offset+24 的 uncompSize（2026-09-19）。compSize 受压缩率影响，不宜估算内存。 */
 export function zipEntryMeta(buf, wantedName) {
   const n = buf.byteLength;
   if (n < 22) return null;
@@ -515,7 +505,7 @@ function stripBracketed(code) {
   }
   return out;
 }
-/* numFmt 表（t8 重构：从 parseStylesDateFormats 抽出）：numFmtId → formatCode（缺 id 或 formatCode 跳过） */
+/* numFmtId → formatCode，缺任一属性就跳过。 */
 function parseNumFmtCodes(stylesXml) {
   const codes = new Map();
   const nfRe = /<numFmt\s[^>]*>/g;
@@ -528,7 +518,7 @@ function parseNumFmtCodes(stylesXml) {
   }
   return codes;
 }
-/* cellXfs 样式索引表（t8 重构）：<xf> 顺序的 numFmtId（缺属性 → 0） */
+/* 样式索引对应 cellXfs 中的 xf 顺序，缺 numFmtId 时按 0 处理。 */
 function parseXfIds(cellXfsXml) {
   const ids = [];
   const xfRe = /<xf\s[^>]*>/g;
@@ -543,7 +533,7 @@ function parseXfIds(cellXfsXml) {
 function isBuiltinDateId(id) {
   return (id >= 14 && id <= 22) || (id >= 27 && id <= 36) || (id >= 45 && id <= 47) || (id >= 50 && id <= 58);
 }
-/* 日期判定（t8 重构）：内置 id 直接命中；否则自定义 formatCode 剥离方括号段后含 y/m/d/h/s（防 [Red] 误判） */
+/* 内置日期格式按 id 识别。自定义格式先去掉方括号段再找 y/m/d/h/s，避免误判 [Red]。 */
 function isDateFormat(id, numFmtCodes) {
   if (!id) return false;
   if (isBuiltinDateId(id)) return true;
@@ -567,18 +557,13 @@ function parseStylesDateFormats(stylesXml) {
 }
 const NO_DATE_STYLES = { isDateStyle: () => false };
 
-/* t15：序列号/普通值单元格 → 文本（样式命中日期 → YYYY-MM-DD；否则原样）——拆函数防复杂度越限 */
 /* 数字字面量（第八轮 §3.1：Excel <v> 可存 1.5E2 科学计数法形态，旧判定会原样输出不换算） */
 const NUMERIC_VALUE_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
-/* 卡 007（2026-09-20 用户拍板「没做先做」）· **渲染层**的数值显示归一：
- * 夹具 XML 里存的就是长形态（实测 `4-mid-large`/`3-big` 的 **R 列 50 个**，首例 `R38=34.200000000000003`），
- * 而 double 的可靠十进制精度 ≈ 15.95 位 ⇒ **超过 15 位有效数字的尾巴只可能是「表示噪声」**（生产者把
- * double 全量 dump 出来）。规则（写死；断言即规格 = 契约组 G9）：
- *   `有效数字 > 15` ⇒ 取 **15 位有效数字**的显示形态 `String(Number(Number(v).toPrecision(15)))`；
- *   `≤ 15` ⇒ **原样**（真精度 / `1.0` / `0.0000001` / `1e-7` 一律不动）；
- *   **整数（无小数点）一律不动** —— 20 位整数也不动（>2^53 的整数改写 = 撒谎）。
- * ⚠️ 本函数只决定**怎么显示**；解析层（parseCellAt / scanSheetRowsStream / rowToTexts 的取数）一字未动。*/
+/* 卡 007（2026-09-20，G9）：4-mid-large / 3-big 的 R 列实测 50 个长小数，
+ * 第一处 R38=34.200000000000003，XML 里就这么存。double 的十进制精度约 15.95 位。
+ * 只在显示时处理尾差。带小数点且有效数字超过 15 位的有限数值按 15 位显示。
+ * 其余保留原文，包括 1.0、0.0000001、1e-7。20 位整数也不转 Number，超过 2^53 可能丢精度。 */
 function sigDigitsOf(literal) {
   const s = String(literal).trim().replace(/^[+-]/, '');
   const e = s.search(/[eE]/);
@@ -615,15 +600,14 @@ function serialDateOrRaw(c, styles, date1904) {
   return isNum ? formatNumericLiteral(raw) : raw; // 其余数值：显示归一（卡 007）
 }
 
-/* t="b" 布尔单元格 → 文本（t8 重构：从 xlsxParseSheet 抽出；1/0 → true/false，其余原样） */
+/* 布尔单元格只转换 1/0，其余原样保留。 */
 function boolCellText(v) {
   if (v === '1') return 'true';
   if (v === '0') return 'false';
   return v;
 }
-/* 单元格 → 字符串（t8 重构：从 xlsxParseSheet 抽出）。类型口径与库一致：t="s"→共享字符串；
- * t="inlineStr"→is/t 文本；t="str"→v 文本；t="b"→true/false；t="d"→ISO 日期（t15：截断到天）；
- * 数字/日期序列号→命中日期样式的转 YYYY-MM-DD（t15 §2.3），其余原样 */
+/* s 查共享字符串，inlineStr 读 is/t，str 读 v，b 转布尔值。
+ * d 和带日期样式的序列号只保留到天，其他数值按 formatNumericLiteral 显示。 */
 function cellToString(c, ss, styles, date1904) {
   if (c.t === 's') {
     const si = parseInt(c.v, 10);
@@ -657,9 +641,8 @@ function colIndexOfRef(ref) {
   return i === 0 ? -1 : n - 1;
 }
 
-/* 一行原始单元格 → 字符串数组（t8 重构）。S3-① 拍板（2026-09-10）：单元格列位置由 c@r 决定——
- * 稀疏行按列号补空（A2/C2 → [A2, '', C2]，不再让 C2 挤到第 2 列）、行内乱序也按列号归位；
- * 无 r / r 非法（超 XLSX 列上限）时退回文档序顺序追加（既有样例无 r → 行为不变）。 */
+/* S3-①（2026-09-10）：按 c@r 放回原列，乱序也能归位。稀疏的 A2/C2 要在中间补空，避免 C2 挤到第 2 列。
+ * 缺少列引用或列号越界时，按文档顺序追加。 */
 function rowToTexts(cells, ss, styles, date1904) {
   const out = [];
   cells.forEach((c) => {
@@ -727,7 +710,7 @@ async function xlsxSelfParse(buf, readMap, names, date1904) {
     truncated = true;
   }
   if (truncated) warnings.push(truncationMessage(readMap.length, totalRows, skipped));
-  // scan = 解析量埋点（D2/Y2 白盒判据）：**只供内部 UI / 测试诊断**，绝不进用户下载的 .md（2026-09-18 拍板 ④）
+  // 解析量只供 UI 和测试诊断，不写进用户下载的 .md（2026-09-18，D2/Y2）。
   return {
     markdown: parts.join('\n\n').trim(), // t11 §1.7：自解析路径报实际引擎（G4-2 契约；库路径仍 'read-excel-file'）
     warnings,
@@ -747,20 +730,16 @@ async function readSheetSafely(readXlsx, ab, name) {
   }
 }
 
-/* ---------- 卡 005（2026-09-19）：库回退路径的「降级可见性」 ----------
- * 背景（卡 004 只读调查，结论见 docs/任务台账.md §004）：撤 4 MB 护栏后回退路径仍可达，且**静默**降级 ——
- *   ① 丢列：库按 `<dimension ref>` 的后角开网格、越界单元格直接丢弃 ⇒ 我方拿不到真列数；
- *   ② 丢 sheet 名：map 失败分支传 `[null]` ⇒ 输出退化成 `### Sheet: Sheet1`。
- * 口径（用户 2026-09-19 拍板）：① 明确警告，且进 `meta.warnings`（机器可判通道）
- *   ② 日期问题**只加 warning、不改回退逻辑**（原话：别用隐蔽的病换明显的病）③ sheet 名与丢列可见同批。
- * ⚠️ 本段**只在回退分支调用**（正常路径零开销）；任何观测失败 = 少一条提示，**绝不改变转换结果**。 */
+/* 卡 005（2026-09-19）：撤掉 4 MB 限制后仍可能回退到库解析（卡 004）。
+ * 库按 dimension ref 的右下角建表，越界单元格会丢。映射失败时过去只传 [null]，表名也变成 Sheet1。
+ * 回退时尽量找回表名，把范围损失和日期风险写进 meta.warnings。日期只提示，不改解析逻辑
+ * （原话「别用隐蔽的病换明显的病」）。检查失败只会少一条提示。 */
 
 const SHEET_NAME_RE = /name\s*=\s*["']([^"']*)["']/;
 const SHEET_RID_RE = /r:id\s*=\s*["']([^"']*)["']/;
 
-/* 宽松 sheet 标签解析（只取 name/r:id；缺 r:id **不抛**——缺映射时名字仍要保住）。
- * ⚠️ 主路径判定**不得**宽松化：`parseSheetTags` 只认双引号正是卡 004 的 T1 触发线，
- * 宽松化会消灭该触发线 = 改口径（需拍板），故宽松版只服务回退分支。 */
+/* 回退时尽量读出 name 和 r:id，缺 r:id 也保留表名。主路径仍只认双引号，
+ * 放宽 parseSheetTags 会改变单引号属性触发回退的条件（卡 004，T1）。 */
 function parseSheetTagsLoose(wbText) {
   const out = [];
   const re = /<sheet\s[^>]*>/g;

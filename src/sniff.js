@@ -1,11 +1,6 @@
-/* sniff.js —— 类型嗅探与文本解码域（t8 重构：由 index.html 应用块迁移，行为不变）
- * 原位置：index.html「工具」+「类型嗅探」段（单元：startsWith/headAscii/decodeText/normWs/sniff）
- * 决策史：BOM 优先（审查报告 §1.3 建议 #3）、GBK/GB18030 兜底（审查报告 §1.4）、
- *        PDF 前 1024 搜 %PDF 兜底（architecture §3）、二进制启发式 >30% → unknown(binary)
- *        编码判定全篇化（S4 口径 A/A′：UTF-8 fatal 快检 + 全篇 fffd/nonAscii 判据门；2026-09-11 拍板）
- *        B1/B2/B3（v0.1.4 批 3，2026-09-14）：`BM`/`GIF8*` 前缀型签名补结构校验；`%PDF` 判定要求
- *        版本形态 + `obj`/`%%EOF` 结构证据；`<meta` 扫描大小写不敏感（`<META CHARSET="big5">` 此前静默丢字）。
- */
+/* 按内容识别文件。PDF 签名前允许有 1024 字节杂项，控制字符占比超过 30% 的兜底为二进制。
+ * 解码优先看 BOM，再严格检查整篇 UTF-8（S4，2026-09-11）。失败后参考 meta 和 GBK/GB18030 特征。
+ * v0.1.4（2026-09-14，B1/B2/B3）补了 BMP、GIF、PDF 结构校验和大写 META 的兼容处理。 */
 
 /* ---------- 工具 ---------- */
 export function startsWith(u8, sig) {
@@ -55,10 +50,9 @@ function swapUtf16be(buf) {
   return new TextDecoder('utf-16le').decode(swap);
 }
 
-/* 全扫描 <meta>：按出现顺序收集 charset 候选（① 第一个带 charset 的 meta 优先；viewport 等无 charset
- * 的 meta 前置不再漏检；t12 线性纪律：indexOf 循环 + 切片）。
- * B3（批 3，2026-09-14）：先整体小写一次再做 indexOf——`<META CHARSET="big5">` 大写标签/属性此前
- * 漏检（Big5 字节被 UTF-8/gb18030 误读 = 静默丢字）。一次 O(n) 小写 + 既有索引循环，仍是线性扫描。 */
+/* 按出现顺序收集头部窗口中的 charset，跳过没有编码声明的 viewport 等 meta。
+ * B3（2026-09-14）：先统一转小写再线性扫描。以前漏掉 <META CHARSET="big5">，
+ * Big5 被当作 UTF-8 或 gb18030 解码，丢字却没有报错。 */
 function charsetLabels(headTxt) {
   const t = headTxt.toLowerCase();
   const labels = [];
@@ -99,21 +93,16 @@ function tryDecode(buf, enc) {
   try { return new TextDecoder(enc).decode(buf); } catch { return null; }
 }
 
-/* ③ 启发式回退（S4 口径 A′ 结构判据门；**2026-09-15 收尾批把阈值 2/10 → 3/4**，用户拍板）：
- *   全篇容错解码后做**全量**计数——fffd = U+FFFD 数、nonAscii = code unit > 0x7F 数；
- *   仅当 fffd >= 3 且 nonAscii > 0 且 fffd * 4 >= nonAscii 才考虑 gb18030 回退。
- *   阈值来由（三套阈值 × 17 例实测矩阵；t12 对抗台重建件 + 仓库 F/S4 既有例 + 极短 GBK 边界）：
- *     现门 2/10 = 14/17（放行「ASCII/UTF-8 + 2 处坏字节」→ 整篇被 gb18030 改写）；
- *     决议候选⑤ 5/4 = 13/17（**打破 F6 短 GBK「hello world 你好」fffd=3** → 回归乱码）；
- *     本次 3/4 = **16/17**。
- *   边界由来：单个坏字节最多产 1 个 U+FFFD ⇒ fffd=2 与「2 字节真 GBK 单汉字」**签名相同、无法区分**
- *     → floor=3 选择保住「UTF-8/ASCII + 2 处损坏不被整篇改写」，代价 = 2 字节单汉字 GBK
- *     不再自动回退（**已知边界**，契约组 S4-14 锁行为；如需兜底须另加手动编码选择，v1 范围外）。
- *   回退时次级保险**放宽**为「gb18030 侧 FFFD 严格更少才采用」（t11 原语义为「数到 2 个即视为更少」；
- *   放宽后 GBK + 坏字节场景亦判定正确，F7 边界不变）。
- *   性能：本路径单遍 O(n) 计数；全篇 loose 解码已在 decodeText 完成，无重复整篇解码。 */
-const FFFD_MIN = 3; // 2026-09-15 拍板（旧值 2）：1 个坏字节最多 1 个 U+FFFD → fffd=2 与真 GBK 单字不可分
-const FFFD_RATIO = 4; // 2026-09-15 拍板（旧值 10）：fffd * 4 >= nonAscii
+/* GB18030 回退（S4，2026-09-15）。全篇容错解码后，统计 U+FFFD 和非 ASCII 码元。
+ * 三组阈值对比了 17 例，包括 F/S4 样例、损坏的 UTF-8 和极短 GBK：
+ *   旧值 2/10 通过 14/17，ASCII 或 UTF-8 只坏两处就可能被整篇改写。
+ *   5/4 通过 13/17，漏掉短 GBK「hello world 你好」（fffd=3，F6）。
+ *   现在用 3/4，通过 16/17。
+ * 一个坏字节最多产生一个 U+FFFD。两个坏字节和一个 2 字节 GBK 汉字可能同样得到 fffd=2。
+ * 下限取 3，避免误改整篇，代价是无法自动识别这种单字 GBK（S4-14）。
+ * 以前只数到 2 个，现在比较全篇，gb18030 的 U+FFFD 严格更少才采用，兼顾夹杂坏字节的 GBK（F7）。 */
+const FFFD_MIN = 3; // 2026-09-15 从 2 调到 3，原因见上。
+const FFFD_RATIO = 4; // 2026-09-15 从 10 调到 4，即 fffd * 4 >= nonAscii。
 function gb18030Fallback(buf, looseTxt) {
   const fffd = countFffd(looseTxt);
   if (fffd >= FFFD_MIN) {
@@ -269,7 +258,7 @@ function zipKind(ascii) {
   return { type: 'zip' };
 }
 
-/* 头部控制符占比（NUL 与 0x0E-0x1F；0x09/0x0A/0x0D 视为文本控制符不计） */
+/* 统计 0x00–0x08 和 0x0E–0x1F 的占比，跳过制表符、换行和回车等文本控制符。 */
 function ctrlRatio(sample) {
   if (sample.length === 0) return 0;
   let ctrl = 0;

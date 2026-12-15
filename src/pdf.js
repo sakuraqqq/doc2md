@@ -1,17 +1,10 @@
-/* pdf.js —— PDF 转换器域（t8 重构：由 index.html 迁移，行为不变）
- * 决策史（保留）：
- *  - 逐页判断（审查报告 §2.3）：单页文本量 <10 字符 → 该页 OCR 降级；其余页直接取文本层
- *    （修复「全书文本量 <10 才 OCR」对混合型 PDF 的误判）。
- *  - OCR 进度回填 #status（page N/M）；OCR 页数进 warning；backend 随 OCR 计数。
- *  - 输出：<!-- page N/M --> 分页注释 + 正文（架构 §4.3）。
- *  - A3/A4（v0.1.4 批 2，2026-09-14）：等宽代码行合并为 ``` 围栏块（`#` 注释不裸露为标题）；
- *    同一行内同位置重复绘制的 run 只留一份。依据：真实 Chromium 打印 PDF 实测（代码字体 glyph
- *    宽度种类 = 1 @549.8/1000；页脚同一位置同文本重复 4 份，每页 168–252 对）。
- *  - F1（v0.1.4 提交 C，2026-09-14）：A3 的等宽字体统计由「按页」提升为「**全篇**」（两遍：第一遍
- *    只统计不产文本且不 cleanup，第二遍产文本、逐页 cleanup 命中算子列表缓存）。成因：注释专用
- *    字体子集在某些页 letters = 0 被 MONO_MIN_LETTERS 挡掉 → 该页 `# 注释` 判不出代码行 → 围栏断开、
- *    注释裸露成 H1（真实 7 篇实测 40 条 / 严口径 13 条，归因 letters=0 40 例、宽度/variety 0 例）。
- */
+/* 混合 PDF 要逐页判断。以前按全书文本量判断，会漏掉夹在文字页里的扫描页。
+ * 文本长度 <10 或有效占比 <40% 时尝试 OCR，是否采用看 pageTextWithOcr。
+ * 进度写入 #status，输出按 <!-- page N/M --> 分页（架构 §4.3）。
+ *
+ * 真实 Chromium 打印的 PDF（v0.1.4，2026-09-14，A3/A4）：代码字体只有一种字宽，549.8/1000。
+ * 页脚同一位置的文字重复画了 4 份，每页 168–252 对。同行同位置的重复文本只保留一份。
+ * 等宽代码用围栏包起来，避免 # 注释变成标题。字体要按全篇统计，见 documentMonospaceFonts（F1）。 */
 import BLINE from './bline.js';
 import { collapseCjkSpaces } from './cjk.js';
 import { getOcrWorker } from './ocr.js';
@@ -402,12 +395,10 @@ async function textContentFallback(page) {
   return lines.join('\n').trim();
 }
 
-/** A3 全篇等宽字体统计（F1 修复，2026-09-14）：第一遍**只统计不产文本**，得到文档级 monoFonts。
- * 按页统计时，注释专用字体子集在某些页 letters = 0 会被 MONO_MIN_LETTERS 挡掉 → 该页 `# 注释`
- * 判不出代码行 → 围栏断开、注释以 H1 形态裸露（真实 7 篇实测 40 条/严口径 13 条，成因全是 letters=0）。
- * 注：本遍**不** page.cleanup()——PDFPageProxy 把算子列表缓存在 _intentStates，第二遍
- * getOperatorList() 命中缓存（实测见报告），避免算子列表重复求值的 CPU 翻倍；逐页只累加
- * 「fontId → 宽度集合/字母数」（不保留 run 对象）；单页异常跳过统计，该页仍走第二遍的兜底路径。 */
+/** A3/F1（2026-09-14）：按页统计时，有些页的注释字体没有 ASCII 字母，过不了 MONO_MIN_LETTERS。
+ * 围栏就此断开，# 注释变成 H1。实测 7 篇共 40 条，严口径 13 条，40 例都是 letters=0，字宽问题 0 例。
+ * 第一遍只累计各字体的字宽集合和字母数，不留 run。先不调 page.cleanup()，第二遍可复用
+ * PDFPageProxy 缓存在 _intentStates 里的算子列表。单页统计失败不影响第二遍提取文本。 */
 async function documentMonospaceFonts(doc, pageCount) {
   const kinds = new Map();
   for (let i = 1; i <= pageCount; i++) {
@@ -443,11 +434,9 @@ async function pageTextWithOcr(page, idx, pageCount, text, warnings) {
   } catch {
     ocrText = null; // OCR 引擎不可用（file:// worker/WASM 受限、初始化失败）——t8：单页失败不得拖垮整篇
   }
-  /* ⭐ 卡 045（`A.3`）：**OCR 只在"确实更好"时才采纳** —— 旧实现无条件采纳（`if (ocrText)`）⇒ 短而有效的
-   * 文本层被 OCR 的垃圾产出顶掉：夹具 V1 的文本层是 `𠀀中`（2 字符、质量比例 1.0），却因"字符数 < 10"
-   * 命中质量门；OCR 在该页（字体未嵌入）只吐出一个 `n` ⇒ **非 BMP 字符 `U+20000` 就此消失**。
-   * ⚠️ 真因**不在** `slice(-1)`（那是锚表给的线索）：实测 pdf.js 与 operator-list 重建**都给对了** `𠀀中`。
-   * 判据：有效字符数**严格更多**才算更优；否则保留文本层并**如实说明**（⛔ 不静默替换）。 */
+  /* 卡 045（A.3）：OCR 的有效字符严格更多才替换文本层。
+   * V1 未嵌入字体，文本层只有「𠀀中」（2 字符，质量比例 1.0），长度 < 10 触发 OCR，却只识别出一个 n。
+   * 以前只要 OCR 有输出就替换，U+20000 因此丢失。实测 pdf.js 和算子重建都能读出「𠀀中」，排除了 slice(-1)。 */
   if (ocrText && goodCharCount(ocrText) > goodCharCount(text)) return { text: ocrText, ocr: true };
   if (text.trim() !== '') {
     // OCR 失败/无产出（t8 口径）或**未优于文本层**（卡 045）→ 保留文本层原样 + warning（不猜测）

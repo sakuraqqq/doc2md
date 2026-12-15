@@ -5,8 +5,7 @@ export function fmtSize(n) {
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
   return (n / 1024 / 1024).toFixed(2) + ' MB';
 }
-/** 触发浏览器下载：`<a download>` + blob URL（原先 downloadMd / downloadZip / downloadMdEmbedded
- * 三处各写一遍；卡 010 的 B1 重构抽成单一实现 —— 抽函数、行为逐字不变，≤50 行配额内）。 */
+/** 浏览器下载共用 Blob URL 和 <a download>（卡 010，B1）。 */
 export function anchorDownload(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -41,8 +40,8 @@ export function renderHighlightedText(el, text, query) {
   if (start < src.length) frag.appendChild(document.createTextNode(src.slice(start)));
   el.replaceChildren(frag);
 }
-// 预览截断（2026-09-08 拍板，第六轮 B 组预览项）：textarea 只渲染前 1MB + 固定提示行；
-// 不加「查看完整」按钮——复制/下载走闭包持有的完整文本（预览与导出分离，沿用方案 A ③）。
+// 2026-09-08：预览默认最多显示 1024 × 1024 个 UTF-16 码元，截断时另加提示行。
+// 复制和下载使用单独保留的原文，不从预览框取值。
 const PREVIEW_MAX_CHARS = 1024 * 1024;
 const PREVIEW_CUT_HINT = '（预览已截断，完整内容请复制/下载）';
 export function truncatePreview(text, max = PREVIEW_MAX_CHARS) {
