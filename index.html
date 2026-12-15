@@ -1489,7 +1489,7 @@
       </div>
       <div class="batch-actions">
         <button type="button" class="btn" id="batchCopy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 6.5V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h.5"/></svg><span>复制内容</span></button>
-        <button type="button" class="btn primary" id="batchSave"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5.5 19.5h13"/></svg><span>全部保存 .md</span></button>
+        <button type="button" class="btn primary" id="batchSave"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10"/><path d="m8 10.5 4 4 4-4"/><path d="M5.5 19.5h13"/></svg><span>全部保存</span></button>
       </div>
     </div>
   </section>
@@ -4374,6 +4374,16 @@ ${xlsxRowsToMd(kept)}`);
     }
     if (msg) diag("status", (isError ? "error" : "ok") + " len=" + String(msg).length);
   }
+  function clearIfError(el2) {
+    if (!el2 || !el2.classList.contains("error")) return;
+    el2.textContent = "";
+    el2.classList.remove("error");
+  }
+  function clearErrorStatus() {
+    clearIfError(statusEl);
+    clearIfError(document.getElementById("mdViewerStatus"));
+    clearIfError(searchStatus);
+  }
   var TOAST_MS = 3200;
   var toastEl = null;
   var toastTimer = null;
@@ -4567,27 +4577,83 @@ ${xlsxRowsToMd(kept)}`);
   function downloadMarkdown(text, fileName, row) {
     return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
   }
-  async function saveAllArtifacts(items) {
-    const list = items || [];
-    let ok = 0;
-    let failed = 0;
-    for (const it of list) {
-      try {
-        const how = await persistMarkdown(it.text, it.fileName, MARKDOWN_MIME, it.row);
-        if (how === "blocked") failed += 1;
-        else ok += 1;
-      } catch {
-        failed += 1;
-      }
+  var WEB_IMAGE_MIMES = /* @__PURE__ */ new Set([
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/svg+xml",
+    "image/avif"
+  ]);
+  var NON_EMBED_EXT_RE = /\.(?:wmf|emf|tiff?|eps|pict|pct)$/i;
+  function isEmbeddableAsset(asset) {
+    if (!asset || !asset.blob) return false;
+    const type = String(asset.type || asset.blob.type || "").toLowerCase().split(";")[0].trim();
+    if (!WEB_IMAGE_MIMES.has(type)) return false;
+    return !NON_EMBED_EXT_RE.test(String(asset.name || ""));
+  }
+  function canEmbedAssets(assets) {
+    return assetsTotalBytes(assets) <= embedMaxBytes && assets.every(isEmbeddableAsset);
+  }
+  async function tryBuildEmbeddedMd(text, assets) {
+    if (!canEmbedAssets(assets)) return null;
+    const failed = [];
+    try {
+      const map = await buildEmbedMap(assets, failed);
+      return failed.length ? null : embedImagesIntoMd(text, map);
+    } catch {
+      return null;
     }
-    if (ok > 0) triggerHaptic();
-    const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : "\u6D4F\u89C8\u5668\u4E0B\u8F7D\u76EE\u5F55";
+  }
+  async function persistBatchWithAssets(item, assets) {
+    const embedded = await tryBuildEmbeddedMd(item.text, assets);
+    if (embedded !== null) {
+      const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row);
+      return how === "blocked" ? "failed" : "embedded";
+    }
+    const zipRes = await persistZip(item.text, item.fileName, assets, { strictAssets: true, haptic: false });
+    if (zipRes.how === "blocked-zip") return "blocked-zip";
+    return zipRes.how === "failed" ? "failed" : "zip";
+  }
+  async function persistBatchItem(item) {
+    const assets = item.assets || item.row?.result?.meta?.assets || [];
+    if (assets.length) return persistBatchWithAssets(item, assets);
+    const how = await persistMarkdown(item.text, item.fileName, MARKDOWN_MIME, item.row);
+    return how === "blocked" ? "failed" : "md";
+  }
+  function consumeRecordSkipNote() {
     const note = state2.recordSkipNote;
     state2.recordSkipNote = "";
-    const msg = state2.saveSummary(ok, failed, where, note);
-    setStatus(msg, failed > 0 || Boolean(note));
-    if (isNativeRuntime()) showToast(msg, failed > 0);
-    return { ok, failed };
+    return note;
+  }
+  function joinBatchNote(note, blockedZip) {
+    return [note, blockedZip > 0 ? "\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301\u4FDD\u5B58 zip" : ""].filter(Boolean).join(" \xB7 ");
+  }
+  async function saveAllArtifacts(items) {
+    const counts = { md: 0, embedded: 0, zip: 0, failed: 0, blockedZip: 0 };
+    for (const it of items || []) {
+      try {
+        const kind = await persistBatchItem(it);
+        if (kind === "blocked-zip") {
+          counts.failed += 1;
+          counts.blockedZip += 1;
+        } else {
+          counts[kind] += 1;
+        }
+      } catch {
+        counts.failed += 1;
+      }
+    }
+    const ok = counts.md + counts.embedded + counts.zip;
+    if (ok > 0) triggerHaptic();
+    const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : "\u6D4F\u89C8\u5668\u4E0B\u8F7D\u76EE\u5F55";
+    const note = joinBatchNote(consumeRecordSkipNote(), counts.blockedZip);
+    const msg = state2.saveSummary(ok, counts.failed, where, note, counts);
+    setStatus(msg, counts.failed > 0 || Boolean(note));
+    if (isNativeRuntime()) showToast(msg, counts.failed > 0);
+    return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
   }
   var ASSET_FAIL_TEXT = {
     zip: { verb: "\u6253\u5305", tail: "\u5176\u4F59\u56FE\u7247\u5DF2\u7167\u5E38\u6253\u5305" },
@@ -4618,7 +4684,7 @@ ${xlsxRowsToMd(kept)}`);
     if (card) renderNotice(assetFailSlot(card), msg, "warn");
   }
   var ZIP_CHUNK = 512 * 1024;
-  async function saveZipNative(plugin, bytes, filename) {
+  async function saveZipNative(plugin, bytes, filename, opts = {}) {
     let started = false;
     try {
       await plugin.beginBinary({ filename, mime: "application/zip" });
@@ -4629,7 +4695,7 @@ ${xlsxRowsToMd(kept)}`);
       const res = await plugin.endBinary({ commit: true });
       started = false;
       nativeNotice(NATIVE_SAVED + (res && res.filename || filename));
-      triggerHaptic();
+      if (opts.haptic !== false) triggerHaptic();
       await state2.recordHistory(res, "zip");
       return "native";
     } catch (e) {
@@ -4641,6 +4707,31 @@ ${xlsxRowsToMd(kept)}`);
       }
       throw e;
     }
+  }
+  function flashButtonFail(btn, label) {
+    if (!btn) return;
+    const old = btn.textContent;
+    btn.textContent = label;
+    setTimeout(() => {
+      btn.textContent = old;
+    }, 1500);
+  }
+  async function writeZipOutput(nativePlugin2, out, haptic) {
+    if (nativePlugin2) {
+      await saveZipNative(nativePlugin2, out.z, out.name, { haptic });
+      return "native";
+    }
+    anchorDownload(new Blob([out.z], { type: "application/zip" }), out.name);
+    return "anchor";
+  }
+  async function persistZip(text, fileName, assets, opts = {}) {
+    const nativePlugin2 = isNativeRuntime() ? nativeBinaryPlugin() : null;
+    if (isNativeRuntime() && !nativePlugin2) return { how: "blocked-zip", failedAssets: [] };
+    const failedAssets = [];
+    const out = await buildZipBytes(text, fileName, assets, failedAssets);
+    if (opts.strictAssets && failedAssets.length) return { how: "failed", failedAssets };
+    const how = await writeZipOutput(nativePlugin2, out, opts.haptic !== false);
+    return { how, failedAssets };
   }
   async function buildZipBytes(text, fileName, assets, failed) {
     const F = window.fflate;
@@ -4668,22 +4759,14 @@ ${xlsxRowsToMd(kept)}`);
     try {
       out = await buildZipBytes(text, fileName, assets, failed);
     } catch {
-      const old = btn.textContent;
-      btn.textContent = "\u274C \u6253\u5305\u5931\u8D25";
-      setTimeout(() => {
-        btn.textContent = old;
-      }, 1500);
+      flashButtonFail(btn, "\u274C \u6253\u5305\u5931\u8D25");
       return;
     }
-    if (nativePlugin2) {
-      try {
-        await saveZipNative(nativePlugin2, out.z, out.name);
-      } catch (e) {
-        reportSaveError(e);
-        return;
-      }
-    } else {
-      anchorDownload(new Blob([out.z], { type: "application/zip" }), out.name);
+    try {
+      await writeZipOutput(nativePlugin2, out, true);
+    } catch (e) {
+      reportSaveError(e);
+      return;
     }
     reportAssetFailures(btn, failed, "zip");
   }
@@ -4750,11 +4833,7 @@ ${xlsxRowsToMd(kept)}`);
     try {
       md = embedImagesIntoMd(text, await buildEmbedMap(assets, failed));
     } catch {
-      const old = btn.textContent;
-      btn.textContent = "\u274C \u5185\u5D4C\u5931\u8D25";
-      setTimeout(() => {
-        btn.textContent = old;
-      }, 1500);
+      flashButtonFail(btn, "\u274C \u5185\u5D4C\u5931\u8D25");
       return;
     }
     reportAssetFailures(btn, failed, "embed");
@@ -5246,6 +5325,7 @@ ${xlsxRowsToMd(kept)}`);
     viewerState.entry = state3.entry || (state3.external ? "external" : "convert");
     viewerTrigger = trigger || document.activeElement;
     if (mdViewerName) mdViewerName.textContent = state3.fileName;
+    if (!state3.error) clearErrorStatus();
     resetViewerStatus(state3.error);
     applyViewerActions(viewerState.entry);
     mdViewer.hidden = false;
@@ -5268,6 +5348,7 @@ ${xlsxRowsToMd(kept)}`);
     if (!mdViewer) return;
     mdViewer.hidden = true;
     clearViewerBody();
+    clearErrorStatus();
     searchPage.inert = false;
     document.body.classList.remove("md-viewer-open");
     if (mdViewerExt) mdViewerExt.hidden = true;
@@ -5628,7 +5709,12 @@ ${xlsxRowsToMd(kept)}`);
     batchSavePending = true;
     syncBatchActions();
     try {
-      await saveAllArtifacts(rows.map((row) => ({ text: row.text, fileName: row.file.name, row })));
+      await saveAllArtifacts(rows.map((row) => ({
+        text: row.text,
+        fileName: row.file.name,
+        assets: row.result?.meta?.assets || [],
+        row
+      })));
     } catch {
       setStatus("\u6279\u91CF\u4FDD\u5B58\u5931\u8D25", true);
     } finally {
@@ -6556,8 +6642,23 @@ ${xlsxRowsToMd(kept)}`);
       renderFilesPanel(getState());
     }).catch(() => setStatus("\u4FDD\u7559\u5F00\u5173\u4FDD\u5B58\u5931\u8D25", true));
   }
-  function saveSummary(ok, failed, where, note) {
-    const base = failed === 0 ? "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A .md \u5230\u300C" + where + "\u300D" : "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A / " + failed + " \u4E2A\u5931\u8D25\uFF08\u5171 " + (ok + failed) + " \u4E2A\uFF09";
+  function batchDetailText(counts) {
+    if (!counts || !counts.embedded && !counts.zip) return "";
+    const parts = [];
+    if (counts.md > 0) parts.push(counts.md + " \u4E2A .md");
+    if (counts.embedded > 0) parts.push(counts.embedded + " \u4E2A\u5185\u5D4C\u56FE\u7247 .md");
+    if (counts.zip > 0) parts.push(counts.zip + " \u4E2A\u542B\u56FE .zip");
+    return parts.join("\u3001");
+  }
+  function saveSummary(ok, failed, where, note, counts) {
+    const detail = batchDetailText(counts);
+    let base;
+    if (failed === 0) {
+      base = detail ? "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A\u6587\u4EF6\uFF08" + detail + "\uFF09\u5230\u300C" + where + "\u300D" : "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A .md \u5230\u300C" + where + "\u300D";
+    } else {
+      const okPart = detail ? ok + " \u4E2A\uFF08" + detail + "\uFF09" : ok + " \u4E2A";
+      base = "\u5DF2\u4FDD\u5B58 " + okPart + " / " + failed + " \u4E2A\u5931\u8D25\uFF08\u5171 " + (ok + failed) + " \u4E2A\uFF09";
+    }
     return note ? base + " \xB7 " + note : base;
   }
   async function resetHistory() {
@@ -6922,7 +7023,10 @@ ${xlsxRowsToMd(kept)}`);
     if (!tabs.length) return null;
     const target = tabs.find((t) => t.dataset.tab === name) || tabs[0];
     const active = target.dataset.tab || null;
-    if (active !== state2.activeTabName) state2.closeSearchPage();
+    if (active !== state2.activeTabName) {
+      state2.closeSearchPage();
+      clearErrorStatus();
+    }
     syncTabButtons(target, opts);
     state2.activeTabName = active;
     document.body.dataset.tab = active || "convert";

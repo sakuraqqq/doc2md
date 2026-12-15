@@ -2,6 +2,7 @@
 import { actionSheet, mdViewer, navEl, searchPage } from './dom.js';
 import { prefersReducedMotion } from './fmt.js';
 import { isNativeRuntime } from './native.js';
+import { clearErrorStatus } from './notice.js';
 import { state as uiState } from './state.js';
 
 function tabButtons() {
@@ -213,7 +214,10 @@ export function activateTab(name, opts = {}) {
   if (!tabs.length) return null;
   const target = tabs.find((t) => t.dataset.tab === name) || tabs[0];
   const active = target.dataset.tab || null;
-  if (active !== uiState.activeTabName) uiState.closeSearchPage();
+  if (active !== uiState.activeTabName) {
+    uiState.closeSearchPage();
+    clearErrorStatus();
+  }
   syncTabButtons(target, opts);
   uiState.activeTabName = active;
   /* 星图（fixed 背景层）只在「转换」显示：body[data-tab] 供 CSS 判断（卡 065 真机反馈） */
