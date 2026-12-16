@@ -304,7 +304,7 @@ async function actOnSavedMarkdown(row, action) {
   }
   reportMarkdownAction(res, verb, name);
 }
-/** 各结果行共用 #actionSheet。 */
+/** 各结果行共用行外的 #actionSheet，避免菜单被父容器裁剪或被行内层叠上下文遮挡。 */
 function buildRowMenuItems(row) {
   const nodes = [];
   const add = (label, fn, cls) => {

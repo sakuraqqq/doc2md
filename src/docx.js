@@ -194,13 +194,13 @@ function dstrikeReplace(m, pfx, attrs, inner) {
   if (inner === undefined) return '<' + pfx + ':strike' + plan.keep + '/>';
   return '<' + pfx + ':strike' + plan.keep + '>' + inner + '</' + pfx + ':strike>';
 }
+// 没有双删除线就跳过改写，避免改动其他 XML 内容。
 export function normalizeDstrikeXml(xml) {
   const s = String(xml);
   if (s.indexOf('dstrike') < 0) return s;
   DSTRIKE_TAG.lastIndex = 0;
   return s.replace(DSTRIKE_TAG, dstrikeReplace);
 }
-// 没有双删除线就跳过改写，避免改动其他 XML 内容。
 function docxParseForMd(docXml, warnings) {
   const doc = docxParseDoc(normalizeDstrikeXml(docXml));
   const imgNames = docxImageNames(doc);
@@ -280,7 +280,7 @@ export async function docxConvert(file, buf) {
   const convertImage = (image) => docxImageElement(image, state, docBase, parsed.imgNames, assets);
   const result = await window.mammoth.convertToHtml({ arrayBuffer }, { convertImage: window.mammoth.images.imgElement(convertImage) });
   docxCollectWarnings(result, assets, warnings);
-  // 先用 DOMParser 还原实体，再交给共享转换器处理表格和告警。
+  // 由 htmlToMarkdown 解析 HTML 实体、转换表格并收集结构告警。
   const md0 = htmlToMarkdown(result.value || '', { warnings });
   const md = docxInjectLatex(md0, parsed.maths);
   return { markdown: md, warnings, assets, backend: 'mammoth' };

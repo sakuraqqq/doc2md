@@ -1,4 +1,4 @@
-/* convert(file) 统一返回 { markdown, meta, error? }（docs/architecture.md §2）。
+/* convert(file) 统一返回 { markdown, meta, error? }。
  * 转换器可以抛异常，入口负责转成单个文件的错误。截断标记和附件清单分别写入 meta.truncated 和 meta.assets。 */
 import { recognizeByo } from './ocr-byo.js';
 import { sniff, decodeText } from './sniff.js';

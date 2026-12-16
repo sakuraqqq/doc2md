@@ -1,7 +1,7 @@
 /** @typedef {{id:number, y:number, x0:number, x1:number, runs:Array}} LayoutLine */
 /** @typedef {{kind:'single'|'double'|'uncertain', gutter?:number}} ColumnDecision */
 
-/** 页坐标单位为 pt，y 向上。保留输入 run 与原数组的顺序。 */
+/** 页坐标单位为 pt，y 向上。排序和分行不修改输入数组及 run 对象。 */
 export function mergeRuns(runs) {
   const rows = [];
   for (const run of [...runs].sort((a, b) => b.sy - a.sy)) {
@@ -71,7 +71,7 @@ export function detectColumns(items, pageWidth) {
 // 默认沿用原有阅读顺序。关闭重排时仍会检查重复的页眉页脚。
 export const ENABLE_COLUMN_REORDER = false;
 
-/** null 表示使用该页原有 Markdown；只有各页索引参与整篇投票。 */
+/** null 表示沿用该页原有 Markdown。开启重排后，双栏页占比达到 60% 才重排这些双栏页。 */
 export function readingOrder(pages, decisions, enabled = ENABLE_COLUMN_REORDER) {
   if (!enabled) return { lineIdsByPage: pages.map(() => null), fallbackPages: [] };
   const hasConsensus = decisions.filter(d => d.kind === 'double').length >= pages.length * 0.6;

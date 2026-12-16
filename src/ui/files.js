@@ -80,7 +80,7 @@ function emptyKind(state, shownCount, total) {
   return 'never';
 }
 function filesMetaText(shownCount, total) {
-  // 核验失败时文件状态未知，不能把它算成丢失。
+  // 核验失败时列表没有失效标记，需说明状态未知，避免让人误以为所有文件都存在。
   const unknown = checkFailed ? ' · 核验失败，文件状态未知' : '';
   if (total > 0) return '共 ' + total + ' 项 · 保存在 ' + DOWNLOAD_DIR_PATH + unknown;
   return '共 0 项';

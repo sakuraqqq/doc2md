@@ -148,7 +148,7 @@ function needsSpace(prev, r, text) {
   return !/ /.test(text.slice(-1)) && !/^ /.test(r.str);
 }
 
-/** 先按从上到下的顺序分行，再在行内按横坐标排序。 */
+/** 按纵坐标从上到下分行，容差为当前字号的一半（最小 0.5 pt）。行内横向排序由 lineText 完成。 */
 function groupRunsIntoLines(runs) {
   const lines = [];
   const sorted = [...runs].sort((a, b) => b.sy - a.sy);

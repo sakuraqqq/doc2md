@@ -558,6 +558,7 @@ function cellToString(c, ss, styles, date1904) {
   return serialDateOrRaw(c, styles, date1904);
 }
 // 把单元格引用转换为从零开始的列号，兼容小写列标。
+// 列号超过 16384 时返回 -1，避免畸形引用让补空操作耗尽内存。
 const XLSX_MAX_COLS = 16384;
 function refLetterValue(ch) {
   if (ch >= 65 && ch <= 90) return ch - 64;
@@ -578,6 +579,7 @@ function colIndexOfRef(ref) {
 }
 
 // 稀疏行可能只写 A2 和 C2。按引用放回原列并补空，避免 C2 挤进第二列。
+// 缺少列标或列标越界时，按文档顺序追加到行尾。
 function rowToTexts(cells, ss, styles, date1904) {
   const out = [];
   cells.forEach((c) => {
@@ -589,7 +591,7 @@ function rowToTexts(cells, ss, styles, date1904) {
   return out;
 }
 
-// scanned 包含探测截断时多读的一行，bytes 包含工作表和共享字符串的实际解压量。
+// scanned 只计保留的行（最多 rowLimit 行），bytes 计入工作表和共享字符串的实际解压量。
 async function xlsxParseSheetStream(buf, target, rowLimit, dateStyles, date1904) {
   const styles = dateStyles || NO_DATE_STYLES;
   const sheetMeta = zipEntryMeta(buf, target);

@@ -24,6 +24,7 @@ function createSvgIcon(name) {
   }
   return svg;
 }
+// 用 DOM 节点拼装图标和消息，避免用 innerHTML 把消息当作 HTML 解析而引入 XSS。
 export function renderNotice(el, msg, iconName) {
   if (!el) return;
   const text = msg || '';

@@ -44,7 +44,7 @@ function renderViewerRaw() {
   const ta = document.createElement('textarea');
   ta.className = 'md md-viewer-raw';
   ta.readOnly = true;
-  // 外部文件已完整加载时，原文视图不再按普通预览上限截断。
+  // 文件页历史记录和完整加载的外部文件都用 fullText，原文视图不再截断已读取的文本。
   ta.value = viewerState.fullText ? viewerState.text : truncatePreview(viewerState.text);
   mdViewerBody.appendChild(ta);
 }
@@ -154,7 +154,7 @@ export function normalizeExternalText(text) {
 function looksLikeMarkdown(name) {
   return /\.(md|markdown)$/i.test(String(name || ''));
 }
-/** 没有原生流式下载接口时，完整文本可交给 saveText。浏览器走 <a download>。 */
+/** 转换结果下载和外部文件无法流式保存时的全文下载共用此处。原生端用 saveText，浏览器用 <a download>。 */
 function saveExternalText(name, text) {
   const plugin = nativeSavePlugin();
   if (plugin) {

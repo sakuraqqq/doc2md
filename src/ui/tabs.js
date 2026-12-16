@@ -85,6 +85,7 @@ const ENTER_MS = 210;
 const LEAVE_MS = 90;
 /** 每次退场的结束时刻；快切时新面板只等剩余退场时间，避免多等一个完整 90ms 出现空档。 */
 const leaveDeadline = new WeakMap();
+// 面板进出动画只改变 opacity。加上 transform 会让固定定位的 #dropzone 改为相对面板定位。
 function enterPanel(panel, reduce, delay = 0) {
   const wasVisible = !panel.hidden && !panel.classList.contains('leaving');
   const from = wasVisible ? panelOpacity(panel) : 0;
@@ -187,7 +188,7 @@ function syncTabButtons(target, opts = {}) {
   if (!home) for (const panel of toEnter) enterPanel(panel, reduce, remainingLeaveDelay(reduce));
   updateNavMarker(target, Boolean(opts.instantMarker), Boolean(opts.settlingMarker));
 }
-/** 进「文件」页才刷新历史（读盘 + 核验 uri）；离开时退出搜索并清关键词。 */
+/** 切页后更新搜索入口。进入文件页时刷新历史，当前页不是转换页时关闭行菜单。 */
 function afterTabChange(active) {
   if (active === 'files') uiState.refreshFilesPanel().catch(() => {});
   if (active !== 'convert') uiState.closeRowMenu();
@@ -200,12 +201,13 @@ export function activateTab(name, opts = {}) {
   const target = tabs.find((t) => t.dataset.tab === name) || tabs[0];
   const active = target.dataset.tab || null;
   if (active !== uiState.activeTabName) {
+    // 切换页面时退出搜索并清空关键词。
     uiState.closeSearchPage();
     clearErrorStatus();
   }
   syncTabButtons(target, opts);
   uiState.activeTabName = active;
-  // 只在转换页显示星图，样式由 body 上的 data-tab 控制。
+  // 各页通过 data-tab 调整光晕、星点、底部遮罩高度和内容区底部留白。
   document.body.dataset.tab = active || 'convert';
   afterTabChange(active);
   return active;

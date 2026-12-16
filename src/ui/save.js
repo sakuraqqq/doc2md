@@ -154,7 +154,7 @@ const ASSET_FAIL_TEXT = {
   embed: { verb: '内嵌', tail: '未内嵌的图在 .md 里仍是相对引用（单文件不自包含）' },
 };
 /** 同一张卡重复导出时复用已有的 [data-asset-fail]，只保留一条缺图提示。
- * 提示放在操作行前，直接追加到卡尾容易落在视口外。 */
+ * 旧卡片将提示插在 .card-actions 前，避免落在视口外。没有操作行时追加到正文或卡片末尾。 */
 function assetFailSlot(card) {
   const found = card.querySelector('[data-asset-fail]');
   if (found) return found;

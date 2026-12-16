@@ -1078,7 +1078,7 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 仅调试版在写临时文件、同步或重命名时注入一次失败，正式包忽略。
+    // 调试版在写临时文件、同步或重命名时注入一次失败。正式包返回 ok=false，错误为 release。
     @PluginMethod
     public void historyFailAtStage(PluginCall call) {
         JSObject ret = new JSObject();
@@ -1101,7 +1101,7 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 仅调试版生成历史记录，不创建或删除下载文件。正式包忽略。
+    // 调试版生成历史记录，不创建或删除下载文件。正式包返回 ok=false，错误为 release。
     @PluginMethod
     public void historySeed(PluginCall call) {
         JSObject ret = new JSObject();
@@ -1303,7 +1303,7 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 仅调试版模拟找不到分享应用的情况，正式包忽略。
+    // 调试版模拟找不到分享应用的情况，正式包拒绝调用。
     @PluginMethod
     public void shareForceNoApp(PluginCall call) {
         if (!isDebuggable()) {
