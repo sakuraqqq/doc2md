@@ -12,9 +12,9 @@
 //   Windows 下无 /proc ⇒ 自动退化为页内 `performance.memory` 采样，并在报告里**标明方法不同源**。
 //
 // 运行（Linux/WSL2，仓库根）：
-//   node tools/measure-xlsx-peak.mjs --fixtures ".私档/传输-手机-20260918" --out .tmp/y-peak/desktop-peak.json
+//   node tools/measure-xlsx-peak.mjs --fixtures "<fixtures-dir>" --out .tmp/y-peak/desktop-peak.json
 // 运行（Windows，退化口径）：
-//   node tools/measure-xlsx-peak.mjs --fixtures ".私档\传输-手机-20260918"
+//   node tools/measure-xlsx-peak.mjs --fixtures "<fixtures-dir>"
 //
 // 零外发：本地静态服务 + 本地浏览器，不发任何外部请求。
 

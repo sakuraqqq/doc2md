@@ -1,24 +1,10 @@
-/* pdf.js —— PDF 转换器域（t8 重构：由 index.html 迁移，行为不变）
- * 决策史（保留）：
- *  - 逐页判断（审查报告 §2.3）：单页文本量 <10 字符 → 该页 OCR 降级；其余页直接取文本层
- *    （修复「全书文本量 <10 才 OCR」对混合型 PDF 的误判）。
- *  - OCR 进度回填 #status（page N/M）；OCR 页数进 warning；backend 随 OCR 计数。
- *  - 输出：<!-- page N/M --> 分页注释 + 正文（架构 §4.3）。
- *  - A3/A4（v0.1.4 批 2，2026-09-14）：等宽代码行合并为 ``` 围栏块（`#` 注释不裸露为标题）；
- *    同一行内同位置重复绘制的 run 只留一份。依据：真实 Chromium 打印 PDF 实测（代码字体 glyph
- *    宽度种类 = 1 @549.8/1000；页脚同一位置同文本重复 4 份，每页 168–252 对）。
- *  - F1（v0.1.4 提交 C，2026-09-14）：A3 的等宽字体统计由「按页」提升为「**全篇**」（两遍：第一遍
- *    只统计不产文本且不 cleanup，第二遍产文本、逐页 cleanup 命中算子列表缓存）。成因：注释专用
- *    字体子集在某些页 letters = 0 被 MONO_MIN_LETTERS 挡掉 → 该页 `# 注释` 判不出代码行 → 围栏断开、
- *    注释裸露成 H1（真实 7 篇实测 40 条 / 严口径 13 条，归因 letters=0 40 例、宽度/variety 0 例）。
- */
+// 混合 PDF 的文字页之间可能夹着扫描页，按全篇文本量判断会漏掉它们。逐页检查文本质量，再决定是否尝试 OCR。
 import BLINE from './bline.js';
 import { collapseCjkSpaces } from './cjk.js';
 import { getOcrWorker } from './ocr.js';
 import { ENABLE_COLUMN_REORDER, detectColumns, mergeRuns, readingOrder, repeatedMargins } from './pdf-layout.js';
 import { setStatus } from './ui/index.js';
 
-/* ---------- PDF 单页 OCR 降级（P1 二批，审查报告 §2.3：逐页判断，扫描页才 OCR；进度回填 #status） ---------- */
 async function ocrPageToText(page, idx, pageCount) {
   setStatus(`OCR 第 ${idx}/${pageCount} 页…`);
   const viewport = page.getViewport({ scale: 2 });
@@ -32,31 +18,16 @@ async function ocrPageToText(page, idx, pageCount) {
   const r = await worker.recognize(blob);
   const text = (((r && r.data) || {}).text || '').trim();
   setStatus(`第 ${idx}/${pageCount} 页 OCR 完成`);
-  // 2026-09-09：OCR（tesseract 中文）会在汉字间插入词分空格（「湖南 新 晃」）——仅 OCR 路径后处理
-  //（文字层路径的空格是真实排版信息，不动；见 src/cjk.js）
+  // 仅合并 OCR 引入的中文空格，保留文本层原有间距。
   return collapseCjkSpaces(text);
 }
 
-/* ---------- PDF 文本层提取：operator list 重建 text runs（复审报告 §1.2，2026-09-05）
- * 问题：pdfjs getTextContent 会把「同字体同行的相邻 Tj」合并进一个 TextItem（setTextMatrix 不触发 flush），
- *       且它对「缺失空格字符的字间距位移」不补空格（shouldAddWhitespace 只在已有空格之后生效）→ 单词粘连。
- * 方案：用 getOperatorList 的 showText（逐 Tj/TJ run，含每 glyph unicode/width 与定位矩阵）重建 run 序列，
- *       保留 run 边界；同一行内相邻 run 按下述规则补空格后拼接：
- *   规则A：gap = run.x - (prev.x + prev.w) > max(fontSize)/3（显式字间隙——实时标定：真实 Word 导出
- *          per-word run，缺空格时的间隙 ≈ 空格宽 > 字高/3）。
- *   规则B：0 < gap 且 prev 末字符与 run 首字符均为 [A-Za-z0-9]（run 边界 = 词边；兜底捕获合成样例
- *          sample-spacing.pdf——其间隙仅 0.44pt 的几何异常形态；CJK/标点不触发）。
- *   **规则C（t30，中文逐字空格抑制）**：相邻 run 边界均 CJK（prev 末字符与 run 首字符同为
- *      汉字/假名/谚文）→ 规则 A/B 一并跳过。cmaps 路径 CID 逐字 run（每字一个 showText）的字间隙
- *      会命中规则 A → 中文被打散成「世 界 标 准 化」；CJK-拉丁 边界不抑制（质量 chain/2023 年
- *      的合理空格照常按 A/B 判定；实际空格字形 run 到达时由既有 guard 防双空格）。
- * 兜底：getOperatorList 异常时回退 getTextContent（旧行为）。
- */
-/* 算子常量（pdfjs-dist 3.11.174 实测核对，2026-09-14：10 项全部一致；升级 pdf.js 需重新核对——E4 漂移风险） */
+// pdf.js 的 getTextContent 会合并同一行的相邻文本，丢失单词之间的定位间隙。
+// 从 showText 算子重建各段文字和位置，才能区分缺少的空格和逐字定位的中文。
+// 算子编号对应 pdfjs-dist 3.11.174，升级时须核对。
 const PN = { BT: 31, ET: 32, TL: 36, TF: 37, TD_MOVE: 40, TD_LEAD: 41, TM: 42, NL: 43, SHOW: 44, SHOW_SPACED: 45 };
 
-/** A3：可见 ASCII glyph 计数（ascii = 半角可见字符数，letters = 其中的 ASCII 字母数）——等宽判据的
- * 证据强度条件用（见 monospaceFontIds 条件 ③）。非 ASCII 直接返回。 */
+/** ascii 统计可见 ASCII 字形，letters 只统计其中的字母。 */
 function countAsciiGlyph(acc, ch) {
   const c = ch.charCodeAt(0);
   if (c >= 128) return;
@@ -64,8 +35,7 @@ function countAsciiGlyph(acc, ch) {
   if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) acc.letters++;
 }
 
-/** 单个 glyph 项累加进 { str, w, gw, ascii, letters }：字形对象取 unicode/width，对象型定位修正取 h（文本空间）。
- * A3：顺带记下原始 glyph 宽度（gw，千分之一 em）与 ASCII 字类计数（见 countAsciiGlyph）。 */
+/** 保留原始字宽供等宽字体判断，定位修正只影响排版位置。 */
 function addGlyph(acc, g, fontSize) {
   if (!g || typeof g !== 'object') return;
   if (typeof g.unicode === 'string') {
@@ -81,30 +51,23 @@ function addGlyph(acc, g, fontSize) {
   }
 }
 
-/** showText/TJ 的 glyph 序列 → { str, w, gw, ascii, letters }：数值项 = 千分之一 em 的字距调整；对象项见 addGlyph */
+/** TJ 中的数值项是以千分之一 em 为单位的字距调整。 */
 function glyphRun(glyphs, fontSize) {
   const acc = { str: '', w: 0, gw: [], ascii: 0, letters: 0 };
   for (const g of glyphs) {
-    if (typeof g === 'number') { acc.w += (g * fontSize) / 1000; continue; } // TJ 数值调整（千分之一 em）
+    if (typeof g === 'number') { acc.w += (g * fontSize) / 1000; continue; }
     addGlyph(acc, g, fontSize);
   }
   return acc;
 }
 
-/** 屏幕方向 y（页顶 → 页底：值大在前）。A1（2026-09-14 修复）：Tm 的 d < 0（翻转文本矩阵）时，
- * 文本空间 y 与屏幕方向**相反**——真实 Chromium 打印 PDF 一律写 `1 0 0 -1 x y Tm`（node 侧
- * pdfjs-dist 算子级取证：首样本页 1324 处，阅读顺序对应 cy **递增**）；而 d = +1 的文档
- * （如既有 sample-spacing.pdf）阅读顺序对应 cy 递减。统一换算成 sy 后再按 sy 降序排，两种都正确。 */
+/** Chromium 打印的 PDF 常用翻转的文本矩阵，向下阅读时 y 反而增大。统一换成从页顶递减的坐标。 */
 function screenY(st) {
   return st.flip ? -st.cy : st.cy;
 }
 
-/** Tj/TJ：按当前文本状态产出一条 run（空串不产出），并把笔位移到 run 末尾。
- * A3：run 带上 fontId / glyph 宽度 / 可见 ASCII glyph 数（等宽判据只消费这三项）。 */
 function showTextRun(st, args, runs) {
-  /* P1（2026-09-16）：**有效字号 = Tf × 文本矩阵缩放**（真机 WPS 导出：280 × 0.05 = 14）。
-   * 旧实现直接用原始 Tf ⇒ 字形宽度虚高 20× → 一切以字宽/字号为基准的判据（间距规则、行分组容差、
-   * 叠印去重）同时失真。Tm.a = 1 的文档（Chromium 打印、Word/LaTeX 导出等）st.sx 恒为 1 ⇒ 本行行为逐字节不变。 */
+  // WPS 导出的 PDF 可能用 280 的字号配 0.05 倍缩放。直接用原字号会把 14pt 的字距和分行容差放大 20 倍。
   const fs = st.fontSize * st.sx;
   const { str, w, gw, ascii, letters } = glyphRun(args[0] || [], fs);
   if (str !== '') {
@@ -116,35 +79,22 @@ function showTextRun(st, args, runs) {
 /** 算子参数取值：PDF 允许省略尾参（缺参按 0 计）。 */
 const argAt = (args, i) => args[i] || 0;
 
-/** 文本空间的量折算到用户空间：`Td`/`TD`/`T*`/`TL` 的参数都以**文本空间**计，须乘 `Tm` 缩放（P1，2026-09-16）。
- * 抽到一处的原因：缩放口径必须**单一来源** —— 否则下次动位移/字号相关逻辑时，
- * 仍会漏掉其中一条路径（P1 的根因正是「位移路径与字号路径口径不一致」）。 */
+/** 字号和位移都按文本矩阵的缩放折算，漏掉一边会让同一行的文字交错。 */
 const tdx = (st, v) => v * st.sx;
 const tdy = (st, v) => v * st.sy;
 
-/** 行矩阵平移（`Td`/`TD`）：x 回到行原点 `lx`（A4 语义——平移的是**行矩阵**，不是当前笔位），
- * y 按缩放折算后累加。 */
+/** Td 和 TD 平移的是行矩阵，横向起点是行原点 lx。若从当前笔位累加，原地叠印的字会被排成一行。 */
 function moveLine(st, dx, dy) {
   st.lx += tdx(st, dx);
   st.cx = st.lx;
   st.cy += tdy(st, dy);
 }
 
-/** 文本状态初值工厂。注：`BT` 只复位 cx/cy/lx/sx/sy——leading 与 flip 属文本状态，BT **不**重置。 */
 function newTextState() {
   return { fontSize: 0, fontId: '', cx: 0, cy: 0, lx: 0, leading: 0, flip: false, sx: 1, sy: 1 };
 }
 
-/* 文本算子分派表：st = 文本状态（fontSize/fontId/cx/cy/lx/leading/flip），args = 算子参数，runs = 输出累积。
- * BT 注释（t16 回归；t18 修复）：PDF 规范规定 BT 将文本矩阵/行矩阵重置为单位阵——跨 BT...ET 块，
- * Td/TD/T* 从**各块自己的**文本空间原点起步（上一块的尾部平移不复用）。若不重置，下一块的 Td 会累加到
- * 上一块的 cx/cy 上 → 行坐标错乱、跨块行序倒挂。注：leading 属文本状态（BT 不重置），保留。
- * flip 说明（A1，2026-09-14）：Tm 的 d 符号决定文本空间 y 的朝向——翻转矩阵（d < 0，Chromium 打印 PDF
- * 的通用形态）下，阅读顺序对应 cy 递增；非翻转（d > 0）下对应 cy 递减。见 screenY()。
- * lx 说明（A4 支撑，2026-09-14）：PDF 的 Td/TD/T* 平移的是**行矩阵**，笔位随之回到行原点（Tm = Tlm），
- * 不是在当前笔位上再加 delta。样例 sample-overprint.pdf 的 `0.3 0 Td` 三连绘正是靠此语义叠在同一处
- *（pdf.js getTextContent 复核：x = 72 / 72.3 / 72.6）；用「笔位累加」模型会把三份叠印算成
- * 72 / 206.868 / 341.736 的横向排布，A4 判据（|Δx| < 0.5 字宽）永不命中。 */
+// BT 开始新的文本块，复位位置和缩放，避免带入上一块的位移。行距和方向标记 flip 保留到下次设置。
 const TEXT_OPS = {
   [PN.BT]: (st) => { st.cx = st.lx = 0; st.cy = 0; st.sx = 1; st.sy = 1; },
   [PN.TF]: (st, args) => { st.fontSize = argAt(args, 1); st.fontId = args[0] || ''; },
@@ -152,20 +102,14 @@ const TEXT_OPS = {
     st.cx = st.lx = argAt(args, 4);
     st.cy = argAt(args, 5);
     st.flip = argAt(args, 3) < 0;
-    /* P1（2026-09-16）：文本矩阵的**缩放**必须参与——`hypot(a,b)` 为水平缩放、`hypot(c,d)` 为垂直缩放。
-     * 真机 WPS 导出 PDF 为 `Tm = [0.05 0 0 -0.05 …]`（Tf 280 → 真实 14pt；逐字 `TD` 推进 280 → 真实 14）：
-     * 旧实现按原始参数累加 ⇒ ① 同一视觉行的两个文本对象按 x 排序后**交错**（放大 20×）
-     * ② 行分组容差 `fontSize/2` 虚高 ⇒ **多个视觉行被并成一组**。
-     * 用 hypot 而非 `|a|`：旋转 90° 的 PDF（a=0, b=±1）也得到正确的缩放 1。
-     * Tm 的 e/f 是**用户空间**平移，不参与缩放（保持原样）。 */
+    // 用两个基向量的长度计算缩放，旋转 90° 时也有效。平移量已是页面坐标，无需再缩放。
     st.sx = Math.hypot(argAt(args, 0), argAt(args, 1)) || 1;
     st.sy = Math.hypot(argAt(args, 2), argAt(args, 3)) || 1;
   },
   [PN.TD_MOVE]: (st, args) => moveLine(st, argAt(args, 0), argAt(args, 1)),
   [PN.TD_LEAD]: (st, args) => { st.leading = -tdy(st, argAt(args, 1)); moveLine(st, argAt(args, 0), argAt(args, 1)); },
-  // A2（2026-09-14 修复）：TL(36) 此前缺表——leading 恒 0 → T* 不换行，用 TL+T* 定位的文档三行压成一行
-  // 且粘连（样例 sample-tl-leading.pdf 实测）。口径：leading 存**规范值**（TL 参数即 leading，不取负，
-  // 与 TD 的 `-ty` 同得正值）；nextLine 的推进方向随 flip 定向（翻转矩阵下 cy 递增才是向下）。
+  // TL 直接给出行距，TD 用负的纵向位移设置行距。换行时再按矩阵方向决定正负。
+  // 漏掉 TL 会让只靠 T* 换行的文本挤到同一行。
   [PN.TL]: (st, args) => { st.leading = tdy(st, argAt(args, 0)); },
   [PN.NL]: (st) => { st.cy += st.flip ? st.leading : -st.leading; st.cx = st.lx; },
   [PN.SHOW]: showTextRun,
@@ -183,24 +127,21 @@ async function pdfPageRuns(page) {
   return runs;
 }
 
-/** CJK 判类（t30：中文逐字空格抑制)——汉字/假名/谚文同属 CJK 类 */
+/** 判断字间空格时只检查基本汉字、平假名和片假名、谚文音节这几个区段。 */
 function isCjkChar(ch) {
   const c = ch.codePointAt(0);
   return (c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3040 && c <= 0x30ff) || (c >= 0xac00 && c <= 0xd7af);
 }
 
-/** 规则B（见文件头注释）：run 边界 = 词边——gap>0 且前后文本均 ASCII 词字符、且两侧无既有空格 */
+/** 英文文档中有些单词间距远小于一个空格。两侧都是 ASCII 字母或数字时，正间距也可作为分词依据。 */
 function asciiWordEdge(prev, r, text) {
   const gap = r.x - (prev.x + prev.w);
   return gap > 0 && /[A-Za-z0-9]$/.test(text) && /^[A-Za-z0-9]/.test(r.str) &&
     !/ $/.test(text) && !/^ /.test(r.str);
 }
 
-/** 行内空格判定（规则 A/B/C）：true = 在 prev 与 r 之间补一个空格。
- * 规则A：显式字间隙 gap > 字高/3；规则B：见 asciiWordEdge；t30 **CJK 边界抑制（规则C）**：相邻 run
- * 边界均 CJK（前一 run 末字符 + 后一 run 首字符）→ A/B 都跳过——cmaps 路径 CID 逐字 run 会把中文打散
- * （`世 界 标 准 化`）；CJK-拉丁边界不受抑制（`质量 chain`/`2023 年` 的合理空格照常按规则判定）。
- * 前后已有空格（str 自带或上一 run 尾随）时不再补——防「列布局」误判造成双空格。 */
+/** 间距超过较大字号的 1/3，或英文词边界存在正间距时补空格；
+ * 相邻 CJK 字符不补，前后已有空格不再重复添加。 */
 function needsSpace(prev, r, text) {
   if (isCjkChar(prev.str.slice(-1)) && isCjkChar(r.str.slice(0, 1))) return false;
   const ruleA = r.x - (prev.x + prev.w) > Math.max(prev.fontSize, r.fontSize) / 3;
@@ -208,9 +149,7 @@ function needsSpace(prev, r, text) {
   return !/ /.test(text.slice(-1)) && !/^ /.test(r.str);
 }
 
-/** 按 sy 分组（sy = 屏幕方向 y，页顶 → 页底递减；容差 = run 字号（近似行高）/2）
- * A1（2026-09-14）：此前按原始 cy 降序排——翻转 Tm（d < 0）文档的阅读顺序对应 cy 递增，排序结果整段倒置。
- * 现改为按 screenY() 换算后的 sy 降序排，翻转/非翻转两种坐标系都得到「页顶在前」的行序。 */
+/** 按纵坐标从上到下分行，容差为当前字号的一半（最小 0.5 pt）。行内横向排序由 lineText 完成。 */
 function groupRunsIntoLines(runs) {
   const lines = [];
   const sorted = [...runs].sort((a, b) => b.sy - a.sy);
@@ -227,23 +166,19 @@ function groupRunsIntoLines(runs) {
   return lines;
 }
 
-/** A4：同位置叠印（页脚/水印在同一处重复绘制）——文本完全相同且起点几乎相同的相邻 run 只留一份。
- * 判据：|Δx| < 0.5 × 平均字宽（run.w / 字符数）；跨行不并（只在单个行对象的 run 序列内比较，
- * 且与「已保留的上一份」比——四连绘时第 2/3/4 份都命中同一基准）。 */
+/** 页脚和水印常在同一位置重复绘制。只与本行上一次保留的文本比较，避免连续叠印时基准逐次偏移。 */
 function isOverprintRun(prev, r) {
   if (prev.str !== r.str) return false;
   const charWidth = r.w / Math.max(1, [...r.str].length);
   return Math.abs(r.x - prev.x) < 0.5 * charWidth;
 }
 
-/** 单行 run 序列 → 文本：按 x 升序，逐 run 按 needsSpace 补空格；末了折叠连续空格
- *  （表格列布局的 run 边界 + 空格字形 run 叠加会产生双空格——保留恢复收益、消除噪音） */
 function lineText(line) {
   line.sort((a, b) => a.x - b.x);
   let text = '';
   let prev = null;
   for (const r of line) {
-    if (prev && isOverprintRun(prev, r)) continue; // A4：叠印只留第一份
+    if (prev && isOverprintRun(prev, r)) continue;
     if (prev && needsSpace(prev, r, text)) text += ' ';
     text += r.str;
     prev = r;
@@ -251,26 +186,10 @@ function lineText(line) {
   return text.replace(/ {2,}/g, ' ').trimEnd();
 }
 
-/* A3 口径参数（captain 2026-09-14 定案 + 本批两条**有实测证据的补充判据**；如需回到原始口径，
- * 把两个常量改回注释里的原值即可，各一行）：
- *  - MONO_MIN_LETTERS：等宽字体至少要采到几个 ASCII 字母（原口径无此条件 = 0）。证据：真实课程
- *    作业 PDF 封面页两个「纯数字子集」字体（500/1000、0 字母）命中原判据 → 学号/年月行被误包进
- *    2 个围栏块；置 1 后该文档逐字节回归。
- *  - CODE_MIN_ASCII：代码行的可见 ASCII glyph 下限（原口径 = 2）。证据：中文注释行只有 1 个 ASCII
- *    glyph（`#`），下限 2 会把整块代码劈成两段、注释裸露成 Markdown 标题（正是 A3 要修的形态）；
- *    真实 Jupyter 代码 PDF 实测下限 1 → 围栏块 15/5、栏外 `#` 行 2/0；下限 2 → 18/10、栏外 `#` 行 4/4。 */
-const MONO_MAX_WIDTH = 700; // 千分之一 em（0.7em）：排除 CJK 全宽 1000 与零宽退化
+const MONO_MAX_WIDTH = 700; // 单位为千分之一 em
 const MONO_MIN_LETTERS = 1;
 const CODE_MIN_ASCII = 1;
 
-/** A3：等宽字体判据（纯数据——只用 showText 的 glyph width/unicode，不依赖字体对象 API）。
- * 逐 fontId 汇总该字体全部 glyph 宽度（F1 修复后 = **全篇**累计，见 documentMonospaceFonts），
- * 三条件同时成立才算等宽：
- *  ① 【宽度种类 = 1】②【0 < 宽度 ≤ 700/1000 em】（上界排除 CJK 全宽 1000，下界排除零宽退化）
- *  ③【该字体样本里的 ASCII 字母数 ≥ MONO_MIN_LETTERS】——宽度一致性只有在「比例字体里宽度会分化的
- *     字符」上才有证据力：数字/标点在几乎所有字体里都是等宽（tabular），纯数字子集会被 ①② 误判。
- * 实测正例：Courier 600/1000（104 glyph、38 种字符、79 字母）、真实 Jupyter 代码字体 549.8/1000
- * （1064 glyph、64 种字符、760 字母）。 */
 function addFontStats(kinds, runs) {
   for (const r of runs) {
     if (r.gw.length === 0) continue;
@@ -285,8 +204,8 @@ function addFontStats(kinds, runs) {
   return kinds;
 }
 
-/** 统计表 → 等宽 fontId 集合（判据自批 2 起一字未改：宽度种类 = 1 且 0 < w ≤ 700/1000 em 且
- * letters ≥ MONO_MIN_LETTERS。F1 修复只改**统计范围**——按页 → 全篇，判据与阈值不动） */
+// 同一字体只出现一种字宽，且字宽在 (0, 700] 内，排除零宽字形和 CJK 全角字。
+// 比例字体的数字也可能等宽，至少见过一个 ASCII 字母才采用，避免把学号和日期当成代码。
 function monospaceFontsOf(kinds) {
   const mono = new Set();
   for (const [id, rec] of kinds) {
@@ -296,13 +215,12 @@ function monospaceFontsOf(kinds) {
   return mono;
 }
 
-/** 本页 runs → 等宽 fontId 集合（兼容/兜底路径：调用方未提供全篇统计时使用，行为同批 2 的按页口径） */
+/** 调用方没传全篇统计时，退回按页统计。 */
 function monospaceFontIds(runs) {
   return monospaceFontsOf(addFontStats(new Map(), runs));
 }
 
-/** A3：代码行 ⟺ 该行含可见 ASCII glyph（数 ≥ CODE_MIN_ASCII）且**全部**来自等宽 fontId；
- * 不含 ASCII 的纯 CJK 行永不入栏（非 ASCII 字形不参与判据——含中文注释的代码行不该被否掉）。 */
+/** 只检查可见 ASCII 字形是否都来自等宽字体。中文注释可能只有一个 #，纯中文行则不进代码块。 */
 function isCodeLine(line, monoFonts) {
   let ascii = 0;
   for (const r of line) {
@@ -313,8 +231,6 @@ function isCodeLine(line, monoFonts) {
   return ascii >= CODE_MIN_ASCII;
 }
 
-/** 行对象（A3）：{ text, code }——行序与文本走同一条基线（groupRunsIntoLines + lineText）。
- * monoFonts 由调用方传入（F1：全篇统计），不再在本函数内按页统计。 */
 function pageLineObjects(runs, monoFonts) {
   return groupRunsIntoLines(runs).map((line) => renderPdfLine(line, monoFonts));
 }
@@ -323,8 +239,7 @@ function renderPdfLine(line, monoFonts) {
   return { text: lineText(line), code: isCodeLine(line, monoFonts) };
 }
 
-/** 行对象 → 页正文（A3）：连续代码行合并为一个 ``` 围栏块（语言标注留空），块前后各留一个空行；
- * 块内保留原行文本（`#` 注释因此不会裸露成 Markdown 标题）。 */
+/** 连续代码行共用一个围栏，避免其中的 # 注释被当成 Markdown 标题。 */
 function linesToMarkdown(lines) {
   const out = [];
   let fenced = false;
@@ -343,26 +258,18 @@ function linesToMarkdown(lines) {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** runs → 行文本（按 y 分组，组内按 x 排序；组间以换行分隔；A3 围栏/A4 去重见上）。
- * monoFonts = 全篇等宽字体集合（F1：由调用方按全篇累计后传入）；未传则回退**本页**统计
- *（兼容路径——离线台/直接调用方沿用批 2 的按页口径，产品路径恒传全篇集合）。 */
+/** 转换 PDF 时传入全篇的等宽字体集合。直接调用时可以省略，沿用本页统计。 */
 function runsToPageText(runs, monoFonts) {
   if (runs.length === 0) return '';
   return linesToMarkdown(pageLineObjects(runs, monoFonts ?? monospaceFontIds(runs)));
 }
 
-/** 有效文本比例（CID 质量门槛，t27；t8 判类方向锁定**黑名单**——2026-09-08 captain 口径补充；
- * t8 补遗：孤立代理项（Cs）显式记 garbage——core-dev 复验发现 `\p{Assigned}`=「非 Cn」而 Cs ≠ Cn，
- * 孤立代理项被误判为有效（q('\uD800')=1.0，应 0.0））：
- * 仅记 garbage：私用区（\p{Co}，含 E000-F8FF 与补充平面）/替换符 FFFD/控制符（\p{Cc}，C0-C1）/
- * 未分配码点（Cn）/孤立代理项（Cs）；其余一切（字母/数字/全角/符号/emoji/西里尔/阿拉伯/泰文…）
- * 记 good——纯符号文本层不得误触发 OCR（P1 契约）；CID 无映射垃圾 = PUA/FFFD/Cn/Cs 密集 → 仍判 garbage。 */
-/* garbage 判类表（t8 补遗：孤立代理项 Cs 显式入表——`\p{Assigned}` = 「非 Cn」，Cs ≠ Cn 会被误判为有效；
- * \p{Co} 覆盖三种私用区平面；\p{Cc} 覆盖 C0/C1；FFFD 为 So 类别需单列；空白已在调用方 \s 跳过） */
+// 只排除明确无效的码点，避免把纯符号或少见文字误判成乱码。
+// 孤立代理项属于 Cs，也能匹配 Assigned，必须单独排除。替换符 FFFD 同理。
 const PDF_GARBAGE_RE = [/\p{Cs}/u, /\p{Co}/u, /\p{Cc}/u, /\uFFFD/u];
 function isPdfGarbageCode(ch) {
   for (const re of PDF_GARBAGE_RE) if (re.test(ch)) return true;
-  return !/\p{Assigned}/u.test(ch); // 未分配码点（Cn）——CID 无映射的常见落点
+  return !/\p{Assigned}/u.test(ch); // 未分配码点
 }
 export function textQualityRatio(text) {
   let good = 0, garbage = 0;
@@ -374,10 +281,7 @@ export function textQualityRatio(text) {
   return good + garbage > 0 ? good / (good + garbage) : 0;
 }
 
-/** 卡 045（`A.3`）：**有效字符数**（绝对量）—— 与 `textQualityRatio` 同一判类口径（跳过空白；
- * `isPdfGarbageCode` 判 PUA / FFFD / 未分配码点；⚠️ **孤立代理项**（`U+D840` 这类未配对项）属未分配 ⇒ 计 garbage）。
- * 用途：**OCR 与文本层的仲裁**必须看绝对量（"谁提供的信息更多"）——比例会掩盖"2 个字符全对"这种短文本层
- *（夹具 V1 的真实形态：文本层 `𠀀中` 比例 1.0，仍被 OCR 的 `n` 顶掉）。 */
+/** 两个正确字符和一个正确字符的有效占比都可能是 100%，比较文本层与 OCR 时要看绝对数量。 */
 function goodCharCount(text) {
   let good = 0;
   for (const ch of String(text || '')) {
@@ -387,7 +291,6 @@ function goodCharCount(text) {
   return good;
 }
 
-/** 兜底：getTextContent 旧行为（线性化、无修复） */
 async function textContentFallback(page) {
   const content = await page.getTextContent();
   const lines = [];
@@ -402,12 +305,9 @@ async function textContentFallback(page) {
   return lines.join('\n').trim();
 }
 
-/** A3 全篇等宽字体统计（F1 修复，2026-09-14）：第一遍**只统计不产文本**，得到文档级 monoFonts。
- * 按页统计时，注释专用字体子集在某些页 letters = 0 会被 MONO_MIN_LETTERS 挡掉 → 该页 `# 注释`
- * 判不出代码行 → 围栏断开、注释以 H1 形态裸露（真实 7 篇实测 40 条/严口径 13 条，成因全是 letters=0）。
- * 注：本遍**不** page.cleanup()——PDFPageProxy 把算子列表缓存在 _intentStates，第二遍
- * getOperatorList() 命中缓存（实测见报告），避免算子列表重复求值的 CPU 翻倍；逐页只累加
- * 「fontId → 宽度集合/字母数」（不保留 run 对象）；单页异常跳过统计，该页仍走第二遍的兜底路径。 */
+/** 有些页的注释字体只用到数字和 #，按页判断会漏掉该字体，导致代码围栏中断。
+ * 第一遍按整篇汇总字宽和字母数，不调用 page.cleanup()，让第二遍复用算子缓存。
+ * 第二遍每页处理完再调用 page.cleanup()。 */
 async function documentMonospaceFonts(doc, pageCount) {
   const kinds = new Map();
   for (let i = 1; i <= pageCount; i++) {
@@ -415,13 +315,13 @@ async function documentMonospaceFonts(doc, pageCount) {
     try {
       addFontStats(kinds, await pdfPageRuns(page));
     } catch {
-      /* 单页算子异常：不影响其余页统计（该页文本在第二遍由 pageText 回退 getTextContent） */
+      // 本页不参与字体统计，第二遍仍会尝试提取文本。
     }
   }
   return monospaceFontsOf(kinds);
 }
 
-/** 单页文本层：首选 operator list 重建（保留 run 边界 → 字间距空格修复，复审 §1.2），异常回退 getTextContent */
+/** 用算子列表重建文本，保留补空格所需的 run 边界。异常时回退到 getTextContent。 */
 async function pageText(page, monoFonts) {
   try {
     return runsToPageText(await pdfPageRuns(page), monoFonts);
@@ -430,27 +330,23 @@ async function pageText(page, monoFonts) {
   }
 }
 
-/** 质量门槛（审查报告 §2.3 + t27）：① 文本量 <10 字符 或 ② 有效占比 <40%（PUA/FFFD 密集的假文本层）→ 该页 OCR 降级 */
+/** 文本过短或有效字符占比过低（如大量 PUA、FFFD）时尝试 OCR。 */
 function needsOcr(text) {
   return text.length < 10 || textQualityRatio(text) < 0.40;
 }
 
-/** 质量门槛命中 → OCR 降级；返回 { text, ocr }（ocr = 本页走了 OCR），无产出返回 null（warning 已记录） */
+/** ocr 表示是否采用识别结果。无可用文本时记录警告并返回 null。 */
 async function pageTextWithOcr(page, idx, pageCount, text, warnings) {
-  let ocrText; // eslint 10 `no-useless-assignment`：初值从未被读（try/catch 两条路都赋值）→ 不写初值
+  let ocrText;
   try {
     ocrText = await ocrPageToText(page, idx, pageCount);
   } catch {
-    ocrText = null; // OCR 引擎不可用（file:// worker/WASM 受限、初始化失败）——t8：单页失败不得拖垮整篇
+    ocrText = null; // 单页 OCR 出错仍可保留文本层
   }
-  /* ⭐ 卡 045（`A.3`）：**OCR 只在"确实更好"时才采纳** —— 旧实现无条件采纳（`if (ocrText)`）⇒ 短而有效的
-   * 文本层被 OCR 的垃圾产出顶掉：夹具 V1 的文本层是 `𠀀中`（2 字符、质量比例 1.0），却因"字符数 < 10"
-   * 命中质量门；OCR 在该页（字体未嵌入）只吐出一个 `n` ⇒ **非 BMP 字符 `U+20000` 就此消失**。
-   * ⚠️ 真因**不在** `slice(-1)`（那是锚表给的线索）：实测 pdf.js 与 operator-list 重建**都给对了** `𠀀中`。
-   * 判据：有效字符数**严格更多**才算更优；否则保留文本层并**如实说明**（⛔ 不静默替换）。 */
+  // 短文本也可能完全正确。曾有一页的「𠀀中」被 OCR 读成一个 n。
+  // 仅当 OCR 有效字符严格更多时才替换，否则保留非空文本层并在 warnings 中说明原因。
   if (ocrText && goodCharCount(ocrText) > goodCharCount(text)) return { text: ocrText, ocr: true };
   if (text.trim() !== '') {
-    // OCR 失败/无产出（t8 口径）或**未优于文本层**（卡 045）→ 保留文本层原样 + warning（不猜测）
     warnings.push(
       ocrText
         ? `第 ${idx} 页 OCR 结果未优于文本层，已保留原文本层（未采用 OCR 输出）`
@@ -458,12 +354,11 @@ async function pageTextWithOcr(page, idx, pageCount, text, warnings) {
     );
     return { text, ocr: false };
   }
-  // 无文本层且 OCR 不可用 → 跳过该页并提示（扫描页在 file:// 下的真实场景）
   warnings.push(`第 ${idx} 页无文本层且 OCR 不可用，已跳过该页`);
   return null;
 }
 
-/** 单页入库：文本层 → 质量门槛 → OCR 降级；返回本页是否走了 OCR（monoFonts 透传自全篇统计） */
+/** 返回本页是否采用 OCR，以便只检查最终采用的识别文本。 */
 async function collectPage(page, idx, pageCount, pages, warnings, monoFonts) {
   const text = await pageText(page, monoFonts);
   if (!needsOcr(text)) {
@@ -494,6 +389,7 @@ async function layoutPage(page, monoFonts) {
   const decision = ENABLE_COLUMN_REORDER
     ? detectColumns(runs.map(r => ({ x0: r.x, x1: r.x + r.w })), viewport.width)
     : { kind: 'single' };
+  // 单栏沿用正文原顺序，只需提取上下边带来识别重复的页眉页脚。
   const usedRuns = decision.kind === 'double' ? runs : runs.filter(r =>
     r.sy <= viewport.height * 0.08 || r.sy >= viewport.height * 0.92);
   const lines = mergeRuns(usedRuns).map(({ runs: parts, ...bounds }) =>
@@ -528,7 +424,7 @@ function applyPageLayout(layouts, pages, warnings) {
   }
 }
 
-/** 两遍解析中的输出遍同时收集版面；扫描页仅参与总页数分母。 */
+/** 版面信息与页码一一对应，扫描页即使没有文本层也要占一个位置。 */
 async function collectDocumentPages(doc, pages, warnings) {
   const count = doc.numPages;
   const monoFonts = await documentMonospaceFonts(doc, count);
@@ -557,12 +453,10 @@ async function collectDocumentPages(doc, pages, warnings) {
   return ocrTexts;
 }
 
-/** PDF 转换器（注册表 contract：见 docs/architecture.md §4.3） */
 export async function pdfConvert(file, buf) {
   if (!window.pdfjsLib) throw new Error('pdf.js 库未加载');
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = BLINE.pdfWorkerUrl();
-  // t27：CID 内嵌字体编码解析——同源 cmaps（vendor/cmaps/，pdf.js 官方资产，Apache-2.0）；
-  // 运行时缓存（cache-first）随首次 CID 转换入 SW 缓存（H3 契约锁 CACHE_NAME v4——不做 PRECACHE 变更）
+  // CID 字体按需加载随 PDF.js 分发的 Adobe 映射表，许可见 vendor/cmaps/LICENSE。
   const doc = await window.pdfjsLib.getDocument({
     data: buf,
     isEvalSupported: false,

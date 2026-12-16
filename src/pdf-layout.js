@@ -1,7 +1,8 @@
 /** @typedef {{id:number, y:number, x0:number, x1:number, runs:Array}} LayoutLine */
 /** @typedef {{kind:'single'|'double'|'uncertain', gutter?:number}} ColumnDecision */
 
-/** 页坐标单位为 pt，y 向上。保留输入 run 与原数组的顺序。 */
+/** 页坐标单位为 pt，y 向上。排序和分行不修改输入数组及 run 对象。
+ * 横向间距过大时拆成独立片段，避免将左右两栏的文字合并到同一行。 */
 export function mergeRuns(runs) {
   const rows = [];
   for (const run of [...runs].sort((a, b) => b.sy - a.sy)) {
@@ -25,7 +26,9 @@ export function mergeRuns(runs) {
   return lines;
 }
 
-/** 原始 TextItem 的水平区间。只在端点处更新覆盖数，无需按页宽分配位图。 */
+/** 扫描文本区间端点，只在页宽中间 70% 找栏缝，避开两侧页边距。
+ * 至少留出 10pt，允许最多 5% 的文本项跨过栏缝，以容纳通栏标题。
+ * 两侧各占至少四分之一才判作双栏，避免把窄边注当成正文栏。 */
 export function detectColumns(items, pageWidth) {
   const lo = pageWidth * 0.15, hi = pageWidth * 0.85;
   const events = new Map([[lo, 0], [hi, items.length + 1]]);
@@ -66,9 +69,11 @@ export function detectColumns(items, pageWidth) {
   return decision;
 }
 
+// 默认沿用原有阅读顺序。关闭重排时仍会检查重复的页眉页脚。
 export const ENABLE_COLUMN_REORDER = false;
 
-/** null 表示使用该页原有 Markdown；只有各页索引参与整篇投票。 */
+/** null 表示正文不重排，调用方仍会按掩码移除与原文匹配的重复页眉页脚。
+ * 开启重排后，双栏页占比达到 60% 才重排这些双栏页。 */
 export function readingOrder(pages, decisions, enabled = ENABLE_COLUMN_REORDER) {
   if (!enabled) return { lineIdsByPage: pages.map(() => null), fallbackPages: [] };
   const hasConsensus = decisions.filter(d => d.kind === 'double').length >= pages.length * 0.6;
@@ -93,7 +98,8 @@ export function readingOrder(pages, decisions, enabled = ENABLE_COLUMN_REORDER) 
   return { lineIdsByPage, fallbackPages };
 }
 
-/** 每一页返回命中的行号集合；同页内的重复不计入跨页频次。 */
+/** 只看页面顶部和底部各 8%。去掉数字、标点和空白，让带不同页码的页眉页脚也能匹配。
+ * 同一页重复出现不算跨页重复。 */
 export function repeatedMargins(pages) {
   const seen = new Map();
   pages.forEach(({ lines, height }, page) => {

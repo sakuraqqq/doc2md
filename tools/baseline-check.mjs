@@ -1,20 +1,14 @@
-// baseline-check.mjs —— docs/BASELINE.json 守卫（数字型易变量的单一真相源；卡 001-C，2026-09-19）
-// 背景：项目里的「数字型易变量」（契约数 / 发布物与线上产物字节+SHA / 交付面清单）长期靠人工在多份
-//   文档同步 —— 先例 = 2026-09-15 产物哈希**静默过期**（版本 bump 改了字节未改长度 ⇒ 尺寸核对不变）。
-//   本守卫把「应然值」收敛到 docs/BASELINE.json，**能现算的一律现算后比对**，不符即 exit 1。
-// 口径（写死）：
-//   ① 能现算的绝不写死：发布物 = tag 指向提交的 index.html blob（`git cat-file blob` 现算）；
-//      线上值的**出处** = `online.source_commit` 的 blob（证明该数字来自真实提交 —— **不代表线上现状**，
-//      线上现状只能由 RELEASE-CHECKLIST §3/§4 的人工核对确认：本脚本不联网）；
-//   ② HEAD 现值**不入 JSON**（"产物与 src 一致"由契约组 T 守卫）—— 发现即红；
-//   ③ 契约数是**实跑数据**（脚本无法重算）⇒ 守卫做三道：**溯源**（每个数字须被带 measured/scope 的
-//      节点覆盖）+ **自洽**（pass + fail + skip == total）+ **与实跑 TAP 对账**（`--from-tap`，卡 003）；
-//      两个口径分行（本机带夹具 / CI 干净检出）。
+// docs/BASELINE.json 校验（2026-09-19）。2026-09-15 改版本号后文件长度没变，
+// 只对尺寸没发现哈希已过期。发布物从 tag 的 index.html blob 重算，线上记录从 online.source_commit 复核。
+// 这里只能证明记录的出处。实际线上内容另按 RELEASE-CHECKLIST §3/§4 核对。
+// HEAD 不写入 JSON，源码与产物的一致性由契约组 T 检查。
+// 契约数要有 measured 和 scope，且 pass + fail + skip == total。加上 --from-tap，
+// 本机带夹具和 CI 干净检出分别对账。
 // 用法：
 //   node tools/baseline-check.mjs              → 全量校验（不符 exit 1）
 //   node tools/baseline-check.mjs --selftest   → 负例必红自测（4 条变异，全红才 exit 0；第 4 条 = 可达性）
 //   node tools/baseline-check.mjs --from-tap <tap 文件> --scope <口径>
-//                                              → **契约数 ↔ 实跑 TAP 对账**（卡 003；不符 exit 1）
+//                                              → **契约数 ↔ 实跑 TAP 对账**（不符 exit 1）
 // 判定：exit 0 = 通过；exit 1 = 有漂移 / 缺溯源 / 与 TAP 不符；exit 2 = 用法或读文件错误。
 //
 // ⚠️ 沙箱口径：本脚本要 spawn git，但**不使用管道 stdio**（会话沙箱禁管道 ⇒ `encoding` 捕获得
@@ -33,7 +27,7 @@ const BASELINE_PATH = path.join(ROOT, 'docs', 'BASELINE.json');
 const FORBIDDEN_KEYS = ['head', 'head_sha', 'headSha', 'origin_main', 'originMain', 'ahead', 'pending_push', 'current'];
 /** 非度量元数据键（不参与「数字须带溯源」的要求） */
 const META_KEYS = new Set(['schemaVersion', '_comment']);
-/** 交付面字段 ↔ 实际来源（写死表：JSON 只存应然值，实际值一律现算） */
+/** JSON 保存期望值。这里列出各交付字段的实际数据来源。 */
 const DELIVERY_MAP = {
   vendor_dir: { rel: 'vendor', kind: 'dir' },
   langs_dir: { rel: 'langs', kind: 'dir' },
@@ -316,12 +310,10 @@ export function checkBaseline(data, actual) {
   return { ok: errors.length === 0, errors, checks };
 }
 
-/* ---------- TAP 对账（卡 003，2026-09-19）：把 `contract.*` 从「文字溯源」升级为「机器现算比对」 ----------
- * 口径：`node --test --test-reporter=tap` 尾部摘要（`# tests/# pass/# fail/# skipped`）↔
- *   `docs/BASELINE.json` 的 `contract[scope].counts`。**不一致即 exit 1**，并且**只报「哪一侧该改 + 需要拍板」**，
- *   **绝不自动改写 JSON** —— 自动改写会把"数字漂移"变成"数字静默跟随"（卡 003 A5/A9）。
- * ⚠️ **不依赖默认 reporter**：2026-09-19 实测 —— Node 20（CI）默认 **tap**、Node 24（本机）默认 **spec**
- *   ⇒ CI 与本地的对账流程一律显式 `--test-reporter=tap`；本模块对"不是 TAP"的输入**明确报错**（不静默当 0）。 */
+/* TAP 对账（2026-09-19）：把 tests/pass/fail/skipped 与 contract[scope].counts 对照。
+ * 差异只报告并返回 1，自动改写 JSON 会掩盖意外少跑的用例。
+ * 当时实测 Node 20 默认 tap、Node 24 默认 spec，所以显式指定 --test-reporter=tap。
+ * 读不到 TAP 摘要要报错，不能按 0 计。 */
 const TAP_REQUIRED = ['tests', 'pass', 'fail', 'skipped'];
 
 /** 解析 TAP 摘要 → { tests, pass, fail, skipped }；四行缺任一 → null（调用方报"不是 TAP"） */
@@ -374,7 +366,7 @@ export function reconcileTap(tapText, data, scope) {
 }
 
 /* ---------- 篡改负例（负例必红；guard-selftest 与 --selftest 共用同一份定义） ----------
- * 前三条 = 卡 001 C6 点名的三种；⭐ 第 4 条 = 2026-10-10 增补（可达性 —— 见上方 reachabilityOf）。 */
+ * 2026-10-10 加入 source_commit 可达性检查，见 reachabilityOf。 */
 const flipChar = (s, i) => s.slice(0, i) + (s[i] === 'A' ? 'B' : 'A') + s.slice(i + 1);
 export const BASELINE_NEGATIVES = [
   {
@@ -468,7 +460,7 @@ function argValue(flag) {
   return i >= 0 && i + 1 < process.argv.length ? process.argv[i + 1] : null;
 }
 
-/** 契约数 ↔ 实跑 TAP 对账（卡 003 A1/A5）；exit 0 一致 / 1 不一致 / 2 用法或读取错误 */
+/** 契约数 ↔ 实跑 TAP 对账；exit 0 一致 / 1 不一致 / 2 用法或读取错误 */
 function runFromTap() {
   const file = argValue('--from-tap');
   const scope = argValue('--scope');

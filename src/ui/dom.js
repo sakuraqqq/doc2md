@@ -1,5 +1,3 @@
-/* src/ui/dom.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
-
 export const $ = (sel) => document.querySelector(sel);
 export const dropzone = $('#dropzone');
 export const fileInput = $('#fileInput');

@@ -1,35 +1,17 @@
-/* apk-version-check.mjs —— G3：APK 的版本号与产品版本**对齐**（卡 013 · 2026-09-21；卡 048 扩 R2-a/R2-b）
+/* apk-version-check.mjs —— G3：APK 的版本号与产品版本**对齐**（2026-09-21）
  *
- * 守什么（一句话，卡 048 后共**三条**）：
- *   ① `versionName`（产物侧读回）== `package.json` 的 `version`（卡 013 原口径）
- *   ② **R2-a**：`versionCode`（产物侧读回）== `f(package.json.version)`，`f = major*10000 + minor*100 + patch`
- *   ③ **R2-b**：本版 `versionCode` **严格大于**「上一个 tag」的（用 `git show <prev tag>:package.json` 的同源公式推导）
+ * 核对合并后 manifest 的 versionName 和 package.json 的 version。
+ * 还检查 versionCode = major*10000 + minor*100 + patch（R2-a），并要求版本号递增（R2-b）。
+ * 未指定 --prev-version 时，从 v* 标签中选取 versionCode 小于当前值的最大者。
+ * 没有符合条件的标签时，R2-b 打印原因后放行。
  *
- * ⚠️ 为什么不比 `build.gradle` 的源文本：那些值是**从 `package.json` 读进来 / 推导出来**的 ⇒ 两端**由构造相同**
- *   ⇒ 那样的断言**永远绿、负例造不出来**。卡面「修订记录 · 第三条」把它记为 **恒真的断言不是守卫，是装饰**
- *   —— 本项目 `B3` 里 `已静默` 那一档最隐蔽的形态（skip 至少数得出来，恒真连数都数不出来）。
- *   ✅ **产物侧读回**则不恒真：它经过 `gradle → 合并 manifest`，能抓到"没接上 / 读错 / 缓存旧值" ✓
+ * build.gradle 从 package.json 取值，只比两份源码发现不了构建时漏读或沿用旧版本的问题。
+ * 选用合并后的 manifest（方案 ③），它是 Gradle 输出的文本 XML，能直接读。
+ * aapt2 需要 SDK，adb 查的是已安装版本，单为版本号维护 AXML 解析器也不划算。
  *
- * 读哪（卡面四条真实路径里的第 **③** 条）：
- *   ① `aapt2 dump badging <apk>` —— 权威，但需 Android SDK（CI 不可；本机可）
- *   ② 真机 `adb shell dumpsys package <pkg>` —— 验的是**已安装的**那个，不是**刚构建的**那个
- *   ③ ⭐ **合并后的 manifest 中间产物**：`android/app/build/intermediates` 下的 `merged_manifests`
- *      各类目录里的 `AndroidManifest.xml`
- *      —— **它是文本 XML**（零依赖可读）；⚠️ 该目录 **gitignored** ⇒ 只在"刚构建过的本机"存在
- *   ④ 自写 AXML 解析器 —— 卡面**不推荐**（为读一个属性写百来行二进制解析，成本 > 收益，且解析器自身成为新的脆弱点）
- *   ⇒ 本脚本选 **③**：本卡 `A3` 本来就要在本机构建 APK ⇒ 该文件必然在位；且与"从产物现算、与来源对表"
- *     的路子（`baseline-check.mjs`）一致。
- *
- * ⚠️ `G3-b`：**读取失败一律红**，**绝不回落到模板默认的 `"1.0"`** ——
- *   "可跳过 = 会静默"（`AGENTS.md` §3 门禁纪律 1）；本仓现成反例 = 组 Y2/Y3 因缺夹具 `t.skip`、CI 上从不执行。
- *   ⇒ 因此本脚本**只有两个退出码，没有"未验"逃生口**：
- *      **0** = 通过 · **1** = 红（不一致 / 目标文件不存在 / 解析不出 / `package.json` 读不出 `version` /
- *              `version` 推导不出 code / **R2-b 未递增** / 读 git tag 失败）
- *   ⚠️ 唯一的"放行"情形是 **R2-b 找不到上一个 tag**（首个版本）—— 那时**打印理由**，不是静默 ✓
- *
- * ⚠️ **它不进 CI**（已知取舍，不是遗漏）：输入是 gitignored 的 `build/intermediates/`，CI 上不存在；
- *   且本仓 CI 不装 Android SDK（用户拍板）。⇒ **触发方式 = 跟着"本机构建 APK"这一步跑**
- *   （卡 013 的 `verify` 块 + 卡 048 落进 `docs/RELEASE-CHECKLIST.md` §2 的那一步）。
+ * build/intermediates/ 不入库。本地构建 APK 后再跑（docs/RELEASE-CHECKLIST.md §2）。
+ * tests.yml 不构建 APK，release-build.yml 会指定 release 的合并清单。
+ * G3-b：读不到版本不能用模板默认值 1.0。通过返回 0，读取失败、版本不符或未递增返回 1。
  *
  * 用法：
  *   node tools/apk-version-check.mjs
@@ -57,7 +39,7 @@ export const DEFAULT_MERGED_MANIFEST = path.join(
 export const DEFAULT_PACKAGE_JSON = path.join(ROOT, 'package.json');
 
 /**
- * 卡 048 / R1 的**唯一公式**：`versionCode = major*10000 + minor*100 + patch`（每段 ≤ 99）。
+ * `versionCode = major*10000 + minor*100 + patch`（每段 ≤ 99）。
  * ⚠️ `build.gradle` 的 `doc2mdVersionCode` 是**同一公式的另一份实现**（Groovy 侧，构建期用）；
  *    本函数是守卫侧的实现 ⇒ 两侧独立写、喂同一批算例自测（`tools/android-guard-selftest.mjs`）。
  * @returns {{code:number}|{why:string}}
@@ -142,7 +124,7 @@ export function checkVersionMonotonic({ currentVersion, prevVersion }) {
 export function readPrevTagVersion(currentVersion, { cwd = ROOT } = {}) {
   let out;
   try {
-    // eslint-disable-next-line sonarjs/no-os-command-from-path -- 命令名是固定字面量 `git`（不接受外部输入）；本守卫只在开发者本机「刚构建过 APK」时跑（进不了 CI），PATH 不含不可信目录 —— 同 tools/ 既有先例（privacy-gate / commit / install-hooks）
+    // eslint-disable-next-line sonarjs/no-os-command-from-path -- 命令名固定为 git，不接受外部输入。本地构建和发布工作流均需使用可信 PATH。
     out = execFileSync('git', ['tag', '--list', 'v*'], { cwd, encoding: 'utf8' });
   } catch (e) {
     return { error: `读 git tag 失败（${e.message}）—— 单调性无从判定，按红处理（⛔ 不静默放行）` };
@@ -187,7 +169,7 @@ export function checkApkVersion(opts = {}) {
       artifact,
     };
   }
-  // 卡 048 / R2-a：产物侧 versionCode 必须 == f(package.json.version)
+  // R2-a：产物侧 versionCode 必须 == f(package.json.version)
   const codeCheck = checkArtifactVersionCode(artifact, prod.version);
   if (!codeCheck.ok) return { ok: false, why: `R2-a ${codeCheck.why}`, ...base, product: prod.version, artifact };
   return { ok: true, ...base, product: prod.version, artifact, wantCode: codeCheck.want };

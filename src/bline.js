@@ -1,8 +1,4 @@
-/* bline.js —— B线资源层：vendor 同源分文件 URL 与 tesseract worker 入口（t8 重构：由 index.html 迁移，行为不变）
- * 决策史：T9′ 首载优化（DD-15）vendor 分文件；P1 二批（审查报告 §2.1）corePath 同源化，
- *         patch 降级为「仅当 URL 指向外域时抛错」双保险（零外发红线；worker 内 importScripts 拦截）。
- */
-/* ---------- B线资源：vendor 同源分文件（T9′；零外发：全同源相对路径） ---------- */
+// 按需加载同源 worker。Tesseract 还在 worker 内限制 importScripts，防止引擎回退到外域加载。
 const BLINE = (() => {
   const fetchTxt = (p) => fetch(p).then((r) => {
     if (!r.ok) throw new Error('资源加载失败 ' + p + ' (HTTP ' + r.status + ')');
@@ -11,13 +7,13 @@ const BLINE = (() => {
   let pdfWorkerUrl = null;
   let tessWorkerUrl = null;
   return {
-    /* pdf.js worker：同源文件路径（http(s) 下真 worker；file:// 下 pdf.js 自动回退主线程 fake worker） */
+    // pdf.js 使用同源脚本，file:// 下可回退到主线程执行。
     pdfWorkerUrl() {
       if (!pdfWorkerUrl) pdfWorkerUrl = './vendor/pdfjs.pdf.worker.min.js';
       return pdfWorkerUrl;
     },
-    /* tesseract worker 入口：fetch vendor 源 → patch blob（P1 二批，审查报告 §2.1：corePath 已同源化，
-     * patch 降级为「仅当 URL 指向外域时抛错」双保险——同源/相对路径直接 importScripts）+ worker 本体 */
+    // 从同源 vendor 目录 fetch 脚本，连同加载检查一起包装成 Blob。
+    // 只拒绝外域 URL，同源和相对路径仍交给原始 importScripts。
     async tessWorkerUrl() {
       if (tessWorkerUrl) return tessWorkerUrl;
       const patch = [

@@ -1,4 +1,3 @@
-/* src/ui/results.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { diag } from './diag.js';
 import { $, actionSheet, actionSheetBackdrop, actionSheetList, actionSheetPanel, actionSheetTitle, batchBar, batchClose, batchCopy, batchCount, batchSave, batchSpacer, fileInput, hintEl, pickBtn, pickerTitle, resultsCount, resultsEl, resultsPanel, searchInput, selectAllBtn, selectAllEl, selectedCountEl } from './dom.js';
 import { makeEl, metaText, prefersReducedMotion, renderHighlightedText, truncatePreview } from './fmt.js';
@@ -8,7 +7,7 @@ import { downloadEmbeddedMarkdown, downloadMarkdown, downloadZip, saveAllArtifac
 import { state as uiState } from './state.js';
 import { openMarkdownViewer } from './viewer.js';
 
-/** 转换结果列表状态（卡 058 返工 R2）：行 = 数据模型；选择状态按行 id 清理。 */
+/** 每行保留转换结果和勾选状态。搜索和批量操作共用这份列表，筛选只改变可见性。 */
 export const resultRows = [];
 let nextRowId = 1;
 let batchCopyPending = false;
@@ -22,6 +21,7 @@ function clearSheetSettleTimer() {
   clearTimeout(sheetSettleTimer);
   sheetSettleTimer = null;
 }
+// 操作面板入场结束后去掉 transform，避免文字停在小数像素上。拖拽期间仍需保留位移。
 function scheduleSheetSettled() {
   clearSheetSettleTimer();
   if (!actionSheet || !actionSheetPanel) return;
@@ -46,7 +46,7 @@ function resetSheetVisualState() {
   if (actionSheetPanel) actionSheetPanel.style.transform = '';
   if (actionSheetBackdrop) actionSheetBackdrop.style.opacity = '';
 }
-/** 唯一关闭与焦点归还入口（卡 090 重构：统一 Esc / 遮罩 / 下滑 / back / 重复点击触发器五处路径）。 */
+/** Esc、遮罩、下滑、返回和再次点击触发器都从这里关闭并归还焦点。 */
 export function closeRowMenu(restoreFocus = false) {
   if (!uiState.openRowMenu) return;
   const { btn } = uiState.openRowMenu;
@@ -110,7 +110,6 @@ function playSextantIgnite(stage) {
   stage.classList.add('is-igniting');
   sextantIgniteTimer = setTimeout(() => stage.classList.remove('is-igniting'), 1150);
 }
-/** 卡 089 · A2/A3：结果态触发页眉「星位刻度盘」一次性点亮动效（空态 .art 留在 body 不迁移） */
 function syncOrionStage(hasResults) {
   const entering = hasResults && !lastHasResults;
   lastHasResults = hasResults;
@@ -124,19 +123,15 @@ function syncOrionStage(hasResults) {
   stage.classList.remove('is-igniting');
 }
 export function updateResultsChrome() {
-  /* 结果数量决定「转换页搜索图标」是否出现 */
   uiState.paintSearchButton(uiState.filesEls());
   const hasResults = resultRows.length > 0;
   resultsPanel.hidden = !hasResults;
   uiState.paintSessionResult();
-  /* #hint 恒隐藏（元素保留：app.js 仍 import hintEl 并在启动时置 none）。
-   * 卡 069 · R5 起首页不再有「上次转换」块 ⇒ 这里也不再按 hasResults 收起任何 sect。 */
   hintEl.style.display = 'none';
   document.body.classList.toggle('has-results', hasResults);
   syncOrionStage(hasResults);
   paintSearchChrome();
   if (pickerTitle) pickerTitle.textContent = hasResults ? '继续添加文档' : '选择文档';
-  /* 卡 068 · A3：有结果后主按钮文案与「继续添加」一致（同一颗 primary） */
   if (pickBtn) pickBtn.textContent = hasResults ? '继续添加文档' : '选择文件';
   resultsCount.textContent = '已完成 ' + resultRows.length + ' 个文件';
   syncSelectAll();
@@ -170,7 +165,7 @@ function clearSelection() {
 async function copySelected() {
   const rows = selectedSuccessRows();
   if (!rows.length) return;
-  // 多文件规则：按文件名分段合并（===== 文件名 =====），⛔ 不把不同文件混成一段。
+  // 多选复制时按文件名分段，避免相邻文件的正文混在一起。
   const text = rows.length === 1
     ? rows[0].text
     : rows.map((r) => '===== ' + r.file.name + ' =====\n\n' + r.text).join('\n\n');
@@ -205,7 +200,7 @@ async function saveSelected() {
     syncBatchActions();
   }
 }
-/** 一批转换结束（app.js 固定调用一次）：只把最后一行带进视口；不再创建批量卡。 */
+/** 批次结束后才定位末行，已完全可见就不滚动。 */
 function revealResultsTail() {
   const cards = resultsEl.querySelectorAll('.card');
   const card = cards[cards.length - 1];
@@ -221,6 +216,7 @@ export function renderBatchSave() {
   triggerHaptic();
 }
 export function initResultsControls() {
+  // 在捕获阶段记录本批文件和顺序，等 change 回调重置输入框时 FileList 就清空了。
   fileInput.addEventListener('change', beginResultBatch, true);
   if (typeof window !== 'undefined') window.addEventListener('drop', beginResultBatch, true);
   selectAllEl.addEventListener('change', () => toggleAllVisible(selectAllEl.checked));
@@ -308,7 +304,7 @@ async function actOnSavedMarkdown(row, action) {
   }
   reportMarkdownAction(res, verb, name);
 }
-/** 结果行共用菜单项（卡 090 迁入全局单例 #actionSheet，数据与文案零改动）。 */
+/** 各结果行共用行外的 #actionSheet，避免菜单被父容器裁剪或被行内层叠上下文遮挡。 */
 function buildRowMenuItems(row) {
   const nodes = [];
   const add = (label, fn, cls) => {
@@ -465,6 +461,7 @@ function makeRowHead(row) {
 function makeRowBody(row) {
   const body = makeEl('div', 'card-body result-row-body');
   if (row.success) {
+    // 保留只读的截断预览供页面读取。复制和下载用 row.text 全文。
     const ta = makeEl('textarea', 'md');
     ta.readOnly = true;
     ta.value = truncatePreview(row.text);
@@ -472,7 +469,6 @@ function makeRowBody(row) {
     ta.setAttribute('aria-hidden', 'true');
     body.appendChild(ta);
   } else {
-    /* 卡 089 · A6：失败卡展开第三行（暗红描边/红字，复用线性 SVG 警告图标，不含成功文案） */
     appendRowNotice(body, 'warnings row-error', row.result.error);
   }
   if (row.result.meta.warnings && row.result.meta.warnings.length) {
@@ -498,19 +494,17 @@ function wireResultRow(row, card, head) {
     openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, card);
   });
 }
-/* ── 卡 070 · R5：列表错峰入场 ─────────────────────────────────────────────
- * 相邻 30ms、封顶 150ms；每行延迟按「本批起点」折算，整批最晚 400ms 收尾。
- * 只给新行加类（按 id 去重）；文件行按记录 id 只播一次，再次进页不重播（防卡片闪）。 */
+// 每批共用一个入场起点，后插入的行要扣掉已经过去的时间。
 const ROW_ENTER_MS = 240;
 const ROW_STAGGER_MS = 30;
 const ROW_STAGGER_CAP = 150;
-/* 卡面整批 ≤400ms；预算留 20ms 给插入/首帧调度，实测「首行插入→末行结束」也能压进 400 */
+// 在 400ms 总时限内给行插入和首帧调度预留 20ms。
 export const ROW_ENTER_BUDGET_MS = 380;
 const resultEnterByFile = new WeakMap();
 function makeResultEnterBatch(count) {
   return { start: performance.now(), budget: ROW_ENTER_BUDGET_MS, count, rows: [] };
 }
-/** 在入口快照 File 身份：异步结果交错时仍使用各自批次的起点与行序号。 */
+/** 用 File 对象关联批次，转换结果交错返回时也能找回原来的行序号。 */
 function beginResultBatch(e) {
   const list = e.type === 'drop' ? e.dataTransfer && e.dataTransfer.files : fileInput.files;
   const files = Array.from(list || []);
@@ -522,7 +516,6 @@ function nextResultEnter(file) {
   resultEnterByFile.delete(file);
   return enter || { index: 0, batch: makeResultEnterBatch(1) };
 }
-/** 冲刷样式并共用同一时间原点，避免 CSS 等到后续绘制才开始计时。 */
 function syncResultEnterClock(rows) {
   const start = performance.now();
   for (const row of rows) {
@@ -531,7 +524,7 @@ function syncResultEnterClock(rows) {
     }
   }
 }
-/** 卡 087 · A6：每完成一份即插卡，确保「已完成数」与可见结果卡数同源（不再等整批备齐才插）。 */
+/** 每完成一份就插入一张卡，让「已完成数」和可见卡片数保持一致。 */
 function queueResultEnter(el, enter) {
   const { batch, index } = enter;
   markRowEnter(el, index, batch);
@@ -543,13 +536,13 @@ export function markRowEnter(el, index, batch) {
   const elapsed = performance.now() - batch.start;
   const delay = Math.max(0, Math.min(index * ROW_STAGGER_MS, ROW_STAGGER_CAP) - elapsed);
   const remaining = batch.budget - elapsed - delay;
-  /* 本批剩余窗口不够一帧可感知的动画：直接出现，不把尾巴拖过整批上限 */
+  // 剩余不足 60ms 就直接显示，避免为很短的动画拖长整批时间。
   if (remaining < 60) return;
   const duration = Math.min(ROW_ENTER_MS, remaining);
   el.classList.add('row-enter');
   el.style.animationDelay = delay + 'ms';
   el.style.animationDuration = duration + 'ms';
-  /* 动画结束即摘类：opacity 动画的残留会让行成为层叠上下文，把行菜单压在固定 CTA 之下 */
+  // 动画结束或超时都要清除入场样式，避免残留的层叠上下文影响行内控件。
   const done = () => {
     el.classList.remove('row-enter');
     el.style.removeProperty('animation-delay');
@@ -588,7 +581,7 @@ function createResultRow(file, result) {
   queueResultEnter(card, enter);
   return row;
 }
-/** 记一条转换结果：只记类型/成败/耗时 —— ⛔ 不记文件名（隐私） */
+/** 诊断记录只保留类型、结果和耗时，不写文件名。 */
 function diagConvert(result) {
   const type = result.meta.type || '?';
   diag('convert', (result.error ? 'fail' : 'ok') + ' type=' + type + ' ms=' + (result.meta.elapsedMs || 0));
@@ -608,5 +601,5 @@ export function renderResult(file, result, retry) {
   }
   updateResultsChrome();
   diagConvert(result);
-  // ⚠️ 这里不滚（2026-10-18 真机反馈：多选时每完成一个就滚一次）—— 批次结束由 renderBatchSave 定位一次。
+  // 逐件滚动会打断阅读，等整批结束再定位末行。
 }

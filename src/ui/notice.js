@@ -1,4 +1,3 @@
-/* src/ui/notice.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { setPreflightHook } from '../preflight.js';
 import { diag } from './diag.js';
 import { searchPage, searchStatus, statusEl } from './dom.js';
@@ -10,7 +9,6 @@ const ICON_SHAPES = {
   check: [['path', { d: 'm5 12.5 4.5 4.5L19 7' }]],
   warn: [['path', { d: 'M12 4 3.5 19h17z' }], ['path', { d: 'M12 9.5v4.5' }], ['path', { d: 'M12 16.8h.01' }]],
 };
-/** 卡 088 · 内联线性 SVG 图标工厂（纯 DOM API，零 innerHTML / 零外域依赖） */
 function createSvgIcon(name) {
   const shapes = ICON_SHAPES[name];
   if (!shapes) return null;
@@ -26,6 +24,7 @@ function createSvgIcon(name) {
   }
   return svg;
 }
+// 用 DOM 节点拼装图标和消息，避免用 innerHTML 把消息当作 HTML 解析而引入 XSS。
 export function renderNotice(el, msg, iconName) {
   if (!el) return;
   const text = msg || '';
@@ -44,7 +43,7 @@ export function setStatus(msg, isError, iconName) {
   const icon = noticeIconOf(msg, isError, iconName);
   renderNotice(statusEl, msg, icon);
   statusEl.className = isError ? 'error' : '';
-  // 查看器是 fixed 覆盖层：状态栏在主页面里会被挡住 ⇒ 同步一份到查看器内（A7e：失败必须可见）。
+  // 查看器会盖住主页面的状态栏，提示也要同步到查看器内。
   const viewerStatus = document.getElementById('mdViewerStatus');
   if (viewerStatus) {
     renderNotice(viewerStatus, msg, icon);
@@ -54,8 +53,7 @@ export function setStatus(msg, isError, iconName) {
     renderNotice(searchStatus, msg, icon);
     searchStatus.classList.toggle('error', Boolean(isError));
   }
-  // A12（卡 060）：诊断日志不得含文件名 / 路径 / 内容 —— 状态文案本身带真实文件名（保存回话），
-  // 因此只记「类别 + 长度」，⛔ 不落 msg 文本。
+  // 保存提示可能含真实文件名和路径，诊断日志只记类别和长度。
   if (msg) diag('status', (isError ? 'error' : 'ok') + ' len=' + String(msg).length);
 }
 function clearIfError(el) {
@@ -63,30 +61,15 @@ function clearIfError(el) {
   el.textContent = '';
   el.classList.remove('error');
 }
-/** 仅清除带 `.error` 类的状态节点，不误清进行中进度或无关成功提示（卡 107 · B135）。 */
+/** 只清除错误提示，不能同时清掉正在显示的进度。 */
 export function clearErrorStatus() {
   clearIfError(statusEl);
   clearIfError(document.getElementById('mdViewerStatus'));
   clearIfError(searchStatus);
 }
-/* ── 视口内提示浮层（A10 · 卡 011 第三轮，用户真机实测打回） ──────────────────────────
- * 为什么不能只靠 `#status`：它在**文档流顶部**（`template.html`：`margin:14px 2px 0; font-size:13px`）。
- *   多文件时页面很长，用户滚到下面点保存，反馈却出现在**页面顶端** ⇒ 视觉上等于没反馈。
- *   用户原话：「以保存那个在**最上面的文件的上方**，根本看不见，要**滑屏幕到最上面**才看得到那个小字」。
- *   ⚠️ 上一轮（A8）只断言了"文案在 DOM 里" —— 那是**测到了 DOM，没测到人眼**。
- * 为什么自己写、不引库：需求只有 1 个成功 + 1 个失败文案；候选库（notyf / toastify-js，均 MIT）
- *   的类型/位置/时长/图标/DOM API 我们**一条都用不上**，而为 ≈30 行引入 `vendor/` 库还要多过
- *   `licenses.md` 声明 + 交付面审计 CI 步 + APK 体积三道门 ⇒ 成本 > 收益。
- *   ⚠️「自己写」≠「自己发明」：形态**照抄 Material Snackbar 规范**（底部 · 浮于内容之上 · 单行 ·
- *   自动消失），不发明新形态。
- * 为什么样式写在 JS 里、不改 `src/template.html`：`template.html` 是**两端共享**的模板，往里加
- *   原生专用 CSS = 动了 Web 的样式表（本卡要求 **Web 侧一字不动**）；而浮层**本来就只在原生分支创建**
- *   ⇒ 元素与样式一起**懒创建**，差异全部留在 `src/` 里可读（与卡 010「一处真相」同口径）。
- * ⚠️ **保存**时只在原生壳调用 —— Web 侧浏览器**自带**下载完成反馈，再加一层就是
- *   一个动作两条成功提示（用户已明确否掉）。
- */
+// 用户滚到长列表底部时看不到顶部状态栏，原生保存和复制要在视口内反馈。
+// 浮层停留过久会挡住底栏，浏览器已有下载反馈时也不必重复弹出。
 const TOAST_MS = 3200;
- // 2026-10-18（真机反馈）：6s → 3.2s —— 「存完想立刻点底栏，却被浮层挡着看不着」
 let toastEl = null;
 let toastTimer = null;
 function visibleObstacleTop(sel) {
@@ -131,7 +114,6 @@ function applyToastColors(el, isError) {
   el.style.color = p.fg;
   el.style.border = p.border;
 }
-/** 在当前视口内弹一条提示（`position:fixed` ⇒ 与滚动位置无关） */
 export function showToast(msg, isError, iconName) {
   if (typeof document === 'undefined' || !document.body) return;
   if (!toastEl) {
@@ -154,7 +136,8 @@ export function showToast(msg, isError, iconName) {
     ].join(';');
     document.body.appendChild(toastEl);
   }
-  /* 卡 087 · A2：动态避让可见的底栏 / 主按钮容器 / 批量条，三者皆不可见时退化为 navH + 12，且距视口上下边 ≥8px */
+  /* 查看器只避让自己的底栏。其他页面避让导航、主按钮和批量条，都不可见时用 navH + 12。
+   * 浮层离顶部不足 8px 时再下移，底部至少留 8px。 */
   const bottom = toastBottomOffset();
   toastEl.style.bottom = bottom + 'px';
   renderNotice(toastEl, msg, noticeIconOf(msg, isError, iconName));
@@ -169,22 +152,17 @@ export function showToast(msg, isError, iconName) {
     if (toastEl) toastEl.style.display = 'none';
   }, TOAST_MS);
 }
-/** 原生壳里的「保存」回话：**既**写状态行（旧行为一字不变 ⇒ 旧断言不动）**也**弹视口内浮层（A10）。
- * 两者职责不同：状态行 = 转换进度/汇总（长驻，在页面顶部）；浮层 = 本次保存的结局（随视口走）。 */
+/** 原生保存同时更新状态行和浮层，页面滚动后也能看到结果。 */
 export function nativeNotice(msg, isError) {
   setStatus(msg, isError);
   showToast(msg, isError);
 }
-/* A10（2026-09-19 卡 002）：**解析前先画提示 → 双让帧 → 再开始解析**。
- * 为什么需要：大文件解析期间主线程被占，界面不刷新 ⇒ 用户看不到任何反馈，容易以为卡死。
- * 双让帧 = 先让浏览器画完这一帧（提示真的上屏，而不是排在解析之后），再让出一个宏任务，
- * 然后才把主线程交给解析 —— 顺序反了（先解析后提示）等于没提示。 */
+// 大文件解析会占住主线程。先等动画帧再让出一个宏任务，让浏览器有机会画出提示。
 export function nextPaint() {
   return new Promise((resolve) => {
     requestAnimationFrame(() => setTimeout(resolve, 0));
   });
 }
-/** 解析前提示（只改状态栏；**不进产物** —— 卡面 #9） */
 export function preflightNotice(msg) {
   setStatus(msg);
 }
@@ -196,7 +174,7 @@ const copyRestoreState = new WeakMap();
 function isRippleNode(node) {
   return node?.nodeType === 1 && node.classList?.contains('ripple');
 }
-/** 文本按钮复制反馈：过滤瞬态 `.ripple` 节点、缓存首次原始子节点并清理前一次恢复计时器（卡 108 · B145）。 */
+/** 恢复按钮时排除临时涟漪节点。连续点击要先取消上一次的恢复计时器。 */
 function flashCopiedButton(btn) {
   let state = copyRestoreState.get(btn);
   if (state) {
@@ -215,7 +193,7 @@ export async function copyText(text, btn) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
-    // file:// 下 clipboard API 可能受限：fallback execCommand（异常无须引用，意图已注释——t12）
+    // file:// 下剪贴板接口可能不可用，回退到 execCommand。
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
@@ -233,8 +211,7 @@ export async function copyText(text, btn) {
   }
   triggerHaptic();
   if (!btn) return;
-  // 卡 081：顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，
-  // 所以走图标态反馈：复制图标 → 对勾，约 1.5s 后自动还原（2026-12-03 真机要求）。
+  // 图标按钮只能切换图标状态，替换文字会把原来的 SVG 一起删掉。
   if (!btn.textContent.trim()) {
     flashCopied(btn);
     return;

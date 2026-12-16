@@ -1,19 +1,5 @@
-/* history-store.js — 转换历史库数据层（卡 060 · 批次 2 · 2-5「文件」Tab）
- *
- * 口径（2026-10-22 拍板，⛔ 不是待定）：
- *  ① 数据面 = 原生 JSON（app 私有 files 目录，`doc2md-history.json`）；⛔ SQLite / Room；⛔ localStorage。
- *  ② schema v1 = { schemaVersion:1, keepHistory:boolean, records:[{id,name,uri,bytes,mime,kind,createdAt}] }；
- *     kind 只能是 'md' / 'zip'；createdAt = epoch ms；记录按 createdAt 倒序（同值按插入序）。
- *  ③ 上限 LIMIT = 200，FIFO 淘汰**最旧记录**（只删记录，⛔ 不删已下载文件）；静默淘汰 + 断言。
- *  ④ 稳定 ID = UUID v4（创建时生成一次并持久化；⛔ 文件名 / 索引 / 纯时间戳判身份；
- *     不依赖 crypto.randomUUID 是否存在 —— 旧 WebView 回退到 getRandomValues）。
- *  ⑤ 只记**成功保存**（uri 非空 + bytes > 0 + 真实 MediaStore 名）；失败 / 取消 / keep off / 浏览器都不记。
- *  ⑥ 写失败**可见**：append 返回 error，调用方提示「已保存，但历史记录未写入」；⛔ 回滚已保存的文件。
- *  ⑦ 损坏**可见**：load 返回 corrupt，UI 显示「历史记录读取失败」+ 重置入口；⛔ 静默清空。
- *
- * 原子写：JS 只负责把整份 JSON 交给后端；native 后端（Doc2mdNativePlugin.historySave）负责
- *   `history.json.tmp` → fsync → rename 覆盖。浏览器 / 内存后端没有文件，不需要原子性。
- */
+// 历史记录保存在应用私有目录，浏览器不持久保存。文件名可能重复，按记录 ID 区分。
+// 读取损坏数据时交给用户决定是否重置。写入失败要提示，不能回滚已经保存的文件。
 
 export const LIMIT = 200;
 export const SCHEMA_VERSION = 1;
@@ -28,7 +14,7 @@ let loadError = null;
 let support = { supported: false, sdkInt: 0, reason: 'web' };
 let supportOverride = null;
 
-/** 空历史（schema v1）。keepHistory 默认开（拍板 A9：默认开）。 */
+/** 新建历史默认开启记录（schema v1）。 */
 export function emptyState() {
   return { schemaVersion: SCHEMA_VERSION, keepHistory: true, records: [] };
 }
@@ -64,7 +50,7 @@ export function uuidV4() {
   if (c && typeof c.getRandomValues === 'function') {
     c.getRandomValues(b);
   } else {
-    // 没有 crypto 的环境（罕见）：时间 + 线性同余填充，保证唯一性与 v4 位形态，不承担密码学用途。
+    // 缺少随机数接口时用时间和伪随机数生成本地记录标识，不能用于安全用途。
     let seed = Date.now();
     for (let i = 0; i < 16; i += 1) {
       seed = (seed * 1103515245 + 12345) % 2147483648;
@@ -111,12 +97,12 @@ function collectRecords(list) {
   return out;
 }
 
-/** 解析 + 校验整份 JSON；损坏 / 版本不符 / 重复 id ⇒ {ok:false,error}（⛔ 静默清空）。 */
+/** 解析并校验历史记录 JSON。版本不兼容、字段损坏或 ID 重复时返回错误，不回退到空列表。 */
 export function parseState(text) {
   const obj = safeParse(text);
   if (!obj) return { ok: false, error: 'corrupt' };
   if (obj.schemaVersion !== SCHEMA_VERSION) return { ok: false, error: 'schema' };
-  // F8：keepHistory 必须是**严格布尔** —— 缺省 / "false" / 0 一律判 corrupt（⛔ 静默改 true）。
+  // 缺失、字符串 "false" 和数字 0 都算损坏，不能默认成 true。
   if (typeof obj.keepHistory !== 'boolean') return { ok: false, error: 'corrupt' };
   if (!Array.isArray(obj.records)) return { ok: false, error: 'corrupt' };
   const records = collectRecords(obj.records);
@@ -127,7 +113,7 @@ export function parseState(text) {
   };
 }
 
-/** 列表展示顺序：createdAt 倒序；同毫秒按插入序（后来的在前）。返回新数组，⛔ 不改原数组。 */
+/** 按时间倒序返回新数组。同毫秒内，后插入的排在前面。 */
 export function listOrder(records) {
   return records
     .map((rec, index) => ({ rec, index }))
@@ -144,14 +130,13 @@ export function evictIndex(records) {
   return idx;
 }
 
-/** 文件名实时过滤（大小写不敏感、子串）；⛔ 不改数组 / 顺序 / createdAt。 */
+/** 按文件名过滤，不改变原有顺序或记录时间。 */
 export function filterRecords(records, query) {
   const q = String(query == null ? '' : query).trim().toLowerCase();
   if (!q) return records.slice();
   return records.filter((r) => r.name.toLowerCase().includes(q));
 }
 
-/** 相对时间（纯函数，测试直接喂 now）：刚刚 / N 分钟前 / N 小时前 / N 天前 / YYYY-MM-DD。 */
 export function relTime(ms, now) {
   const then = Number(ms);
   const base = Number.isFinite(now) ? now : Date.now();
@@ -184,8 +169,6 @@ export function fmtSize(bytes) {
   return `${v >= 10 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
-/* ── 后端 ────────────────────────────────────────────────────────────────── */
-
 function nativePlugin() {
   const cap = typeof window === 'undefined' ? null : window.Capacitor;
   const plugins = cap && cap.Plugins;
@@ -199,12 +182,11 @@ function errMessage(e) {
 const memoryBackend = {
   json: '',
   failNextWrite: false,
-  // F4-02：让 append 真正 reject（区别于 save 返回 {ok:false} 的 .then 分支）
+  // 分开模拟 Promise 拒绝和正常返回失败状态，两者走不同的错误处理。
   appendThrows: false,
   checkFails: false,
   delayMs: 0,
   support: async () => ({ supported: true, sdkInt: 30, reason: 'memory' }),
-  // 测试用：整次核验（F9）故障注入；默认「都在」，不影响既有用例
   check: async (uris) => {
     if (memoryBackend.checkFails) {
       return { ok: false, error: 'check-failed', results: [] };
@@ -213,7 +195,7 @@ const memoryBackend = {
   },
   load: async () => ({ ok: true, json: memoryBackend.json || '' }),
   save: async (json) => {
-    // 测试用：模拟慢写（F1 并发回归用；真实后端走原生 IPC）
+    // 模拟原生写入延迟，复现并发覆盖。
     if (memoryBackend.delayMs > 0) {
       await new Promise((resolve) => {
         setTimeout(resolve, memoryBackend.delayMs);
@@ -286,12 +268,12 @@ function supportOverrideOf(o) {
   };
 }
 
-/** 选后端：测试可强制 memory；原生壳有插件走 native；否则 web（不保存历史）。 */
+/** 浏览器默认不保存历史，内存后端只供测试使用。 */
 export function __setBackend(kind, opts) {
   const o = opts || {};
   if (kind === 'memory') {
     applyMemoryOptions(o);
-    // A11 测试缝：强制 simulate API 24–28 / 浏览器这类「不支持」的系统。
+    // 测试用：模拟 API 24–28 / 浏览器这类「不支持」的系统。
     supportOverride = supportOverrideOf(o);
     backend = memoryBackend;
     backendKind = 'memory';
@@ -322,17 +304,14 @@ function pickBackend() {
   return backend;
 }
 
-/* ── 对外 API（window.__doc2md.history 同形） ─────────────────────────────── */
-
 function emptyLoadResult(error) {
   loadError = error;
   state = emptyState();
   return { ok: false, error, state: snapshot() };
 }
 
-/* 单写队列（F1）：所有「读-改-写」串行执行 —— 并发的 append 若各自基于旧 state 构造 next，
- * 后到的旧 JSON 会覆盖先到的新 JSON（实测 3 件只剩 1 条）。队列保证同一时刻只有一个
- * 「构造 next → persist → 提交/回滚」在跑，后来者读到的是前一个提交后的 state。 */
+// 整份 JSON 一起写回。并发追加曾出现保存三份却只剩一条记录，
+// 因此读取当前状态、写入和提交都排在同一队列里。
 let writeChain = Promise.resolve();
 
 function enqueueWrite(task) {
@@ -404,7 +383,7 @@ function withEvictions(records, record) {
   return { next, evicted };
 }
 
-/** 提交新状态；失败回滚并返回 error（⛔ 抛出 —— 保存已成功，历史失败不能反过来算失败）。 */
+/** 写入成功才提交新状态。历史写入失败不影响文件保存结果。 */
 async function commit(nextRecords) {
   const prev = state.records.slice();
   state = { schemaVersion: SCHEMA_VERSION, keepHistory: state.keepHistory, records: nextRecords };
@@ -414,10 +393,7 @@ async function commit(nextRecords) {
   return { ok: false, error: saved.error || 'write-failed' };
 }
 
-/**
- * 追加一条记录（只接受**成功保存**的入参；调用方负责 uri / bytes / 真实名）。
- * keepHistory=false ⇒ 不写；总量超 LIMIT ⇒ FIFO 淘汰最旧一条（只删记录）。
- */
+/** 只记录已成功保存且有真实文件名、URI 和字节数的文件。超限只淘汰记录，不删文件。 */
 export function append(input) {
   return enqueueWrite(() => appendNow(input));
 }
@@ -437,7 +413,7 @@ async function appendNow(input) {
   return { ok: true, record, evicted };
 }
 
-/** 移除一条记录（按 id；⛔ 不删文件）。 */
+/** 移除记录不删除文件。 */
 export function remove(id) {
   return enqueueWrite(() => removeNow(id));
 }
@@ -450,7 +426,7 @@ async function removeNow(id) {
   return commit(next);
 }
 
-/** 清除全部记录（⛔ 不删文件、⛔ 不改 keepHistory）。 */
+/** 清空列表不改变记录开关，也不删除文件。 */
 export function clear() {
   return enqueueWrite(clearNow);
 }
@@ -477,7 +453,6 @@ async function setKeepNow(on) {
   return { ok: false, error: saved.error || 'write-failed' };
 }
 
-/** 搜索（只过滤，不改数据）。 */
 export function search(query) {
   return filterRecords(state.records, query);
 }
@@ -511,18 +486,17 @@ async function checkNative(records) {
   }
 }
 
-/** 逐条核验 uri 是否仍存在（原生 historyCheck；浏览器 / 内存后端直接标「未知」）。 */
+/** 原生端按 URI 核验，缺少接口时返回不支持。内存后端默认所有文件都存在，也可模拟整次核验失败。 */
 export async function check(records) {
   const list = (records || []).filter((r) => r && r.uri);
   if (!list.length) return { ok: true, results: [] };
-  // 测试后端走内存实现（可注入整次失败）；原生壳仍走 historyCheck
   if (backendKind === 'memory' && typeof memoryBackend.check === 'function') {
     return memoryBackend.check(list.map((r) => r.uri));
   }
   return checkNative(list);
 }
 
-/** 调试 / 测试用：当前后端里真正落盘的 JSON（内存后端 = 模拟磁盘；其它后端为空）。 */
+/** 读取后端实际保存的 JSON，供诊断使用。 */
 export function __diskJson() {
   return backendKind === 'memory' ? memoryBackend.json : '';
 }

@@ -1,4 +1,4 @@
-/* src/ui/index.js —— UI 域纯重导出桶（卡 092 · 零可执行语句，导出面与原 src/ui.js 34 符号逐一等价） */
+/* 先加载 shell.js 初始化界面，再导出各模块接口。 */
 import './shell.js';
 export { $, dropzone, fileInput, hintEl } from './dom.js';
 export { nativeSavePlugin, nativeBinaryPlugin, isAndroidRuntime } from './native.js';

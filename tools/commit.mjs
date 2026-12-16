@@ -3,7 +3,7 @@
  * commit.mjs —— 走门禁的提交通道（**不依赖 sh**）
  *
  * 为什么需要它：
- *   Git 在 Windows 上执行钩子必经 `sh.exe`，而 **sh.exe 在 DSH 沙箱里起不来**
+ *   Git 在 Windows 上执行钩子必经 `sh.exe`，受限沙箱环境中可能无法启动该程序
  *   （`couldn't create signal pipe, Win32 error 5`）。
  *   ⇒ 装了 `core.hooksPath` 之后，沙箱内的裸 `git commit` 会以一条 Cygwin 报错失败。
  *   ⇒ 那会把 agent 逼去用 `--no-verify` —— **"退化成装饰的最短路径"**。
@@ -33,8 +33,7 @@ if (argv.length === 0) {
 
 // 1) 先过门禁（等价于 pre-commit 钩子做的事）
 console.log('[commit.mjs] 先跑隐私门禁（--staged）…')
-// P3（卡 020）：用 process.execPath 而不是裸 `node` —— 裸命令名依赖 PATH，可能被可写目录劫持。
-// 本仓正解样板 = tools/metrics.mjs:248（早就这么写了）。
+// 复用当前 Node 的绝对路径，避免从 PATH 的可写目录误加载同名程序。
 const gate = spawnSync(process.execPath, [GATE, '--staged'], { stdio: 'inherit' })
 if (gate.error) {
   console.error(`[commit.mjs] 门禁无法启动：${gate.error} ⇒ fail-closed，不提交。`)

@@ -1,15 +1,10 @@
-/* tools/audit-delivery.mjs —— 「交付面」依赖审计门禁（防屎山 ⑤ 依赖更新；2026-09-16 用户拍板 B 项）
+/* 交付依赖审计（防屎山 ⑤，2026-09-16，B 项）
+ * 只检查随 vendor/ 和 langs/ 分发的依赖。未豁免的 high/critical 告警会阻断构建。
  *
- * 语义：只看**进入交付产物的依赖**（`vendor/` 内联的运行时库 + `langs/` 语言包数据），
- *       对 high/critical 告警做「豁免清单」判定；出现**未豁免**的 high/critical → exit 1。
- *
- * 为什么不能直接拿 `npm audit` 当门禁：
- *   ① 本仓所有包都写在 devDependencies（运行时库是**内联进 vendor/** 的，不靠 npm 运行时解析）
- *      ⇒ `npm audit --omit=dev` 一个都审计不到；
- *   ② `npm audit` 按「安装树」报，会带上 dev/optional 链（实测：pdfjs-dist → canvas(optional)
- *      → @mapbox/node-pre-gyp → tar@6.2.1），这些**不进交付产物**；拿它当门禁会天天红（狼来了）；
- *   ③ `npm audit` 只看版本号，看不懂「配置级缓解」（pdfjs-dist CVE-2024-4367 已由
- *      `isEvalSupported: false` 缓解，契约组 H13 守卫）。
+ * 网页运行库也列在 devDependencies 里，npm audit --omit=dev 会漏掉它们。
+ * 直接查整棵安装树又会带入未分发的可选依赖，实测有
+ * pdfjs-dist → canvas(optional) → @mapbox/node-pre-gyp → tar@6.2.1。
+ * 版本号也反映不出配置层面的缓解措施，如 pdfjs-dist 的 isEvalSupported: false（CVE-2024-4367，H13）。
  *
  * 用法：
  *   node tools/audit-delivery.mjs                # 联网查 npm registry bulk advisories（默认）

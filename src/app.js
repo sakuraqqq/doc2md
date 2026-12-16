@@ -1,11 +1,4 @@
-/* app.js —— 入口/事件/测试挂钩/SW 注册（t8 重构：由 index.html 应用块迁移，行为不变）
- * 架构契约见 docs/architecture.md（B线实现 pdf/xlsx/image 时不得改接口）。
- * 决策史（保留）：
- *  - 拖放：document 级拦截——防止浏览器默认「下载/打开」被拖入的文件；dragover 默认行为必须连续拦住。
- *  - live FileList 快照化（2026-09-04，A线遗留 bug）：change handler 同步执行 fileInput.value='' 会清空
- *    live FileList，async 首个 await 挂起后引用已丢（多选只转首个、状态误报 0 个）。
- *  - SW 注册失败静默（不 console.error，见契约 C2「无 console error」）。
- */
+// 重置文件输入框会清空实时的 FileList。handleFiles 必须在第一次 await 前复制它，否则多选时可能只转换第一份。
 import { initByo } from './ocr-byo.js';
 import { convert, registry, MAX_BYTES } from './convert.js';
 import { collapseCjkSpaces } from './cjk.js';
@@ -19,8 +12,7 @@ import {
 import { mountPreview, renderMarkdown } from './markdown-preview.js';
 import * as historyStore from './history-store.js';
 
-/* 卡 068 · A2：并发批次 —— 忙碌态按**在跑批次**计数，最后一批结束才摘 is-busy / 写完成态。
- * 单一计数在「快批先完成、慢 OCR 仍在跑」时会提前退出处理态（外部验收 D11）。 */
+/* 等最后一批结束再清除 is-busy。否则快的一批先完成，慢的 OCR 还在跑，界面就显示完成了。 */
 let busyDepth = 0;
 let busyTotal = 0;
 let busyDone = 0;
@@ -68,10 +60,7 @@ export async function handleFiles(files) {
   const list = Array.from(files || []);
   if (list.length === 0) return;
   hintEl.style.display = 'none';
-  /* 卡 068 · A2：真实转换期间降低背景强度并暂停星点呼吸；成功/失败收尾都退出处理态。 */
   beginBusy(list);
-  /* 卡 044（A5）：收集【成功项】供「全部保存」用 —— ⚠️ 逐文件隔离语义不变：
-   * 仍在同一个 for 里逐个 await；单件异常仍由 processOne 兜住，绝不打断整批。 */
   const saved = [];
   try {
     for (const file of list) {
@@ -81,15 +70,13 @@ export async function handleFiles(files) {
         saved.push({ fileName: file.name, text: r.markdown });
       }
     }
-    renderBatchSave(saved); // 卡 044：≥2 个成功结果时出现「全部保存」入口（实现在 ui.js）
+    renderBatchSave(saved); // renderBatchSave 不读取 saved，实际保存范围由当前勾选项决定。
   } finally {
     endBusy();
   }
 }
 
-/* 单文件处理（R9-1，2026-09-18）：失败就地隔离 —— 不许打断整批、不许让状态栏停在「正在处理」。
- * 返回**结果对象**（卡 044 起；此前是 boolean）—— 成功项被 handleFiles 收集，供「全部保存」；
- * ⚠️ 失败路径仍返回一个带 error 的结果对象，调用方的成败判定语义与旧版一致。 */
+// 在单个文件内捕获转换异常并显示失败结果，后续文件仍能继续处理。
 async function processOne(file) {
   try {
     const result = await convert(file);
@@ -108,17 +95,14 @@ async function processOne(file) {
 
 initByo();
 
-/* 拖放 + 选择 */
 dropzone.addEventListener('click', () => fileInput.click());
-/* 拖放：document 级拦截——防止浏览器默认「下载/打开」被拖入的文件；
- * 页面任意位置均可拖放（不止 dropzone 内）；dragover 默认行为必须连续拦住，否则浏览器会接管 */
+// 在 window 上拦截拖放，避免文件落在投放区外时被浏览器直接打开。
 window.addEventListener('dragover', (e) => {
   e.preventDefault();
   if (dropzone.contains(e.target)) dropzone.classList.add('over');
 });
 window.addEventListener('dragleave', () => dropzone.classList.remove('over'));
-/* R9-1（2026-09-18）：两条入口都兜住 —— handleFiles 内部已逐文件隔离，这里是最后一道防线
- * （防将来改动重新引入 rejection ⇒ 状态栏卡在「正在处理」）。 */
+// 两个入口还要接住批次自身的异常，避免状态栏卡在处理中。
 function safeHandleFiles(files) {
   const p = handleFiles(files);
   if (p && typeof p.catch === 'function') {
@@ -136,12 +120,9 @@ fileInput.addEventListener('change', () => {
   fileInput.value = '';
 });
 
-/* OCR 语言包懒初始化（DD-14）：不再页面加载时预热（避免首载全量拉取）；首次 OCR 时 getOcrWorker 才创建 */
 
-/* 应用门面（原生返回与 C 线契约测试共用）
- * embedMaxBytes：单文件内嵌上限（默认 20MB，2026-09-08 拍板）——可读写，契约组 Q 用调低上限
- * 验证「超限自动切 zip」分支（无需入库 >20MB 样例）。
- * collapseCjkSpaces：OCR 中文空格合并纯函数（2026-09-09）——契约组 R 直接喂用例表验证。 */
+// 原生返回和浏览器测试共用此接口。预览与导出测试可调低内嵌上限，
+// 用小样本验证超限转 ZIP。OCR 测试直接检查中文空格合并结果。
 window.__doc2md = {
   convert,
   sniff,
@@ -157,15 +138,10 @@ window.__doc2md = {
   set embedMaxBytes(n) { setEmbedMaxBytes(n); },
   openExternal: openExternalDocument,
   normalizeExternalText: normalizeExternalText,
-  /* A11 / R2-03 测试缝：批量保存汇总句（纯函数） */
   saveSummary,
-  /* A10 / R2-01 测试缝：真实 recordHistory 路径（用于可见/点击断言） */
   __recordHistory: recordHistory,
-  /* A11 / F-02 测试缝：真实单件保存路径（native 桩 + support=false 验证终态文案） */
   __saveTextArtifact: saveTextArtifact,
-  /* F4-03 测试缝：真实批量保存路径（saveSummary + 未记入原因后缀） */
   __saveAllArtifacts: saveAllArtifacts,
-  /* 卡 060 / 2-5：转换历史库（数据层 + 刷新入口；测试缝与实现共用同一份函数） */
   history: {
     load: historyStore.load,
     append: historyStore.append,
@@ -214,9 +190,8 @@ async function listenForAndroidBack() {
 }
 listenForAndroidBack().catch(() => setStatus('系统返回键接入失败，请重启应用', true));
 
-/* 卡 059（B018 / A7.6-A7）：系统「打开方式」——原生壳把 content:// 里的文本交过来。
- * 冷启动：原生侧先暂存（WebView 里的 JS 可能还没订阅，见卡面 §0 已知坑）⇒ 这里启动时主动取一次；
- * 热启动：原生再发 doc2mdOpen 事件，收到后同样取一次（取走即清，避免下次启动重复打开旧文件）。 */
+/* 系统「打开方式」传来的 content:// 文本由原生暂存，取走即清。
+ * 冷启动时 WebView 可能错过事件，启动后主动取一次。热启动由 doc2mdOpen 通知。 */
 function nativeOpenPlugin() {
   const cap = typeof window === 'undefined' ? null : window.Capacitor;
   const plugins = cap && cap.Plugins;
@@ -232,13 +207,12 @@ async function consumePendingOpen(attempt) {
       openExternalDocument(res);
       return;
     }
-    // 卡 059 退回（F6）：原生已把读取移到后台线程 ⇒ 冷启动可能短暂拿到「还在读」。
-    // 大文件（10–49 MB）经 bridge 传输更慢，重试窗口放到 ~10 s（40 × 250 ms）。
+    // 冷启动时文件可能还没读完。仅在原生端仍在读取时轮询，最多等约 10 秒。
     if (res && res.reading && (attempt || 0) < 40) {
       setTimeout(() => { consumePendingOpen((attempt || 0) + 1); }, 250);
     }
   } catch {
-    // 取不到不是错误（冷启动顺序问题）；不往 console 抛，契约 C2 要求无 console error
+    // 冷启动时桥可能尚未就绪，后续打开事件仍可通知页面。
   }
 }
 const openPlugin = nativeOpenPlugin();
@@ -249,9 +223,7 @@ if (openPlugin) {
   }
 }
 
-/* PWA：service worker 注册（离线缓存；仅 http(s)/localhost 生效，
- * file:// 双击打开时静默跳过——单文件本身离线可用，SW 是增强）。
- * 注册失败静默（不 console.error，见契约 C2「无 console error」）。 */
+// file:// 下跳过注册。注册失败不影响当前页面使用。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

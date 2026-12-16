@@ -1,32 +1,9 @@
-/* markdown-preview.js —— Markdown 渲染预览的唯一入口（卡 058 / A7.7）
- *
- * 为什么单独成模块：转换结果页 / 文件页（2-5）/「打开方式」（059）要接同一个组件，
- *   ⛔ 不允许各写一套。页面只暴露 renderMarkdown / mountPreview（见 app.js 的 __doc2md）。
- *
- * 安全链（A3）：
- *   marked（GFM）→ 预清洗图片（DOM API，非正则）→ DOMPurify.sanitize（含 afterSanitizeAttributes 钩子）
- *   → 资源属性总闸 enforceResourcePolicy（sanitize 后统一扫 src/srcset/poster/媒体容器/input）
- *   ⇒ 任何 <script>/<iframe>/<style>/on*=/javascript: 都不得进入最终 HTML；
- *   ⇒ 外链/相对/file 图片在进入 DOM 前就替换成占位（⛔ 不发请求，A4/A10）；
- *   ⇒ 7 类媒体载体（img[srcset] / picture>source / video[poster] / audio[src] / input[type=image] /
- *     video[src] / video>source[src]）一律不得把外域 URL 带进 DOM（R1 · A14）。
- *
- * 图片策略（A4/A5）：
- *   · data:image/{png,jpeg,gif,webp};base64 ≤ 2MB ⇒ 保留；
- *   · 其它（http(s)/file/相对/data: 超限）⇒ <span class="md-img-placeholder">，声明不显示原因；
- *   · ⛔ 不静默裂图。
- *
- * 分段渲染（R2 · 2026-10-20 · B 方案；2026-10-21 对齐调度线裁决）：
- *   · 首段 = 256 KB「文本」（base64 负载不计）；「继续渲染」按需追加下一段；
- *   · 块按空行切，不从代码围栏/表格中间切；极端无空行输入退回行边界；
- *   · 单图 ≤2 MB 规则不变（A5）；图片不占文本预算（卡面 §13.2.3）；
- *   · **4 MB 原始总上限保留**（裁决 §二.1）：超过即明示截断，沿用旧提示语义；
- *     4 MB 以内的文本按 256 KB/段分段，全文可通过续渲染查看。
- */
+// 转换结果、历史文件和外部文档共用预览。Markdown 和内嵌 HTML 都按不可信输入处理。
+// 先在脱离页面的片段中清洗，再挂载到页面，避免预览时自动请求外部资源。
+// 原文上限包含图片数据，分段时只计正文，另行限制单图大小。
 const MAX_SOURCE_CHARS = 4 * 1024 * 1024;
 const SEGMENT_TEXT_CHARS = 256 * 1024;
-/* 结构成本预算（v0.2.1 · F1）：字符预算之外再卡块/表格行/内联标记，
- * 防止「小段落地狱」「表格地狱」「单行 + 大量加粗」把首屏拖到 >500ms。 */
+// 短段落、表格行和行内标记都可能产生大量节点，仅限制字符数仍会拖慢首屏。
 const SEGMENT_BLOCKS = 900;
 const SEGMENT_TABLE_ROWS = 240;
 const SEGMENT_INLINE_MARKS = 12000;
@@ -44,8 +21,7 @@ const FORBIDDEN_TAGS = [
   'meta',
   'svg',
   'math',
-  // R1（2026-10-20 对抗测试 P0）：媒体容器一律禁 —— video/audio/source/track/picture
-  // 会把 src/srcset/poster 带进 DOM，浏览器在解析后立刻发外域 GET（7 类泄漏面里的 6 类）。
+  // 禁用能自行选取或加载资源的媒体标签。
   'video',
   'audio',
   'source',
@@ -104,7 +80,7 @@ function placeholderText(src, alt) {
   return '🖼 ' + (alt || '图片') + '（外链/本地文件，预览未加载）';
 }
 
-/** 把不可显示的 <img> 换成占位 span —— 在插入 DOM 前完成，保证零请求 */
+/** 在挂载前把不能显示的图片换成占位说明，避免留下失效的图片链接。 */
 function replaceImages(fragment) {
   const images = Array.from(fragment.querySelectorAll('img'));
   for (const img of images) {
@@ -131,8 +107,7 @@ function sanitizeAnchor(anchor) {
   }
 }
 
-/** 兜底：若仍有 <img> 逃过预清洗（例如 marked 扩展注入），在此剥掉不可显示的 src；
- *  srcset/sizes 一律剥（R1：srcset 可绕过 src 白名单直接发外域 GET）。 */
+/** 清洗后再核对图片来源，并移除能覆盖 src 的响应式图片属性。 */
 function sanitizeImage(img) {
   img.removeAttribute('srcset');
   img.removeAttribute('sizes');
@@ -183,13 +158,8 @@ function keepCheckboxInputsOnly(root) {
   }
 }
 
-/** 资源属性总闸（R1 · 2026-10-20）：sanitize 之后统一扫一遍 DOM，不依赖「已知标签清单」。
- *  规则：① 媒体容器（video/audio/source/track）整棵移除，picture 解包只留 img；
- *        ② 所有元素剥 poster/srcset/sizes，非 img 元素一律剥 src；
- *        ③ img 的 src 只允许 data:image/{png,jpeg,gif,webp};base64 ≤2MB；
- *        ④ input 只保留 type=checkbox（任务列表），其余移除。
- *  为什么放在 sanitize 之后：DOMPurify 的 FORBID_TAGS 是显式清单，新标签/新属性会漏；
- *  这一层按「属性语义」收口，7 类载体之外再出现同类属性也逃不掉。 */
+/** 消毒器按标签过滤，新增标签也可能带资源属性。挂载前再按属性检查一次，
+ * 只允许限额内的内嵌图片，表单控件只保留任务列表复选框。 */
 function enforceResourcePolicy(root) {
   dropMediaContainers(root);
   stripResourceAttrs(root);
@@ -208,7 +178,7 @@ function installSanitizeHook(purifier) {
 
 const DATA_URI_RE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
 
-/** 文本成本：base64 图片负载不计（卡面 §13.2.3「文本与 base64 分开预算」）。 */
+/** 分段时单独计算文本长度，扣除 base64 图片。 */
 function textCost(text) {
   let cost = text.length;
   DATA_URI_RE.lastIndex = 0;
@@ -247,7 +217,7 @@ function inlineMarksOf(line) {
   return line.split('**').length - 1 + (line.split('](').length - 1);
 }
 
-/** 单行文本的强制切点：按内联标记预算（单行没有空行可用）。⛔ 不切在 surrogate 中间。 */
+/** 超长单行没有空行可分，按行内标记和字符上限切分，避开代理对中间的位置。 */
 function forceInlineBoundary(source, start, budget) {
   const target = Math.min(source.length, start + budget);
   let marks = 0;
@@ -297,7 +267,6 @@ function trackLine(st, line, lineEnd, sourceLength, source) {
   return inTable;
 }
 
-/** 消费一行并返回切点（-1 = 继续）。拆出以保持 findSegmentEnd 低复杂度。 */
 function consumeSegmentLine(st, line, lineEnd, sourceLength, source) {
   st.fence = fenceStateOf(line, st.fence);
   const blank = blankCut(st, line, lineEnd, sourceLength);
@@ -323,19 +292,13 @@ function scanSegment(source, start, limit) {
   return -1;
 }
 
-/**
- * 找一段的结束位置（R2 · B 方案；v0.2.1 结构预算）：
- *   · 优先空行边界（围栏内不算）；
- *   · 预算 = min(字符预算, 块/表格行/内联标记结构预算)；
- *   · 无空行时退到行边界；整段无换行 ⇒ 按内联标记/字符强制切；
- *   · 围栏内不切；单表过大时允许在行边界切开（UI 明示可能拆表）。
- */
+/** 优先在代码围栏外的空行分段。没有空行时允许按行拆表，超长单行再单独处理。 */
 function findSegmentEnd(source, start, budget) {
   const limit = Math.max(1024, budget | 0);
   const singleLine = source.indexOf('\n', start) < 0;
   if (singleLine) {
     const rest = source.slice(start).trim();
-    // 单张图片/链接是原子块（data URI 可能 >256KB）：切开只会把 URI 截断成裂图，不切。
+    // 图片和链接跨过分段边界时尽量整段保留，切开 data URI 会破坏图片。
     if (/^!?\[[^\]]*\]\([^)\n]*\)$/.test(rest)) return source.length;
   }
   const cut = scanSegment(source, start, limit);
@@ -344,7 +307,7 @@ function findSegmentEnd(source, start, budget) {
   return source.length;
 }
 
-/** F2：全量预扫引用式链接定义（跳过围栏），供每段注入（定义本身不产生可见输出）。 */
+/** 引用定义可能在后面的段落。预先收集围栏外的定义，供各段单独解析。 */
 function collectRefDefinitions(source) {
   const defs = [];
   let fence = null;
@@ -361,7 +324,6 @@ function collectRefDefinitions(source) {
   return defs.length ? defs.join('\n') + '\n' : '';
 }
 
-/** F2：分段处若落在列表/表格内，给 UI 一句限制说明（不是静默）。 */
 function splitNote(source, end) {
   // 只取切点两侧去空白后的相邻行，避免每次续渲染都把全文拆成行数组。
   const left = source.slice(0, end).trimEnd();
@@ -378,7 +340,7 @@ function humanSize(chars) {
   return chars + ' 字符';
 }
 
-/** 4 MB 原始总上限（裁决 §二.1）：超限即截断并明示（沿用旧提示语义）。 */
+/** 截断位置按 UTF-16 码元计算，不能拆开代理对。调用方根据 cut 显示截断提示。 */
 function truncateSource(source) {
   if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
   let end = MAX_SOURCE_CHARS;
@@ -387,7 +349,7 @@ function truncateSource(source) {
   return { text: source.slice(0, end), cut: true };
 }
 
-/** 渲染单个片段：marked → 预清洗图片 → sanitize → R1 资源总闸。 */
+/** 先处理图片，再清洗 HTML 并检查剩余资源属性。 */
 function renderSegmentHtml(segmentText, defsText) {
   const marked = markedApi();
   const purifier = purifyApi();
@@ -398,7 +360,7 @@ function renderSegmentHtml(segmentText, defsText) {
   const template = document.createElement('template');
   template.innerHTML = String(marked.parse(body, { gfm: true, breaks: false, async: false }));
   replaceImages(template.content);
-  // 直接对 DOM 片段消毒（RETURN_DOM_FRAGMENT）+ 在片段上跑总闸 ⇒ 少两次 serialize/parse（首屏预算内）。
+  // 直接在 DOM 片段上检查，省去中间的序列化和重新解析。
   const clean = purifier.sanitize(template.content, PURIFY_DOM_CONFIG);
   enforceResourcePolicy(clean);
   const holder = document.createElement('div');
@@ -434,19 +396,10 @@ export function renderMarkdown(text, opts) {
   return html;
 }
 
-/**
- * 把渲染结果挂到容器（同一次输入 ⇒ 同一段 HTML；不含实例态，A7）。
- * 大文本：首段 256 KB +「继续渲染」按需追加；⛔ 不静默丢内容。
- * @param {Element} el
- * @param {string} text
- * @param {{segmentChars?: number}} [opts]
- * @returns {string} 写入后的 innerHTML
- */
 function statusText(pos, total, note) {
   return '已渲染前 ' + humanSize(pos) + ' / 共 ' + humanSize(total) + (note || '');
 }
 
-/** 按钮文案（裁决 §三.2）：显示剩余量；耗尽时返回「已全部渲染」。 */
 function moreLabel(state) {
   const rest = state.source.length - state.pos;
   if (rest <= 0) return '已全部渲染';
@@ -500,6 +453,12 @@ function makeMoreControl(state) {
   return wrap;
 }
 
+/** 先挂载首段，剩余内容由继续渲染按钮逐段追加。原文超限时另行显示截断提示。
+ * @param {Element} el
+ * @param {string} text
+ * @param {{segmentChars?: number}} [opts]
+ * @returns {string} 初次挂载后的 innerHTML
+ */
 export function mountPreview(el, text, opts) {
   if (!el) throw new Error('mountPreview 需要容器元素');
   const raw = String(text == null ? '' : text);

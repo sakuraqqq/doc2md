@@ -1,25 +1,16 @@
-/* tools/verify-release-online.mjs —— 发布后回读：**线上产物 == 发布物？**
+/* 发布后回读（docs/RELEASE-CHECKLIST.md §3）。2026-10-05 发现 v0.1.10 首次部署被环境白名单拒绝。
+ * Release 已发布，CI 也通过了，线上却没更新。过了 19 天才发现。
  *
- * 为什么需要它（2026-10-05 真实故障）：
- *   v0.1.10 首轮 `deploy-pages` 被环境白名单拒 ⇒ **线上没更新**，而 Release 页已发、CI 全绿。
- *   当时「闭环回读」是**人肉偶然做的** —— 故障因此**19 天后才被发现**。
- *   ⇒ 本件把那一环**做成可复跑的一条命令**（发布流程见 docs/RELEASE-CHECKLIST.md §3）。
- *
- * ⭐⭐ 口径（**本件最重要的一条**）：
- *   「线上哈希」必须取【**原始字节**】—— `await (await fetch(url)).arrayBuffer()` → `Buffer` → SHA256。
- *   ⛔ **不得**用 `document.documentElement.outerHTML.length` 之类的【DOM 序列化长度】去比：
- *   两者口径不同（实测：DOM 序列化 136,723 char vs 发布物 137,867 B）⇒ 会得出一个【假的"不相等"】。
- *   ⇒ 本件输出里**显式标注两侧口径**。
- *
- * ⚠️ 为什么用 Node 的 `fetch` 而不是 `curl`：本仓沙箱内 `curl` 走 schannel **取不到 HTTPS 凭据**
- *   （`SEC_E_NO_CREDENTIALS`）；Node 自带 OpenSSL，不经 schannel。⛔ 不要用 `curl -k` 之类绕过。
+ * 用 fetch 读响应原始字节再算 SHA256。实测 DOM 序列化后是 136,723 个字符，
+ * 发布物是 137,867 B，比较这两个长度会误报。
+ * 沙箱里的 curl 经 schannel 报 SEC_E_NO_CREDENTIALS。用 Node 自带的 OpenSSL，保留证书校验。
  *
  * 用法：
  *   node tools/verify-release-online.mjs --expect <64位SHA256> [--expect-bytes N] [--url <url>]
  *   node tools/verify-release-online.mjs --from-release-md      # 从 docs/RELEASE.md 最新版节自动读期望值
  *   node tools/verify-release-online.mjs --expect <错的哈希>     # 负例：应红
  *
- * 退出码：0 = 相等（绿）· 1 = **不相等（如实报红，⛔ 不许报绿）** · 2 = 无法判定（网络/参数）
+ * 退出码 0 表示相同，1 表示不一致，2 表示网络或参数问题导致无法判定。
  */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';

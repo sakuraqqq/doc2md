@@ -11,17 +11,12 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
 
-    // 卡 008 / A7：把直接写在原生工程里的插件注册进桥 —— 注册后 runtime 会把它导出为
-    // window.Capacitor.Plugins.Doc2mdNative，Web 侧无需打包任何东西（index.html 一字不动）。
-    //
-    // 卡 057：
-    //  A4 SplashScreen.installSplashScreen(this) **必须在 super.onCreate() 之前**（官方要求）；
-    //     之后由 postSplashScreenTheme 把主题切到 @style/AppTheme。
-    //  A5 EdgeToEdge.enable(this) 在 setContentView（由 super.onCreate 完成）**之前**调用，
-    //     系统栏透明 + insets 分发给 WebView；Web 侧值由 SystemBars(insetsHandling=css) 注入。
+    // AndroidX 要求在 super.onCreate 前安装启动屏，随后由 postSplashScreenTheme 切回应用主题。
+    // 父类创建视图前启用 EdgeToEdge，便于 SystemBars 将系统栏边距传给 WebView。
+    // 在桥初始化前注册 Doc2mdNativePlugin，供网页调用。
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // 卡 057 / A3 的取证点：系统切深浅色时 Activity **不得重建** ⇒ logcat 里 onCreate 只应出现一次。
+        // 切换深浅色时检查日志，onCreate 应只出现一次。
         Log.i("Doc2mdShell", "onCreate savedInstanceState=" + (savedInstanceState == null ? "null" : "non-null"));
         SplashScreen.installSplashScreen(this);
         EdgeToEdge.enable(this);
@@ -29,7 +24,7 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
     }
 
-    // 卡 057 / A3 取证：manifest 声明了 configChanges=...|uiMode ⇒ 系统切深浅色时这里应被调用、Activity 不重建。
+    // manifest 的 configChanges 包含 uiMode，切换深浅色时由这里通知网页，无需重建 Activity。
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);

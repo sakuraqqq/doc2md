@@ -1,27 +1,17 @@
-/* apk-artifact-check.mjs —— G1「产物同源」守卫（卡 012 · 2026-09-21）
+/* apk-artifact-check.mjs —— G1「产物同源」守卫（2026-09-21）
  *
- * 为什么需要它：卡 011 第三轮的真机验收里，我**手工**从 APK 里解出 `assets/public/index.html`、
- * 再与仓库 `index.html` 比字节 + SHA256（回执 §十四）—— 那次确实证明了「APK 里跑的确实是仓库的
- * 代码」，但**做完就丢**：下一轮谁改了 `src/` 却忘了 `npm run build` + `npx cap sync android` +
- * 重出 APK，**没有任何东西会红**。⭐ 本守卫就是把那次手工动作**变成机器检查**。
+ * 真机验收时曾手工解包比对。漏跑 build、cap sync 或重新打包，都可能让 APK 仍带着旧网页。
+ * 因此直接从 APK 读 assets/public/index.html，与仓库 index.html 比字节和 SHA256。
+ * 工作区 android/app/src/main/assets/public/ 不入库，也不保证和已打包的内容相同。
+ * 同时检查原生文件清单和包体大小，见 checkBinaryGates。
  *
- * 判据（卡面 A1 / A2）：
- *   · 给 APK 路径 ⇒ 从 **APK 内**解出 `assets/public/index.html` ⇒ 与仓库 `index.html` 比
- *     **字节 + SHA256** ⇒ 一致 exit 0 并打印两侧值；不一致 ⇒ exit 1 + 点明差异。
- *     ⚠️ **必须从 APK 里读**，不能从工作树读：`android/app/src/main/assets/public/` **不入库**
- *     （被 `android/.gitignore` 忽略）⇒ 那份产物**只存在于 APK 里**。
- *   · 不给 APK / 路径不存在 ⇒ **不得 exit 0**：打印「未验」并 exit **2**。
- *     ⭐ 这是防「它自己变成又一个静默」（`AGENTS.md` §3 门禁纪律 1：**可跳过 = 会静默**）——
- *     现成反例就在本仓：组 Y2/Y3 因缺大夹具走 `t.skip`，**CI 上从不执行**。
- *
- * 三态退出码（**故意是三个值**）：0 = 同源（通过）· 1 = 不同源（真红）· 2 = **未验**（不是通过）
+ * 退出码 0 表示通过，1 表示检查失败。没给 APK 或路径不存在时返回 2，明确标记「未验」。
  *
  * 用法：
  *   node tools/apk-artifact-check.mjs android/app/build/outputs/apk/debug/app-debug.apk
  *   node tools/apk-artifact-check.mjs                    # ⇒ exit 2 +「未验」
  *
- * 复用：ZIP 读走 `tests/lib/zipio.mjs` 的 `readZip`（零依赖）—— `tools/measure-xlsx-peak.mjs`
- *   已先例性地从 `tests/lib/` 引库，本文件不是新方向；也因此**不重复实现一份 zip 解析**。
+ * 与测试共用 tests/lib/zipio.mjs 的 readZip，无需另写 ZIP 解析器。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,12 +22,12 @@ import { readZip } from '../tests/lib/zipio.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** APK 内 Web 产物的固定路径（`capacitor.config.json` 的 `webDir: "www"` ⇒ `assets/public/`） */
 export const APK_ENTRY = 'assets/public/index.html';
-/** 卡 098 A4：包内 `lib/**` 与 `assets/ocr/**` 逐项冻结基线（基于 `main@d4f4ad2` 干净 release APK：0 条目）。
+/** 包内 `lib/**` 与 `assets/ocr/**` 逐项冻结基线（基于 `main@d4f4ad2` 干净 release APK：0 条目）。
  *  任何多出/缺少的条目或 size 漂移均判 mismatch（挡住本机残留 .so/.ort 与依赖悄悄带进新原生库）。 */
 export const FROZEN_NATIVE_ENTRIES = Object.freeze({});
-/** 卡 098 A4：release APK 体积硬上限 = 25 MB（26,214,400 B） */
+/** release APK 体积硬上限 = 25 MB（26,214,400 B） */
 export const MAX_RELEASE_APK_BYTES = 25 * 1024 * 1024;
-/** 三态退出码 —— ⚠️ **「未验」必须区别于「通过」**（卡面 A2），别把两者并成 0 */
+/** 未验证有独立退出码，只有验证通过才返回 0。 */
 export const EXIT = { PASS: 0, MISMATCH: 1, UNVERIFIED: 2 };
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex').toUpperCase();
@@ -77,7 +67,7 @@ function formatWhitelistWhy(extra, missing, sizeChanged) {
   return parts.join('；');
 }
 
-/** 卡 098 A4：校验包内 `lib/**` 与 `assets/ocr/**` 条目 + 每项 size 是否与冻结基线逐项一致 */
+/** 校验包内 `lib/**` 与 `assets/ocr/**` 条目 + 每项 size 是否与冻结基线逐项一致 */
 export function checkNativeWhitelist(entries, frozen = FROZEN_NATIVE_ENTRIES) {
   const actual = new Map(entries.filter((e) => isWatchedNative(e.name)).map((e) => [e.name, e.data.length]));
   const extra = [];

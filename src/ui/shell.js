@@ -1,4 +1,3 @@
-/* src/ui/shell.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { diagBoot } from './diag.js';
 import { $, mdViewer, searchPage } from './dom.js';
 import { closeClearDialog, closeSearchPage, filesEls, initHistoryUI, paintSearchButton, paintSearchSummary, paintSessionResult, recordHistory, refreshFilesPanel, saveSummary, searchRecordButton, shareMimeOf, showingResultSearch } from './files.js';
@@ -65,7 +64,7 @@ function initShell() {
   applyTheme(storedTheme(), false);
   activateTab('convert', { instantMarker: true });
 }
-/* 装配跨模块无环钩子（零新增函数，仅供子模块解耦互调） */
+// 在入口连接模块间的回调，避免循环导入。
 uiState.activateTab = activateTab;
 uiState.closeRowMenu = closeRowMenu;
 uiState.closeSearchPage = closeSearchPage;

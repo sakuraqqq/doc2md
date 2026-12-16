@@ -66,8 +66,7 @@ function walkFiles(dir, exts, out) {
 }
 
 /* ---------- 只看仓库文件（2026-09-09）----------
- * metrics 扫 src/ + tools/ 整目录，会把 .gitignore 里的私有脚本（如 tools/gen-copyright.mjs、
- * tools/_verify-clean.mjs）一并计入 → 本地数字与 CI（干净检出）不一致。
+ * 直接扫描整个目录会把本地被 .gitignore 排除的私有脚本一并计入，导致本地结果与 CI 不一致。
  * 这里按 .gitignore 的「精确路径」与「目录前缀」两类条目过滤（glob 型条目如 *.log 不涉及扫描目标）。
  */
 function loadIgnoreFilter(rootDir = ROOT) {
@@ -239,9 +238,8 @@ function analyzeTargets(rootDir, targets) {
   return { funcs, parseErrors };
 }
 
-/* ---------- jscpd 重复率（B131：四类失败全部 fail-closed，绝不沿用旧报告） ----------
- * 口径（2026-09-10 拍板）：只度量 src/ + tools/ —— **tests/ 排除**（契约测试各组的
- * 浏览器/服务器样板天然重复，不代表产品代码债）。 */
+/* jscpd 只计算 src/ 和 tools/（2026-09-10）。契约测试共用大量浏览器和服务器样板，计入会抬高重复率。
+ * 本次度量失败就报错，不能拿上一次的报告顶替（B131）。 */
 function collectJscpdIgnored(rootDir, dirs, isIgnored) {
   const ignored = dirs
     .filter((d) => fs.existsSync(d))

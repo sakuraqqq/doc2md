@@ -1,18 +1,11 @@
-/* android-permission-audit.mjs —— G2「权限面」守卫（卡 012 · 2026-09-21）
+/* android-permission-audit.mjs —— G2「权限面」守卫（2026-09-21）
  *
- * 为什么需要它：`android/` 那边**断言数为 0** ⇒ 改什么都不会红（`AGENTS.md` §3 门禁纪律 1 的
- * 更彻底版）。权限是最该先钉住的一格：**声明了 `INTERNET` 却没人知道为什么**这种事，
- * 只有"登记 + 比对"能防住 —— 而它恰好与产品红线「**零外发**」直接相关。
+ * Android 最初没有断言，新增 INTERNET 等权限也不会触发检查。现在按源码清单逐项核对。
+ * android/app/src/main/AndroidManifest.xml 的 uses-permission 必须与 docs/android-permissions.json 一致。
+ * 权限增减、改名、缺少 reason 或找不到 manifest 都以 1 退出。
  *
- * 判据（卡面 A3 / A4）：
- *   · 解析 `android/app/src/main/AndroidManifest.xml` 的 `<uses-permission>` **全集**
- *     ⇒ 与登记清单 `docs/android-permissions.json` **逐条比对** ⇒ **多 / 少 / 改名 ⇒ exit 1**。
- *   · 登记项**必须带「为什么需要」**（`reason` 非空）⇒ 缺理由也是红（防"加了权限没人知道为什么"）。
- *   · ⚠️ **manifest 不存在 ⇒ 红**（不是跳过）：被守的东西没了，守卫不能装作没事。
- *   ⚠️ 只管**源码 manifest** —— 合并后的 manifest（`build/intermediates/...`）需要构建产物，
- *      **CI 里没有**（用户 2026-09-21 拍板：不在 CI 装 SDK、不构建 APK）⇒ 自动合并进来的
- *      权限（如 androidx 的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`）**登记在
- *      `autoMerged` 段里、只作说明、不参与门禁**（见回执 §「只报不改」项）。
+ * tests.yml 不构建 APK，拿不到合并后的 manifest。依赖自动合入的权限
+ * （如 androidx 的 DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION）只在 autoMerged 中说明。
  *
  * 用法：
  *   node tools/android-permission-audit.mjs

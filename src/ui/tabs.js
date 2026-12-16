@@ -1,4 +1,3 @@
-/* src/ui/tabs.js —— 由 src/ui.js 结构拆分（卡 092 · 零行为改动） */
 import { actionSheet, mdViewer, navEl, searchPage } from './dom.js';
 import { prefersReducedMotion } from './fmt.js';
 import { isNativeRuntime } from './native.js';
@@ -43,15 +42,13 @@ function prepareMarkerTransition(marker, instant, settling) {
   if (instant) {
     clearMarkerSettling(marker);
     marker.classList.add('instant');
-    marker.getBoundingClientRect(); // 冲刷样式：本帧就落在新位置，不播过渡
+    marker.getBoundingClientRect();
     return;
   }
   if (settling) startMarkerSettling(marker);
   else clearMarkerSettling(marker);
 }
-/** 卡 068 · A5：单枚胶囊横移 —— 宽度与位移按当前 Tab 实测（不依赖固定等分）。
- *  卡 070 · R3：拖拽期由 swipe 代码直接写 transform（.dragging 关过渡）。
- *  卡 090 · A5（B118）：滑动松手临时挂 .settling（无过冲），保留点击切 Tab 原有弹簧曲线不动。 */
+/** 指示器宽度和位置取自当前标签，不能假定标签等宽。拖动时关闭过渡，松手时避免过冲。 */
 function updateNavMarker(target, instant = false, settling = false) {
   const marker = document.getElementById('navMarker');
   if (!navEl || !marker || !target) return;
@@ -67,12 +64,11 @@ const PANEL_LEAVE_KEYS = ['position', 'top', 'right', 'bottom', 'left', 'width',
 function clearPanelOverride(panel) {
   for (const k of PANEL_LEAVE_KEYS) panel.style[k] = '';
 }
-/** 在**任何布局改动之前**快照：rect + display。 */
 function snapshotPanel(panel) {
   const r = panel.getBoundingClientRect();
   return { top: r.top, left: r.left, width: r.width, height: r.height, display: getComputedStyle(panel).display };
 }
-/** 当前实际不透明度（退场从这一帧起播，不能再恒从 1 起 —— 快切会跳亮）。 */
+/** 快速切换时从面板当前的不透明度开始退场，避免突然变亮。 */
 function panelOpacity(panel) {
   const v = parseFloat(getComputedStyle(panel).opacity);
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1;
@@ -80,18 +76,16 @@ function panelOpacity(panel) {
 function finishLeave(panel) {
   leaveDeadline.delete(panel);
   panel.classList.remove('leaving');
-  /* 先隐藏再清内联：WAAPI 结束后底层 opacity 会回弹到 1，清样式前必须已经不可见 */
+  // 先隐藏面板再清理样式，避免动画结束时短暂恢复为不透明。
   panel.setAttribute('hidden', '');
   clearPanelOverride(panel);
   panel.style.opacity = '';
 }
-/** Material fade-through（DD-21）：旧页 90ms 淡出，新页等旧页退场后再 210ms 淡入。
- *  退场层只留 fixed 几何，动画只动透明度。
- *  ⚠️ 不缩放整块面板：面板里 `#dropzone` 是 fixed，transform 会把它变成相对面板定位而跳位。 */
 const ENTER_MS = 210;
 const LEAVE_MS = 90;
 /** 每次退场的结束时刻；快切时新面板只等剩余退场时间，避免多等一个完整 90ms 出现空档。 */
 const leaveDeadline = new WeakMap();
+// 面板进出动画只改变 opacity。加上 transform 会让固定定位的 #dropzone 改为相对面板定位。
 function enterPanel(panel, reduce, delay = 0) {
   const wasVisible = !panel.hidden && !panel.classList.contains('leaving');
   const from = wasVisible ? panelOpacity(panel) : 0;
@@ -103,7 +97,7 @@ function enterPanel(panel, reduce, delay = 0) {
   panel.removeAttribute('hidden');
   panel.inert = false;
   if (reduce || typeof panel.animate !== 'function') return;
-  /* 已完整在场（重复点当前 Tab）⇒ 不重播淡入，避免整页闪一下 */
+  // 重复点击当前标签不重播入场动画。
   if (from >= 0.999) return;
   panel.style.opacity = String(from);
   const anim = panel.animate([{ opacity: from }, { opacity: 1 }], {
@@ -114,12 +108,9 @@ function enterPanel(panel, reduce, delay = 0) {
     clearPanelOverride(panel);
   };
 }
-/** 卡 068 · A5：旧面板退场（90ms 透明度）
- *  ⚠️ 不能只加 `.leaving`：去掉 `.active` 会先触发重排，旧面板以新布局闪一下。
- *  ⚠️ rect 必须由调用方在**新面板入场之前**快照 —— 否则新面板在上方时会把旧面板推下去。
- *  做法：退场期 `position:fixed` + 快照 rect 钉在视口原位，结束再清。 */
+/** 先固定退场面板原来的位置，使它脱离文档流，避免新面板插入时把它推走。 */
 function leavePanel(panel, reduce, snap = snapshotPanel(panel)) {
-  /* 已在退场的面板不重启：二次起播会从 1 跳亮（快切实测 0.19→1.00） */
+  // 正在退场的面板沿用原动画，重新起播会突然变亮。
   if (panel.classList.contains('leaving')) return;
   const from = panelOpacity(panel);
   panel.classList.remove('active');
@@ -143,7 +134,7 @@ function leavePanel(panel, reduce, snap = snapshotPanel(panel)) {
   panel.style.transform = 'none';
   panel.style.zIndex = '1';
   panel.style.opacity = String(from);
-  /* 还没显出来的面板（等待入场的 90ms 窗口）直接收起，避免 0→1 闪亮 */
+  // 等待入场的面板还不可见，直接收起即可。
   if (from <= 0.001) {
     finishLeave(panel);
     return;
@@ -157,8 +148,7 @@ function leavePanel(panel, reduce, snap = snapshotPanel(panel)) {
     finishLeave(panel);
   };
 }
-/** 同步 aria/tabindex，并把「要入场的面板 / 要退场的面板（含退场前快照）」分桶。 */
-/** 中断 = 新的退场调度：入场只等还在退场的面板剩余时间，不再固定等满 90ms。 */
+/** 快速切换时只等待尚未结束的退场时间。 */
 function remainingLeaveDelay(reduce) {
   if (reduce) return 0;
   const now = performance.now();
@@ -169,6 +159,7 @@ function remainingLeaveDelay(reduce) {
   }
   return Math.max(0, Math.min(LEAVE_MS, delay));
 }
+/** 同步选中状态和键盘焦点顺序，收集要显示的面板和离场前的布局快照。 */
 function collectTabPanels(target) {
   const toEnter = [];
   const toLeave = [];
@@ -185,42 +176,38 @@ function collectTabPanels(target) {
   }
   return { toEnter, toLeave };
 }
-/** aria-selected / tabindex / 面板 active+hidden 三处同步（A2 的可判面）
- * 卡 068 · A5：Material fade-through —— 旧面板 90ms 退场（fixed 锁原位），
- *   结束后新面板 210ms 入场；减少动态效果时即时切换。
- *   退场层只是视觉副本 —— 不拦截点击（pointer-events:none）。
- *   ⚠️ 必须**先快照/退场、后入场**，否则新面板插入上方会推动旧面板的 rect。 */
+/** 先保存旧面板的位置并安排退场，再显示新面板。减弱动态效果时直接切换。 */
 function syncTabButtons(target, opts = {}) {
   const reduce = prefersReducedMotion();
   const targetPanel = panelOf(target);
   const { toEnter, toLeave } = collectTabPanels(target);
-  /* 目标已在场且没有要退场的面板 ⇒ 只同步 aria，不再重播过渡（重复点当前 Tab） */
+  // 已在当前页面时只更新状态，避免重复淡入。
   const home = targetPanel && targetPanel.classList.contains('active') && !targetPanel.hidden &&
     !targetPanel.classList.contains('leaving') && toLeave.length === 0;
   for (const { panel, snap } of toLeave) leavePanel(panel, reduce, snap);
   if (!home) for (const panel of toEnter) enterPanel(panel, reduce, remainingLeaveDelay(reduce));
   updateNavMarker(target, Boolean(opts.instantMarker), Boolean(opts.settlingMarker));
 }
-/** 卡 060：进「文件」页才刷新历史（读盘 + 核验 uri）；离开时退出搜索并清关键词（A8）。 */
+/** 切页后更新搜索入口。进入文件页时刷新历史，当前页不是转换页时关闭行菜单。 */
 function afterTabChange(active) {
   if (active === 'files') uiState.refreshFilesPanel().catch(() => {});
   if (active !== 'convert') uiState.closeRowMenu();
   /* 搜索入口的显隐跟着 Tab 走（文件页常显 / 转换页有结果才给） */
   uiState.paintSearchButton(uiState.filesEls());
 }
-/** 切到某个 Tab */
 export function activateTab(name, opts = {}) {
   const tabs = tabButtons();
   if (!tabs.length) return null;
   const target = tabs.find((t) => t.dataset.tab === name) || tabs[0];
   const active = target.dataset.tab || null;
   if (active !== uiState.activeTabName) {
+    // 切换页面时退出搜索并清空关键词。
     uiState.closeSearchPage();
     clearErrorStatus();
   }
   syncTabButtons(target, opts);
   uiState.activeTabName = active;
-  /* 星图（fixed 背景层）只在「转换」显示：body[data-tab] 供 CSS 判断（卡 065 真机反馈） */
+  // 各页通过 data-tab 调整光晕、星点、底部遮罩高度和内容区底部留白。
   document.body.dataset.tab = active || 'convert';
   afterTabChange(active);
   return active;
@@ -238,7 +225,7 @@ function jumpTab(index) {
   t.focus();
   activateTab(t.dataset.tab);
 }
-/** 底部导航的键盘导航（←/→/↑/↓ 走相邻，Home/End 走首尾）—— WAI-ARIA tabs 的自动激活式 */
+/** 方向键切换到相邻标签，Home 和 End 跳到首尾，焦点移入时直接激活。 */
 function onNavKey(e) {
   const k = e.key;
   const next = k === 'ArrowRight' || k === 'ArrowDown';
@@ -254,18 +241,13 @@ export function initTabs() {
     t.addEventListener('click', () => activateTab(t.dataset.tab));
   }
   if (navEl) navEl.addEventListener('keydown', onNavKey);
-  /* 卡 068 · A5：首帧与视口变化时重算胶囊（字体/安全区/横竖屏都会改变 Tab 宽度） */
+  /* 首帧与视口变化时重算胶囊（字体/安全区/横竖屏都会改变 Tab 宽度） */
   const syncMarker = () => updateNavMarker(tabButtons().find((t) => t.getAttribute('aria-selected') === 'true'));
   if (typeof window !== 'undefined') {
     requestAnimationFrame(syncMarker);
     window.addEventListener('resize', syncMarker);
   }
 }
-/* ── 卡 070 · R2：左右滑动切 Tab ─────────────────────────────────────────────
- * 成熟做法（Swiper / ViewPager2 / WebKit bug 203335）：方向锁不因一次纵向抖动就放弃；
- * 横向锁定后胶囊**朝目标 Tab** 跟手（与 content offset 同向，⛔ 不是 1:1 跟手指 ——
- * 后者会先反向再回弹，真机实测被判成 bug）。松手判定 = 距离 >30% 宽 或快速轻扫。
- * 排除：输入框/文本域、预览层、搜索页、对话框、行菜单、导航栏本身、横向滚动容器。 */
 const SWIPE_LOCK_PX = 10;
 const SWIPE_RELOCK_PX = 24;
 const SWIPE_AXIS_RATIO = 1.2;
@@ -314,6 +296,7 @@ function swipeTargetFor(dx) {
   const target = Math.max(0, Math.min(tabs.length - 1, idx + dir));
   return { tabs, current, idx, target, dir };
 }
+// 胶囊在相邻标签之间跟手移动，到导航两端后减小位移并限制拉伸，松手时再回弹。
 const MARKER_EDGE_PAD = 2;
 const MARKER_RUBBER_RATIO = 0.15;
 const MARKER_JELLY_DIST = 60;
@@ -379,7 +362,7 @@ function followSwipe(dx) {
   marker.style.transform = 'translateX(' + clamped.x + 'px)' + scale;
 }
 function onSwipeStart(e) {
-  /* 新手势 ⇒ 上一条滑动的点击抑制立即失效：滑完立刻点 Tab 不能被吞 */
+  // 新手势开始后不能再拦截上一次滑动产生的点击，否则滑完立即点标签会失效。
   swipeSuppressUntil = 0;
   if (e.touches.length !== 1) return;
   if (swipeBlocked(e.target)) return;
@@ -396,7 +379,7 @@ function isHorizontalSwipe(ax, ay) {
 function isVerticalSwipe(ax, ay) {
   return ay >= 12 && ay > ax * SWIPE_AXIS_RATIO;
 }
-/** 每次 touchmove 重算轴向：横向锁定不是一次性置位；纵向占优立即让位给原生滚动。 */
+/** 斜向拖动可能中途转向，每次移动都重新判断主轴。 */
 function swipeAxisFor(s, dx, dy) {
   const ax = Math.abs(dx);
   const ay = Math.abs(dy);
@@ -425,7 +408,7 @@ function trackSwipe(s, x) {
   s.samples.push({ t: now, x });
   while (s.samples.length && now - s.samples[0].t > SWIPE_SAMPLE_KEEP_MS) s.samples.shift();
 }
-/** 松手速度只用最近 100ms 的采样；手指停住后按 0 算（AndroidX VelocityTracker 同窗口）。 */
+/** 只取松手前 100ms 的采样，停住后不能沿用此前快速滑动的速度。 */
 function swipeVelocity(s, now) {
   const recent = s.samples.filter((p) => now - p.t <= SWIPE_VELOCITY_MS);
   if (recent.length < 2) return 0;
@@ -459,7 +442,6 @@ function onSwipeMove(e) {
     swipeManualScroll(s, dy);
     return;
   }
-  /* 不 preventDefault：touch-action:auto 交给浏览器；斜向转纵时原生滚动不被本手势掐死。 */
   trackSwipe(s, t.clientX);
   if (Math.abs(dx) > 12) swipeSuppressUntil = performance.now() + SWIPE_CLICK_GUARD_MS;
   followSwipe(dx);
@@ -468,7 +450,7 @@ function swipeShouldCommit(dx, v) {
   const dist = Math.abs(dx);
   return dist > window.innerWidth * SWIPE_COMMIT_RATIO || (Math.abs(v) > SWIPE_FLICK_V && dist > 20);
 }
-/** 松手用**结束事件**的坐标，不用最后一条 MOVE；近对角转向按最终比例重判。 */
+/** 松手位置以结束事件为准，最后一次移动事件可能已被浏览器合并。 */
 function swipeFinalPoint(e, s) {
   const touches = e && e.changedTouches ? [...e.changedTouches] : [];
   const t = touches.find((point) => point.identifier === s.id);
@@ -504,7 +486,7 @@ function endSwipe(allowCommit, endEvent) {
   s.dy = dy;
   s.x = end.x;
   s.samples.push({ t: now, x: end.x });
-  /* 松手判定用**结束事件**的当前位移/速度；停住 950ms 后旧速度不再算数 */
+  // 位移和速度都按松手时的状态判定，停住后不沿用旧速度。
   const horizontal = Math.abs(dx) >= SWIPE_LOCK_PX && Math.abs(dx) > Math.abs(dy) * 1.1;
   if (!horizontal) swipeSuppressUntil = 0;
   const t = swipeCommitTarget(dx, dy, allowCommit);
@@ -539,16 +521,15 @@ function suppressClickAfterSwipe(e) {
   e.stopPropagation();
 }
 export function initSwipe() {
-  /* 卡 071：浏览器保留系统横扫导航，应用切 Tab 仅点击；横滑只在原生壳接管。 */
+  // 只在原生壳里接管横滑，浏览器保留系统导航手势。
   if (typeof document === 'undefined' || !isNativeRuntime()) return;
-  /* Touch Events + 全程 passive：纵向滚动交给浏览器（.tabpanel 的 touch-action:auto）。
-   * 不做 preventDefault ⇒ 斜向拖/长按选择都不会被本手势掐死。 */
+  // 面板使用 touch-action: manipulation。触摸开始和移动采用被动监听，保留纵向滚动和长按选择。
   document.addEventListener('touchstart', onSwipeStart, { passive: true });
   document.addEventListener('touchmove', onSwipeMove, { passive: true });
   document.addEventListener('touchend', onSwipeEnd);
   document.addEventListener('touchcancel', onSwipeCancel);
   document.addEventListener('click', suppressClickAfterSwipe, true);
-  /* 非触摸的新输入不继承上一条触摸滑动的点击抑制 */
+  // 鼠标和键盘输入不继承触摸滑动的点击抑制。
   document.addEventListener('pointerdown', (ev) => { if (ev.pointerType !== 'touch') swipeSuppressUntil = 0; }, { passive: true });
   document.addEventListener('keydown', () => { swipeSuppressUntil = 0; }, true);
 }

@@ -8,7 +8,7 @@ const pending = new Set();
 let config = null;
 let lastTrigger = null;
 
-// 卡 102 · B138：静态服务商预设（拆 scheme/host/path 避免源码出现裸 https:// 触发 H2 守卫；纯本地填充、零联网）
+// 预设只填充配置，不发起请求。拆开地址各部分，避免静态检查把预设误判为外发。
 export const BYO_PRESETS = Object.freeze([
   { id: 'custom', label: '自定义', scheme: '', host: '', path: '', model: '' },
   { id: 'deepseek', label: 'DeepSeek', scheme: 'https', host: 'api.deepseek.com', path: '', model: 'deepseek-flash' },
@@ -66,6 +66,7 @@ function syncPresetUi(id) {
   }
 }
 
+// 明文 HTTP 只允许回环、私网、运营商共享地址和链路本地地址，其他主机须用 HTTPS。
 function localAddress(host) {
   if (host.startsWith('[')) return host === '[::1]' || /^\[(?:fe[89ab]|f[cd][\da-f])[\da-f]:/.test(host);
   if (!/^\d+\.\d+\.\d+\.\d+$/.test(host)) return false;
@@ -80,7 +81,8 @@ function localV4(host) {
   return (a === 192 && b === 168) || (a === 169 && b === 254);
 }
 
-// URL 会把整数、十六进制、八进制和短 IPv4 自动改写为点分地址，须对照原始主机。
+// URL 会把整数、十六进制等写法改写成点分地址，须对照原始主机。
+// 拒绝带用户信息、百分号编码或 IPv4 映射的 IPv6 地址，避免同一地址有多种解释。
 function validAuthority(authority, host) {
   if (!authority || /[@%]/.test(authority)) return false;
   if (host.startsWith('[')) return !host.startsWith('[::ffff:') && !authority.includes('.');
