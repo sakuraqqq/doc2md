@@ -193,6 +193,14 @@ const RULES = [
     ignore: ignoreSigningPassword,
     fix: '改用环境变量或未入库的 keystore.properties 读取，绝不硬编码明文口令',
   },
+  {
+    // 内部合规类目属于私档信息：只写中性表述，类目词不进任何公开文本（2026-12-16 发布说明事故）。
+    // 关键词运行时拼接：本文件也被 selfCleanCheck 扫描，整串字面量会自命中。
+    id: 'softreg-term',
+    desc: '内部合规类目措辞（公开文档 / 说明只写中性表述）',
+    find: new RegExp('软' + '著' + '|' + '软件' + '著作权', 'g'),
+    fix: '删去该词，改为中性表述（如「源码注释重构与整理」）；细节只留在私档',
+  },
 ]
 
 /** --explain：只输出命中值的**掩码形状**与**哈希**，用于判断"真泄漏还是误报"。仍不回显原文。 */
@@ -470,6 +478,8 @@ const POSITIVE = [
   ['signing-password', J('store', 'Password "', 'synthetic-dsl-pass', '"')],
   ['signing-password', J('store', 'Password=', 'synthetic-prop-pass')],
   ['signing-password', J('"', 'key', 'Password": "', 'synthetic-json-pass', '"')],
+  ['softreg-term', J('发布说明里写「先准备', '软', '著', '材料」')],
+  ['softreg-term', J('本作品已申请', '软件', '著作权', '登记')],
 ]
 const PATH_POSITIVE = [
   'android/synth.jks',
@@ -508,6 +518,8 @@ const NEGATIVE = [
   ['signing-password', 'keyPassword = System.getenv("DOC2MD_KEY_PASSWORD")'],
   ['signing-password', 'storePassword=<…>'],
   ['signing-password', 'storePassword = "${DOC2MD_KEYSTORE_PASSWORD}"'],
+  ['softreg-term', '许可证要求保留版权与著作权声明'],
+  ['softreg-term', '软件的著作权归属以 LICENSE 为准'],
 ]
 
 /** 跑一组用例（正例 = 必须命中 / 白名单 = 必须不命中），返回**不合格条数** */

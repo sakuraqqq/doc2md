@@ -258,6 +258,22 @@ ok(
   g.status === 0,
   `status=${g.status} ${g.stderr.trim().slice(0, 160)}`
 );
+/* ---------- privacy-gate：内部合规类目词（2026-12-16 发布说明事故的回归锁） ---------- */
+// 词本身在门禁的规则里；这里用运行时拼接，避免守门脚本自己撞上新增行扫描。
+const SOFTREG_WORDS = [['软', '著'].join(''), ['软件', '著作权'].join('')];
+for (const w of SOFTREG_WORDS) {
+  fs.writeFileSync(path.join(NEG_DIR, 'note.md'), `这行提到了${w}，必须被拦。\n`, 'utf8');
+  gitIn('add', '-A');
+  gitIn('commit', '-q', '--no-verify', '-m', 'add-softreg-term');
+  g = runGate('HEAD~1..HEAD');
+  const termText = `${g.stdout}${g.stderr}`;
+  ok(
+    `privacy-gate softreg 负例：新增行出现内部合规类目词必红且不回显（${w.length} 字）`,
+    g.status === 1 && /\[softreg-term\]/.test(termText) && !termText.includes(w),
+    `status=${g.status} ${termText.trim().slice(0, 160)}`
+  );
+}
+
 fs.rmSync(NEG_DIR, { recursive: true, force: true });
 
 /* ---------- metrics：B131 fail-closed + B103 报告稳定化自测 ---------- */
