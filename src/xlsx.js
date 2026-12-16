@@ -1,4 +1,5 @@
-// 随附的库没有导出 readSheetNames，表名和顺序从 xl/workbook.xml 读取。
+// 通过 ZIP 中央目录和 workbook/rels 定位工作表，流式解析工作表与共享字符串；
+// 失败时回退随附库，并记录截断与降级风险。
 
 import { gfmTable } from './gfm-table.js';
 
@@ -517,7 +518,7 @@ function sigDigitsOf(literal) {
   while (b > a && digits[b - 1] === '0') b--;
   return b - a;
 }
-// Excel 可能把 34.2 存成 34.200000000000003。仅对带小数点且超过 15 位有效数字的有限数值修整尾差。
+// Excel 可能把 34.2 存成 34.200000000000003。仅对带小数点且超过 15 位有效数字的有限数值，按 15 位有效数字修整尾差。
 // 长整数保留原文，转成 Number 可能丢失精度。
 function formatNumericLiteral(lit) {
   const sig = sigDigitsOf(lit);

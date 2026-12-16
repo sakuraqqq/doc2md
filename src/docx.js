@@ -1,5 +1,5 @@
-// mammoth 先把 DOCX 转为 HTML，再交给共享转换器输出 Markdown。
-// 公式先用占位符保留位置，图片单独放进 meta.assets，导出时再决定是否内嵌。
+// 先解析 word/document.xml，处理双删除线、图片元数据和公式占位；
+// 支持的 OMML 结构转换为 LaTeX，不支持的公式保留原文并告警，再交由 mammoth 转 HTML 和 htmlToMarkdown 输出 Markdown。
 import { htmlToMarkdown } from './html2md.js';
 
 // 这些 URI 是 XML 命名空间标识，不发起请求。分段书写以免静态扫描误报。

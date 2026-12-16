@@ -140,7 +140,8 @@ function asciiWordEdge(prev, r, text) {
     !/ $/.test(text) && !/^ /.test(r.str);
 }
 
-/** 相邻两个 CJK 字符之间不补空格，中英文交界仍按间距判断。前段末尾或后段开头已有空格时不再补。 */
+/** 间距超过较大字号的 1/3，或英文词边界存在正间距时补空格；
+ * 相邻 CJK 字符不补，前后已有空格不再重复添加。 */
 function needsSpace(prev, r, text) {
   if (isCjkChar(prev.str.slice(-1)) && isCjkChar(r.str.slice(0, 1))) return false;
   const ruleA = r.x - (prev.x + prev.w) > Math.max(prev.fontSize, r.fontSize) / 3;

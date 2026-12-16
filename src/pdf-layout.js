@@ -1,7 +1,8 @@
 /** @typedef {{id:number, y:number, x0:number, x1:number, runs:Array}} LayoutLine */
 /** @typedef {{kind:'single'|'double'|'uncertain', gutter?:number}} ColumnDecision */
 
-/** 页坐标单位为 pt，y 向上。排序和分行不修改输入数组及 run 对象。 */
+/** 页坐标单位为 pt，y 向上。排序和分行不修改输入数组及 run 对象。
+ * 横向间距过大时拆成独立片段，避免将左右两栏的文字合并到同一行。 */
 export function mergeRuns(runs) {
   const rows = [];
   for (const run of [...runs].sort((a, b) => b.sy - a.sy)) {
