@@ -257,6 +257,68 @@ function loadDenylist(repoRoot) {
 }
 
 /**
+ * 存量豁免基线（只用于 --all 全量体检）—— `tools/privacy-legacy-baseline.json`
+ *   { "schemaVersion": 1, "exempt": { "<rule>|<file>": <count>, ... } }
+ * 语义：
+ *   · 按「规则 + 文件路径」的命中计数上限放行 —— **不绑定行号**（上下插行、行号漂移不影响）；
+ *   · 未列入基线的文件 / 规则 ⇒ 容忍度 0（新文件严格 0 命中）；
+ *   · 实际 > 上限 ⇒ 超出部分照常报违规（存量只减不增）；
+ *   · 实际 < 上限 ⇒ 仍放行（清理存量不必同步改基线），并在输出里提示可收紧的项；
+ *   · 路径类命中（signing-keystore-file，line=0）永不可豁免；
+ *   · 基线文件缺失 ⇒ 视作空基线（全部照常报 = fail-closed 方向）；格式错误 ⇒ exit 2。
+ */
+/** 基线顶层形状：schemaVersion=1 且 exempt 是普通对象 */
+function isLegacyBaselineShape(raw) {
+  if (!raw) return false
+  if (raw.schemaVersion !== 1) return false
+  if (!raw.exempt) return false
+  return typeof raw.exempt === 'object' && !Array.isArray(raw.exempt)
+}
+
+/** 逐条校验 exempt 计数并转 Map；有非非负整数 ⇒ null */
+function legacyExemptMap(exempt) {
+  const map = new Map()
+  for (const [k, v] of Object.entries(exempt)) {
+    if (!Number.isInteger(v) || v < 0) return null
+    map.set(k, v)
+  }
+  return map
+}
+
+function loadLegacyBaseline(repoRoot) {
+  const p = join(repoRoot, 'tools', 'privacy-legacy-baseline.json')
+  if (!existsSync(p)) return { ok: true, map: new Map() }
+  try {
+    const raw = JSON.parse(readFileSync(p, 'utf8'))
+    if (!isLegacyBaselineShape(raw)) return { ok: false, err: 'schema 不符（需 schemaVersion=1 与 exempt 对象）' }
+    const map = legacyExemptMap(raw.exempt)
+    if (!map) return { ok: false, err: 'exempt 的值必须是非负整数' }
+    return { ok: true, map }
+  } catch (e) {
+    return { ok: false, err: String(e && e.message ? e.message : e) }
+  }
+}
+
+/** 按基线消耗额度：先到先得，超出即违规。返回违规列表 / 豁免数 / 未用完的额度。 */
+function applyLegacyBaseline(hits, baseline) {
+  const left = new Map(baseline)
+  const violations = []
+  let exempted = 0
+  for (const f of hits) {
+    const key = `${f.rule}|${f.file}`
+    const quota = f.line > 0 ? left.get(key) || 0 : 0
+    if (quota > 0) {
+      left.set(key, quota - 1)
+      exempted += 1
+    } else {
+      violations.push(f)
+    }
+  }
+  const slack = [...left.entries()].filter(([, n]) => n > 0).map(([k, n]) => `${k} ×${n}`)
+  return { violations, exempted, slack }
+}
+
+/**
  * 在一行里找该规则的**第一个有效命中**（被 `ignore` 或允许清单放行的都跳过）⇒ 命中值 / `null`。
  * 原来这段 `while` 嵌在 `scanText` 的两层循环里，
  *    认知复杂度 26（阈值 15）。**语义逐条不变** —— 同一行同一规则仍只取**第一个**有效命中。
@@ -590,6 +652,32 @@ function runPathSelftest() {
   return bad
 }
 
+/** 存量基线豁免的自测：计数上限语义、不绑行号、新文件零容忍、路径类不豁免 */
+function selftestLegacyBaseline() {
+  console.log('— 存量基线豁免（规则 + 文件计数上限；不绑行号）—')
+  const F = (rule, file, line = 1) => ({ rule, file, line })
+  const D = 'private-denylist'
+  const cases = [
+    ['基线内等量放行（命中在不同行号）', [F(D, 'a.md', 3), F(D, 'a.md', 99)], { [`${D}|a.md`]: 2 }, 0, 2],
+    ['超出上限的部分仍报违规', [F(D, 'a.md', 1), F(D, 'a.md', 2), F(D, 'a.md', 3)], { [`${D}|a.md`]: 2 }, 1, 2],
+    ['未列入基线的新文件 0 容忍', [F('email', 'new.md', 1)], {}, 1, 0],
+    ['额度不跨规则借用', [F('email', 'a.md', 1)], { [`${D}|a.md`]: 5 }, 1, 0],
+    ['额度不跨文件借用', [F(D, 'b.md', 1)], { [`${D}|a.md`]: 5 }, 1, 0],
+    ['路径类命中永不可豁免', [F('signing-keystore-file', 'x.jks', 0)], { 'signing-keystore-file|x.jks': 5 }, 1, 0],
+    ['存量下降仍放行并给出可收紧项', [F(D, 'a.md', 7)], { [`${D}|a.md`]: 2 }, 0, 1],
+  ]
+  let bad = 0
+  for (const [label, hits, base, wantViol, wantEx] of cases) {
+    const res = applyLegacyBaseline(hits, new Map(Object.entries(base)))
+    const okc = res.violations.length === wantViol && res.exempted === wantEx
+    const slackOk = label.startsWith('存量下降') ? res.slack.length === 1 : true
+    const good = okc && slackOk
+    if (!good) bad += 1
+    console.log(`  ${good ? '✓' : '✗'} ${label}`)
+  }
+  return bad
+}
+
 function selftest() {
   let bad = runCases(POSITIVE, true, '— 正例（必须命中）—', '← 未命中！')
   bad += runCases(NEGATIVE, false, '— 白名单（必须不命中）—', '← 误伤！')
@@ -601,6 +689,7 @@ function selftest() {
   DENY = []
   console.log(`  ${dlHit ? '✓' : '✗'} private-denylist    ${dlHit ? '' : '← 未命中！'}`)
   if (!dlHit) bad += 1
+  bad += selftestLegacyBaseline()
   console.log('— 已知抓不到的形状（这是边界，不是承诺）—')
   for (const [what, why] of KNOWN_GAPS) console.log(`  ⚠️  ${what} —— ${why}`)
   bad += selfCleanCheck()
@@ -623,6 +712,8 @@ ALLOW = loadAllowlist(cwd) // 允许清单只在真跑时读；--selftest 不读
 loadDenylist(cwd) // 私有 denylist 同理：--selftest 用合成样本
 let findings = []
 let mode = ''
+let legacyExempted = 0
+let legacySlack = []
 const tmp = mkdtempSync(join(tmpdir(), 'privacy-gate-'))
 const outFile = join(tmp, 'out.txt')
 
@@ -722,6 +813,16 @@ try {
       if (buf.includes(0)) continue
       findings.push(...scanText(buf.toString('utf8'), rel))
     }
+    // 全量体检才套存量基线；新增行模式（staged / stdin-refs / range）永不走豁免。
+    const lb = loadLegacyBaseline(cwd)
+    if (!lb.ok) {
+      console.error(`✗ 隐私门禁：存量基线不可用（${lb.err}）⇒ fail-closed。`)
+      process.exit(2)
+    }
+    const exempt = applyLegacyBaseline(findings, lb.map)
+    findings = exempt.violations
+    legacyExempted = exempt.exempted
+    legacySlack = exempt.slack
   } else {
     console.error('用法: privacy-gate.mjs --staged | --stdin-refs | --range <a>..<b> | --all | --selftest')
     process.exit(2)
@@ -732,9 +833,14 @@ try {
 
 // ── 报告（只出类别与位置，绝不回显命中值）────────────────────────────────
 if (findings.length === 0) {
-  console.log(`✅ 隐私门禁通过（${mode}）—— 未发现新增敏感内容。`)
+  const notes = []
+  if (legacyExempted > 0) notes.push(`存量基线豁免 ${legacyExempted} 处`)
+  if (legacySlack.length > 0) notes.push(`可收紧 ${legacySlack.length} 项：${legacySlack.join('、')}`)
+  const suffix = notes.length > 0 ? `；${notes.join('；')}` : ''
+  console.log(`✅ 隐私门禁通过（${mode}）—— 未发现新增敏感内容${suffix}。`)
   process.exit(0)
 }
+if (legacyExempted > 0) console.error(`（另：存量基线豁免 ${legacyExempted} 处，不计入下面的违规数）`)
 
 const advisoryOnly = has('--all') && !has('--strict')
 console.error(`\n${advisoryOnly ? '⚠️' : '✗'} 隐私门禁：发现 ${findings.length} 处${
