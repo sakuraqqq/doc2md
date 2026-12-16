@@ -212,7 +212,7 @@ function findTagStart(s, tag, p, valid) {
   return findTagStartInfo(s, tag, valid, p).start;
 }
 
-// 自闭合单元格没有内联文本，保留缺省状态以区分空字符串。
+// 自闭合单元格的 v 为空字符串，不含 isText 字段。其余单元格读取 <v>，类型为 inlineStr 时还会提取内联文本。
 function parseCellAt(body, cs) {
   const ct = body.indexOf('>', cs);
   if (ct < 0) return null;

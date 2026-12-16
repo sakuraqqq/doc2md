@@ -97,7 +97,7 @@ function collectRecords(list) {
   return out;
 }
 
-/** 版本不兼容、字段损坏或 ID 重复时保留原文件，避免用空列表覆盖。 */
+/** 解析并校验历史记录 JSON。版本不兼容、字段损坏或 ID 重复时返回错误，不回退到空列表。 */
 export function parseState(text) {
   const obj = safeParse(text);
   if (!obj) return { ok: false, error: 'corrupt' };

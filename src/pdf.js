@@ -94,7 +94,7 @@ function newTextState() {
   return { fontSize: 0, fontId: '', cx: 0, cy: 0, lx: 0, leading: 0, flip: false, sx: 1, sy: 1 };
 }
 
-// BT 开始新的文本块，行原点和缩放必须复位，否则上一块的位移会带入下一块。行距保留到下次设置。
+// BT 开始新的文本块，复位位置和缩放，避免带入上一块的位移。行距和方向标记 flip 保留到下次设置。
 const TEXT_OPS = {
   [PN.BT]: (st) => { st.cx = st.lx = 0; st.cy = 0; st.sx = 1; st.sy = 1; },
   [PN.TF]: (st, args) => { st.fontSize = argAt(args, 1); st.fontId = args[0] || ''; },
@@ -140,7 +140,7 @@ function asciiWordEdge(prev, r, text) {
     !/ $/.test(text) && !/^ /.test(r.str);
 }
 
-/** 中文常逐字定位，相邻两个 CJK 字符即使间距较大也不补空格。中英文交界仍按实际间距判断。 */
+/** 相邻两个 CJK 字符之间不补空格，中英文交界仍按间距判断。前段末尾或后段开头已有空格时不再补。 */
 function needsSpace(prev, r, text) {
   if (isCjkChar(prev.str.slice(-1)) && isCjkChar(r.str.slice(0, 1))) return false;
   const ruleA = r.x - (prev.x + prev.w) > Math.max(prev.fontSize, r.fontSize) / 3;

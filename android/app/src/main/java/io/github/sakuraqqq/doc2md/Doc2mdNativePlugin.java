@@ -253,7 +253,7 @@ public class Doc2mdNativePlugin extends Plugin {
 
     // 冷启动和热启动可能送来同一 URI。只在读取中或结果尚未取走时去重。
     // 慢读可能比新请求更晚完成，只有 openSeq 最新的请求才能写回。
-    // 预览、复制和下载状态在 openLock 内一起更新，防止打开新文件后仍下载上一份。
+    // 切换文件时在 openLock 内清除旧的预览、复制和下载状态。新操作不会读到上一份文件，已取快照的下载不受影响。
     private void startOpenRead(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) {
             return;
