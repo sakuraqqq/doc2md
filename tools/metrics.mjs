@@ -66,8 +66,7 @@ function walkFiles(dir, exts, out) {
 }
 
 /* ---------- 只看仓库文件（2026-09-09）----------
- * metrics 扫 src/ + tools/ 整目录，会把 .gitignore 里的私有脚本（如 tools/gen-copyright.mjs、
- * tools/_verify-clean.mjs）一并计入 → 本地数字与 CI（干净检出）不一致。
+ * 直接扫描整个目录会把本地被 .gitignore 排除的私有脚本一并计入，导致本地结果与 CI 不一致。
  * 这里按 .gitignore 的「精确路径」与「目录前缀」两类条目过滤（glob 型条目如 *.log 不涉及扫描目标）。
  */
 function loadIgnoreFilter(rootDir = ROOT) {

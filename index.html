@@ -15,21 +15,16 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="application-name" content="doc2md">
 <style>
-  /* 设计令牌（深色为默认；浅色见 [data-theme="light"]）。
-   * 注：自卡 066 起 pwa-audit 已分块解析 :root 与 [data-theme="light"] 的 #hex 令牌，
-   * 两块色值统一写 #hex 以便双主题对比度守卫各自取到完整令牌。 */
-  /* 星空 05.1 · 星夜（深色默认）。token 表 = 界面/20261017-批次2-门面/星空-规格与契约对照-20261109.md §1.1 */
+  /* 默认使用深色主题，浅色主题只覆盖有差异的变量。 */
   :root {
     color-scheme: dark;
     --bg: #030509; --sky: #132658; --surface: #161b25; --surface-solid: #161b25;
     --ink: #e5e9f2; --muted: #9ca7bb; --primary: #b5caff; --on-primary: #12254b;
     --border: #343d50; --star: #cad9f8; --star-line: #7083a9; --warm: #d3ae91;
     --warm-ink: #d3ae91; --nav: #0c1221; --icon-bg: #273755;
-    /* 卡 068 · 留白版（refined-ui）：新增语义层令牌；旧 16 token 名保持不变 */
     --surface-soft: #101722; --soft-border: #273042; --success: #8bd3a8;
     --glow: #1e438e; --nebula: #5c5791;
     --card-border: rgb(139 163 205 / .28);
-    /* 卡 089 · A4（B112 升级版方案 A）：星图收进页眉后结果卡提升为近不透明（≥0.94），仍禁用 backdrop-filter */
     --result-surface: rgb(14 22 36 / .95);
     --file-surface: rgb(22 31 47 / .64);
     --settings-surface: rgb(22 29 42 / .80);
@@ -39,7 +34,6 @@
     --scrim-bg: linear-gradient(to bottom, transparent 0px, color-mix(in srgb, var(--bg) 78%, transparent) 24px, var(--bg) 42px);
     --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
     --hero-shadow: 0 12px 28px #0002;
-    /* 卡 088 · 质感地基与 Token 统一（B111 + B110） */
     --icon-stroke: 1.75px; --icon-size: 20px;
     --btn-h: 48px; --btn-h-sm: 40px;
     --radius-pill: 999px; --card-radius: 16px; --float-radius: 16px;
@@ -47,24 +41,16 @@
     --cta-bg-dark: linear-gradient(180deg, rgb(80 100 166 / 1), rgb(56 72 126 / 1));
     --cta-border-dark: rgb(169 184 255 / .24);
     --cta-ink-dark: #edf1ff;
-    /* 星图层参数（SVG 内用，不进 16 token 契约）*/
-    --line-opacity: .127; --star-opacity: .53; --node-size: 1.9px;   /* 卡 069 v4：.11 → .127（+15.5%），线宽不动 */
-    /* 留白版：三页背景强度（激活页由 body[data-tab] / .has-results / .is-busy 驱动） */
+    --line-opacity: .127; --star-opacity: .53; --node-size: 1.9px;
     --glow-opacity: 1; --ambient-opacity: 1; --orion-opacity: 1;
     --radius: 20px; --bar-h: 60px; --nav-h: 64px;
-    /* 卡 057 / A5（edge-to-edge）：两路来源取大者 ——
-     *   env(safe-area-inset-*)     WebView ≥140 且 meta viewport-fit=cover 时由 Chromium 直接提供
-     *   var(--safe-area-inset-*)  Capacitor SystemBars（insetsHandling=css）注入的 CSS 变量
-     * ⚠️ 只认 env() 的话，WebView 老于 140 时 insets 恒为 0 ⇒ 内容会钻到状态栏/手势条底下。 */
+    /* 旧 WebView 的安全区环境变量可能为零。取浏览器和 SystemBars 注入值中较大的一项，避免重复留白。 */
     --safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
     --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
     --safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
     --safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
     --dur-fast: 150ms; --dur-base: 280ms; --ease-standard: cubic-bezier(.2, .7, .2, 1);
   }
-  /* 纸墨（卡 062 · 设计基线 = 061 规格 §1）：纸色底 + 墨字 + 朱砂强调 + 苔绿状态。
-   * ⛔ 深色仍是上面的 :root（逐字节不变）；本块只定义浅色，纸墨专属 token 也只在这里出现。
-   * 卡 068：底色/主色/星线按留白版冷白调；`--warm-ink` 保持足够对比度。 */
   [data-theme="light"] {
     color-scheme: light;
     --bg: #f7f9fc; --sky: #dce7fd; --surface: #ffffff; --surface-solid: #ffffff;
@@ -87,7 +73,7 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   [hidden] { display: none !important; }
   html, body { height: 100%; overscroll-behavior: contain; }
-  html { background: var(--bg); scroll-padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px); }   /* 天空层 z-index:-1 ⇒ 由 html 兜底色，body 透出；卡 095 补 scroll-padding-bottom 防键盘/读屏焦点被底栏遮挡 */
+  html { background: var(--bg); scroll-padding-bottom: calc(var(--nav-h) + var(--safe-bottom) + 16px); }
   body {
     margin: 0; background: transparent; color: var(--ink);
     font-family: "PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
@@ -98,12 +84,10 @@
     transition: background var(--dur-base) var(--ease-standard), color var(--dur-base) var(--ease-standard);
   }
 
-  /* ── 顶部 app bar（星空 68px；safe-area 来自原生 inset，⛔ 不硬编码） ── */
   .appbar {
     position: sticky; top: 0; z-index: 10;
     display: flex; align-items: center; gap: 10px;
     padding: calc(8px + var(--safe-top)) 22px 7px;
-    /* 60 = 内容 44 + 上 8 + 下 7 + 边框 1；搜索开合不改变栏高（2026-11-11 用户要求再压一档，原 68） */
     min-height: calc(var(--safe-top) + 60px);
     background: var(--bg); border-bottom: 1px solid var(--border);
   }
@@ -114,7 +98,6 @@
     border-radius: 999px; padding: 3px 10px; white-space: nowrap;
   }
 
-  /* ── 星图背景（fixed，⛔ 不参与布局）── */
   .sky { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
   .sky > div { position: absolute; inset: 0; }
   .sky-day {
@@ -130,11 +113,9 @@
   }
   :root:not([data-theme="light"]) .sky-day { opacity: 0; }
   [data-theme="light"] .sky-night { opacity: 0; }
-  /* 星图（fixed 背景层：滚动时不跟着走，且只在「转换」Tab 显示） */
   .art { position: fixed; top: 186px; right: max(18px, calc((100vw - 964px) / 2 + 18px)); z-index: 0; height: 0; pointer-events: none; }
   body[data-tab="files"] .art, body[data-tab="settings"] .art { display: none; }
   .art .orion { position: absolute; top: 0; right: 0; width: 220px; height: 282px; overflow: visible; }
-  /* ── 内容区与三个面板 ── */
   .content {
     position: relative;
     flex: 1; width: 100%; max-width: 960px; margin: 0 auto;
@@ -143,25 +124,16 @@
   .tabpanel { display: none; }
   .tabpanel:focus, .tabpanel:focus-visible { outline: none; }
   .tabpanel.active { display: flow-root; animation: panelIn var(--dur-fast) var(--ease-standard); }
-  /* ⚠️ panelIn 动画会临时给面板加 transform ⇒ 动画期间该面板成为绝对定位后代的包含块。
-   *    星图层 .art 必须始终以同一盒子为参照，否则切 Tab 时会平移（真机 bug 2026-11-10）。 */
   #panel-convert { position: relative; display: flex; flex-direction: column; }
   #panel-convert.active { min-height: 100%; }
-  /* 选择卡：定位规则见下方 hero 块之后（必须晚于 .#dropzone 基础块，否则被覆盖） */
   .results-panel { order: 0; }
   #status, #hint { order: 1; }
   body.has-results:not(.is-busy) #status:not(.error) { display: none; }
-  /* 极简：可见结果 <2 且不在搜索态时收起搜索框与「已选择/全选」 */
   body.few-results .results-selectbar { display: none; }
 
-  /* 入场只做淡入：⛔ 不要加 transform —— 有 transform 的元素会成为 fixed/absolute 后代的包含块，
-   * 该元素内的星图层与固定选择卡会在动画期间跳到面板坐标系再弹回（同一个坑踩过三次）。 */
+  /* 面板只淡入。添加 transform 会改变固定定位的参照，切页时悬浮按钮会跟着面板跳动。 */
   @keyframes panelIn { from { opacity: 0; } to { opacity: 1; } }
 
-  /* ── 「选择文档」卡片（卡 063 · A4/A5）：标题 20–22 / 格式行 13 单行 / 一颗朱砂主按钮 44–48 / 隐私页脚。
-   *    容器仍是 #dropzone（app.js 的点击与拖放接线挂在它上面）；⚠️ 容器由 <button> 改 <div>：
-   *    A5 要求「标题/格式行不可嵌套成按钮」⇒ 键盘入口交给内部真 <button class="pick-btn">。 ── */
-  /* 星空主操作卡（hero）：圆角 26 · 浅色玻璃（@supports）· 深色近实底渐变 */
   #dropzone {
     position: relative; overflow: hidden;
     width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
@@ -200,7 +172,6 @@
   #dropzone .picker-foot { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; color: var(--muted); font-size: 11px; }
   #dropzone .picker-lock { display: grid; place-items: center; width: 14px; height: 14px; color: var(--primary); }
   #dropzone .picker-lock svg { width: 13px; height: 13px; }
-  /* 已有结果：收紧成「继续添加文档」，隐藏格式行，主按钮保留（A5 恒一颗） */
   body.has-results #dropzone { padding: 10px 12px; gap: 6px; }
   body.has-results #dropzone .picker-icon { width: 32px; height: 32px; }
   body.has-results #dropzone .picker-icon svg { width: 18px; height: 18px; }
@@ -210,24 +181,21 @@
   .results-foot .picker-lock svg { width: 12px; height: 12px; display: block; }
   body.has-batch .navbar, body.has-batch #dropzone { display: none; }
   body.has-batch .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
-  /* 选择卡固定悬浮在 tabbar 之上（2026-11-11 用户：滚动时不能跟着走）*/
+  /* 主操作区固定在底部导航上方，批量工具栏出现时再向上让位。 */
   #dropzone {
     position: fixed; left: 22px; right: 22px; width: auto;
     bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px);
     z-index: 9; max-width: 916px; margin: 0 auto;
   }
-  body.has-batch #dropzone { display: none; }   /* 批量条打开时让位（ui.js 已维护 has-batch）*/
+  body.has-batch #dropzone { display: none; }
   body.has-results:not(.is-busy) #status:not(.error) { display: none; }
 
-  /* ── 区块 / 行 / 段控 ── */
   .sect { margin-top: 18px; }
   .sect-head { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 8px; }
   .sect-head h2, .sect-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); letter-spacing: .3px; }
   .sect-head .sect-meta { margin-left: auto; font-size: 12px; color: var(--muted); }
   .sect-empty { margin: 0; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: 13px; }
-  /* 行分组：⚠️ 不能用 .row:first-of-type / :last-of-type —— 那个伪类按**标签名**算，
-   * 行元素混了 div / a / button 就判错（实测：关于组里的 a 中间行拿到了圆角，反馈组两行各自全圆角）。
-   * ⇒ 每组套一个 .list，由容器 overflow:hidden 裁圆角；行自己四角一律 0。 */
+  /* 设置项混用不同标签，按元素类型判断首尾会把一组拆开。 */
   .list {
     border: 1px solid var(--border); border-radius: 18px;
     overflow: hidden; background: var(--surface); box-shadow: var(--hero-shadow);
@@ -235,8 +203,7 @@
   .row {
     display: flex; align-items: center; gap: 12px; width: 100%;
     padding: 12px 14px; background: var(--surface);
-    /* ⚠️ border 必须整个清掉再单独给底边：行里混着 <button>，UA 会给它 2px outset 边框
-     *    （实测截图里「错误报告」那圈亮边就是这么来的）。 */
+    /* 按钮自带边框，先清除四边再画分隔线，避免与普通行的边缘不齐。 */
     border: 0; border-bottom: 1px solid var(--border);
     color: inherit; text-decoration: none; font: inherit; text-align: left; border-radius: 0;
   }
@@ -249,7 +216,7 @@
   @media (hover: hover) and (pointer: fine) {
     .row-link:hover { background: var(--icon-bg); }
   }
-  /* 44px 命中区；28px 轨道由 ::before 画，视觉尺寸不变 */
+  /* 扩大开关的触摸区域，伪元素仍按原尺寸绘制轨道。 */
   .switch { width: 48px; height: 44px; border: 0; border-radius: 999px; background: transparent; position: relative; flex: 0 0 auto; }
   .switch::before { content: ""; position: absolute; left: 0; top: 8px; width: 48px; height: 28px; border-radius: 999px;
     background: var(--icon-bg); box-shadow: inset 0 0 0 1px var(--border); transition: background var(--dur-fast) var(--ease-standard); }
@@ -263,14 +230,12 @@
     border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--ink); }
   .seg-btn[aria-pressed="true"] { border-color: var(--primary); background: rgba(79,140,255,.14); color: var(--primary); font-weight: 600; }
 
-  /* ── 空态（卡 063 · A3）：56 虚线圆 + 线稿图标 40 + 标题 18 + 说明 13（≤2 行）+ ghost 入口 ── */
   .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px 18px 32px; min-height: 330px; }
   .empty-state-icon { width: 120px; height: 120px; display: grid; place-items: center;
     color: var(--star-line); opacity: .65; margin-bottom: 8px; }
   .empty-state-icon svg { width: 120px; height: 120px; stroke: currentColor; fill: none;
     stroke-width: .8; stroke-linecap: round; stroke-linejoin: round; }
   .empty-state-title { margin: 0; font-size: 18px; line-height: 1.3; font-weight: 500; }
-  /* 紧凑空态（搜索无匹配）：不放大图标、不撑满屏，读起来像列表里的一行提示，而不是另开一页 */
   .empty-state.slim { min-height: 0; padding: 22px 4px; align-items: flex-start; text-align: left; gap: 6px; }
   .empty-state.slim .empty-state-icon { display: none; }
   .empty-state.slim .empty-state-title { font-size: 15px; font-weight: 500; }
@@ -280,7 +245,6 @@
     border: 1px solid var(--border); border-radius: 14px; background: transparent; color: var(--ink);
     font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
   .empty-hint { display: none; }
-  /* ── 底部 tabbar（星空 78：图标 28 胶囊 + 11px 文字，3 等分，命中 ≥44） ── */
   .navbar {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
     display: flex; height: calc(var(--nav-h) + var(--safe-bottom));
@@ -303,12 +267,10 @@
     outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 10px;
   }
 
-  /* ── 主题切换的「圆形揭幕」（View Transitions API；原型 v8 的艺术样式） ──
-   * 关掉默认交叉淡入（否则圆幕外面会先糊一层），新快照由 JS 用 clip-path 圆形扩展。 */
+  /* 主题切换的圆形遮罩由脚本按点击位置计算，关闭浏览器默认的交叉淡入。 */
   ::view-transition-old(root),
   ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 
-  /* ── 结果卡片与按钮（沿用既有类名：契约测试依赖 .card / .card-actions / textarea.md） ── */
   .btn {
     display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border);
     background: var(--icon-bg); color: var(--ink); border-radius: 8px;
@@ -339,7 +301,6 @@
     font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; line-height: 1.55;
     padding: 10px; tab-size: 2;
   }
-  /* ── 文件卡 + 全屏 Markdown 查看器（卡 058 返工）：卡内不再放预览小窗 ── */
   .file-open {
     display: flex; align-items: center; gap: 12px; width: 100%;
     padding: 14px 12px; border: 1px solid var(--border); border-radius: 10px;
@@ -371,10 +332,7 @@
   .md-preview code { background: var(--icon-bg); border-radius: 4px; padding: 1px 5px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .9em; }
   .md-preview pre { background: var(--icon-bg); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
   .md-preview pre code { background: none; padding: 0; }
-  /* 卡 069 · R1（B080）：中文表被挤扁 = min-content 塌到 1 个字（CJK 每字都是断行机会）+
-   * `anywhere` 再把 min-content 也缩成 1 字 + `width:100%` ⇒ 横滑轴永不触发。
-   * 修法（prior-art：先例只借思路，见回执 §R1）：anywhere → break-word 恢复 min-content 语义；
-   * 单元格 8em 下限 ⇒ 放不下时 table 自己的 overflow-x 接管（横滑，不裁切、不压字）。 */
+  /* 中文允许逐字换行，窄列容易挤成一字一行。宽表在预览区内横向滚动。 */
   .md-preview table { border-collapse: collapse; width: auto; min-width: 100%; display: block; overflow-x: auto; }
   .md-preview th, .md-preview td { border: 1px solid var(--border); padding: 6px 9px; text-align: left;
     min-width: 8em; overflow-wrap: break-word; }
@@ -396,7 +354,6 @@
     border: 1px dashed var(--border); border-radius: 8px; color: var(--muted); font-size: 13px;
   }
   .md-cut, .md-empty { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
-  /* R2：大文本分段续渲染（首段 256 KB +「继续渲染」按需追加） */
   .md-more-wrap { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 0; }
   .md-more-status { margin: 0; color: var(--muted); font-size: 13px; }
   .md-more {
@@ -409,7 +366,6 @@
   .md-more:disabled { opacity: .6; cursor: default; }
   .md-preview-error { color: var(--warm-ink); }
 
-  /* ── 全屏查看器 ── */
   .md-viewer {
     position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column;
     background: var(--bg); color: var(--ink); padding-top: var(--safe-top);
@@ -418,17 +374,13 @@
   .md-viewer-bar { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--bg); }
   .md-viewer-status { padding: 4px 14px 6px; font-size: 13px; color: var(--muted); min-height: 18px; }
   .md-viewer-status.error { color: var(--warm-ink); }
-  /* R3：查看器内所有控件触控 ≥48（B084 判据）；闭合键原为 34.7×38。 */
   .md-viewer-close { display: grid; place-items: center; min-width: 48px; min-height: 48px;
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-size: 18px; line-height: 1; padding: 10px; cursor: pointer; }
   .md-viewer-name { flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .md-viewer-body { flex: 1; overflow: auto; overscroll-behavior: contain; padding: 14px 16px; }
   .md-viewer-body[data-mode="raw"] { display: flex; flex-direction: column; overflow: hidden; }
   .md-viewer .md-preview { border: 0; border-radius: 0; background: transparent; min-height: 0; padding: 0; }
-  /* 卡 069 · R4：原文态与预览态同形（深色两态都无框、铺在页底、没有拖拽把手）。
-   * ⚠️ 必须写成 `.md-viewer .md-viewer-raw`（0-2-0）才盖得过 `textarea.md`（0-1-1）——
-   *    这就是「原文视图多一个框」的根因：那条 1px 边框 / 8px 圆角 / resize 把手全来自 textarea.md，
-   *    浅色那条 :691 只是事后补丁（还把 padding 改成另一组值，于是深浅两主题更不一致）。 */
+  /* 原文和预览共用阅读区域，切换时保持相同的左右边距。 */
   .md-viewer .md-viewer-raw { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0;
     border: 0; border-radius: 0; background: transparent; padding: 0; resize: none; box-shadow: none;
     outline: 0; caret-color: transparent; }
@@ -440,16 +392,11 @@
     background: var(--icon-bg); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .md-viewer-mode[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
   .md-viewer-mode:disabled { opacity: .55; cursor: default; }
-  /* 卡 081（B104 退修）：复制/下载原文 = 顶栏右侧两个图标按钮（⛔ 底栏不再有第二行）；
-   * 只有「系统打开方式」进来时才出现（卡 059 A7 口径不变，仍由 #mdViewerExt[hidden] 控制）。
-   * 44×44 与浅色 close 同径；底栏模式键的 ≥48 是另一条（R3/B084），别互相套用。 */
   .md-viewer-ext { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
   .md-viewer-ext[hidden] { display: none; }
   .md-viewer-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: 0 0 auto; padding: 0;
     border: 0; border-radius: 12px; background: transparent; color: var(--ink); cursor: pointer; }
   .md-viewer-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  /* 复制成功：图标当场换成对勾并高亮 ~1.5s 再自动恢复（2026-12-03 真机要求：只有聚焦框不够，
-   * 要有"办成了"的动静）。对勾与复制图标同时在同一按钮里，纯 CSS 切换，不改 DOM 结构。 */
   .md-viewer-icon .icon-check { display: none; }
   .md-viewer-icon.is-copied { background: var(--icon-bg); color: var(--success); }
   .md-viewer-icon.is-copied .icon-copy { display: none; }
@@ -458,12 +405,10 @@
   .batch-bar { position: fixed; left: 12px; right: 12px; z-index: 15; bottom: calc(var(--nav-h) + var(--safe-bottom) + 12px); margin: 0 auto; max-width: 928px; box-shadow: 0 8px 28px rgba(0,0,0,.35); }
   .batch-spacer { flex: 0 0 auto; }
 
-  /* ── 转换结果列表（卡 058 返工 R2）：紧凑行 + 多选 + 三点菜单 ── */
   .results-panel { margin-top: 14px; }
   .results-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
   .results-head h2 { font-size: 17px; margin: 0; }
   .results-count { color: var(--muted); font-size: 12.5px; white-space: nowrap; }
-/* R2-01（拍板 A）：结果面板出现后，「本次结果」仍有可见可点载体 */
 .session-result { display: block; width: 100%; text-align: left; margin: 6px 0 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); color: inherit; font-size: 13px; line-height: 1.35; }
 .session-result.muted { color: var(--muted); }
 .session-result:active { opacity: .85; }
@@ -471,28 +416,24 @@
   .results-selectall { display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .results-selectall input, .row-select { width: 20px; height: 20px; accent-color: var(--primary); flex: 0 0 auto; }
   .linkbtn { border: 0; background: transparent; color: var(--primary); font: inherit; font-size: 12.5px; cursor: pointer; padding: 6px; min-width: 44px; min-height: 44px; }
-  /* 结果列表：整块半透明底 → 卡片与 gap 落在同一层遮罩上，滚动时星图不再一闪一闪 */
+  /* 半透明底色放在列表容器上，保证行间空隙与卡片背景连续。 */
   .results-list {
     display: flex; flex-direction: column; gap: 8px;
     padding: 8px; border: 1px solid var(--border); border-radius: 22px;
     background: var(--surface);
-    /* ⛔ 不要加 backdrop-filter：它会创建包含块/层叠上下文，把行菜单关在里面（见 065 回执 §10 坑） */
+    /* 背景滤镜会改变后代元素的定位和层叠关系。 */
     background: color-mix(in srgb, var(--surface) 86%, transparent);
   }
-  /* 结果行头部在浅色要与基础层一致（浅色 .card-head 有 --icon-bg 底，必须在这里压回透明） */
   [data-theme="light"] .result-row .card-head { background: transparent; }
   [data-theme="light"] .result-row .card-body { padding: 0 10px 8px; }
   .results-list .result-row { background: transparent; box-shadow: none;
     border-color: color-mix(in srgb, var(--border) 70%, transparent); }
   .result-row { position: relative; overflow: visible; border-radius: var(--card-radius); box-shadow: var(--hero-shadow); }
-  /* ⚠️ 底色必须是 transparent：.result-row 为了三点菜单必须 overflow: visible（不能用 .card 的 hidden 裁圆角），
-   *    子层若自带底色，它的**方角**会盖住卡片圆角处的 1px 边框 ⇒ 选中时肉眼可见「上两角缺一块」
-   *    （深色同样存在，只是 panel 与卡片同色时不明显；底色交给 .card 后两套主题一起修好）。 */
   .result-row .card-head { align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 0; background: transparent; flex-wrap: nowrap; }
   .result-row .name { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .result-row .chip { flex: 0 0 auto; }
   .result-row .meta { flex: 0 0 auto; margin-left: 0; white-space: nowrap; }
-  /* 手机媒体查询里 .card-head .meta 是 width:100%（为普通卡片的换行让位）；结果行必须收回 auto，否则文件名被挤成 0 宽。 */
+  /* 覆盖窄屏下通用卡片的整行宽度，给文件名留出空间。 */
   .result-row .card-head .meta { width: auto; }
   .result-row.selected { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
   .row-menu-btn { flex: 0 0 auto; border: 0; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; padding: 6px; cursor: pointer; border-radius: 50%; }
@@ -513,13 +454,11 @@
   .warnings { margin: 8px 0 0; font-size: 12px; color: var(--warm-ink); }
   .empty-hint { color: var(--muted); font-size: 13px; text-align: center; padding: 18px 8px; }
 
-  /* 手机适配（触控目标 ≥44px；字号 ≥12px；大拖放区；卡片元信息让位换行） */
   @media (max-width: 600px) {
     .appbar { padding-left: 20px; padding-right: 20px; }
     .content { padding-left: 20px; padding-right: 20px; }
     .btn { min-height: 44px; padding: 10px 16px; font-size: 14px; }
     #dropzone { min-height: 0; padding: 12px; left: 20px; right: 20px; }
-    /* 星空 §1.2：hero 标题 20 / 格式行 11 */
     #dropzone .picker-title { font-size: 20px; }
     #dropzone .picker-sub { font-size: 11px; padding: 0; }
     .card-actions .btn { flex: 1 1 auto; justify-content: center; }
@@ -533,7 +472,6 @@
     .seg-btn { min-height: 44px; font-size: 14px; }
   }
 
-  /* 卡 060 / 2-5：文件页（App 转换历史库） */
   .iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); border-radius: 10px; padding: 0; }
   .iconbtn svg { width: 20px; height: 20px; }
   .iconbtn[aria-expanded="true"] { background: var(--icon-bg); color: var(--primary); }
@@ -593,23 +531,14 @@
   .result-error-dialog pre { white-space: pre-wrap; }
   .result-error-dialog button { min-height: 44px; }
   .btn.danger { border-color: var(--warm-ink); color: var(--warm-ink); }
-  /* 卡 060 / A16：文件行线性图标（取 v8 原型：文档 / 压缩包 / 丢失 / 分享 / 删除） */
   .file-icon svg, .file-share svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .file-icon.gone { color: var(--warm-ink); }
   .row-action.icon-only { width: 38px; height: 38px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   .row-action.icon-only svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* ══ 卡 062 · 纸墨视觉层（2026-11-07）════════════════════════════════════════
-   * 设计基线 = 纸墨-规格 §2（字号/行高）/§3（框架）/§4（组件）/§5（状态）。
-   * ⛔ 范围：只作用于浅色 —— 每条规则都以 [data-theme="light"] 开头，深色（:root）零影响。
-   * ⛔ 不做 §8 拍板点 1/2/3/5：深色纸墨 / 管理多选 / 印章 mark / 纸纹（退纯色，见卡 062 §0.2）。
-   * 触控（卡 062 A2）：应用控件 ≥44×44。结果行密度被 060 契约锁住（Z8-0「行高 ≤100」）⇒
-   *   行内小控件用**负外边距**扩命中区：只放大可点范围，不改行高、不改 DOM、不改事件。
-   * ⚠️ 色值一律 rgb()/rgba()：pwa-audit 按「#加六位十六进制」取令牌并取文件里最后一个 ⇒
-   *   这里若写十六进制，浅色值会被喂进深色对比度口径（卡 062 §0.1-6）。 */
+  /* 浅色主题的局部覆盖 */
 
   [data-theme="light"] .iconbtn { width: 44px; height: 44px; border-radius: 50%; color: var(--ink); }
-  /* 搜索 pill：外框 46 + 上下 -1 ⇒ 占位仍是 44（app bar 保持 61），内部控件才装得下 44 */
   [data-theme="light"] .files-search {
     height: 46px; margin: -1px 0; padding: 0 2px 0 12px;
     background: var(--icon-bg); border-color: var(--border);
@@ -618,18 +547,15 @@
   [data-theme="light"] .files-search input::placeholder { color: var(--muted); }
   [data-theme="light"] .files-search-clear { width: 44px; height: 44px; font-size: 15px; color: var(--muted); background: transparent; }
 
-  /* ── 底部导航（标签 11px 地板；每项 ≥44 高已在基础规则里）── */
   [data-theme="light"] .navbar { background: var(--bg); border-top-color: var(--border); }
   [data-theme="light"] .navitem + .navitem { border-left-color: var(--border); }
   [data-theme="light"] .navitem[aria-selected="true"] { color: var(--ink); }
 
-  /* ── 区块标题 / 行（设置 15px 主文、12px 副文）── */
   [data-theme="light"] .sect { margin-top: 22px; }
   [data-theme="light"] .sect-head h2 { font-size: 14px; line-height: 1.35; color: var(--ink); letter-spacing: .01em; }
   [data-theme="light"] .sect-title { font-size: 11px; letter-spacing: .08em; color: var(--muted); }
   [data-theme="light"] .sect-head .sect-meta { font-size: 11px; }
   [data-theme="light"] .sect-empty { padding: 16px 14px; font-size: 13px; line-height: 1.6; background: var(--surface); border-radius: 10px; }
-  /* 0 条那次：同选择器优先级要压回 8px（A6 整块 ≤72） */
   [data-theme="light"] .list { background: var(--surface); border-radius: var(--card-radius); }
   [data-theme="light"] .row { padding: 13px 14px; background: var(--surface); border-bottom-color: var(--border); }
   [data-theme="light"] .row-name { font-size: 15px; line-height: 1.35; font-weight: 500; }
@@ -639,10 +565,8 @@
     border-radius: 10px; background: var(--icon-bg); color: var(--ink);
   }
 
-  /* ── 选择文档卡片（纸面卡；几何由基础规则给，这里只调色）── */
   [data-theme="light"] #dropzone { background: var(--surface); }
 
-  /* ── 段控 / 开关 / 按钮（段控由下方统一 token 块接管，深浅同形；开关/按钮走 44px 触控）── */
   [data-theme="light"] .switch { width: 48px; height: 44px; border: 0; border-radius: 999px; background: transparent; }
   [data-theme="light"] .switch::before {
     content: ""; position: absolute; left: 0; top: 8px; width: 48px; height: 28px;
@@ -671,10 +595,8 @@
   [data-theme="light"] #status { font-size: 13px; line-height: 1.6; }
   [data-theme="light"] #status.error, [data-theme="light"] .file-invalid { color: var(--warm-ink); }
 
-  /* ── 空态（几何由基础规则给，这里只调色）── */
   [data-theme="light"] .btn-ghost { border-color: var(--border); color: var(--primary); }
 
-  /* ── 文件页（060 结构不动：只换纸色与 44px 命中区）── */
   [data-theme="light"] .file-row { padding: 10px 12px; background: var(--surface); border-color: var(--border); border-radius: var(--card-radius); }
   [data-theme="light"] .file-row.highlight { outline-color: var(--primary); background: var(--icon-bg); }
   [data-theme="light"] .file-icon { background: var(--icon-bg); color: var(--ink); border-radius: 6px; }
@@ -688,7 +610,6 @@
   [data-theme="light"] .file-share:active { background: var(--icon-bg); }
   [data-theme="light"] .row-action.icon-only { width: 44px; height: 44px; }
 
-  /* ── 本次结果（A10）：朱砂 = 未记入 / 苔绿 = 已记入 —— 视觉由既有 .muted 类决定，⛔ 不改接线 ── */
   [data-theme="light"] .results-panel { margin-top: 22px; }
   [data-theme="light"] .results-count { font-size: 12px; }
   [data-theme="light"] .session-result {
@@ -698,29 +619,19 @@
   [data-theme="light"] .session-result:active { background: var(--icon-bg); }
   [data-theme="light"] .results-selectbar { font-size: 12px; }
   [data-theme="light"] .card { background: var(--surface); border-radius: 10px; }
-  /* 结果列表容器铺了半透明底 ⇒ 行自身必须透明，卡片与 gap 才是同一层遮罩 */
   [data-theme="light"] .card-head { background: var(--icon-bg); border-bottom-color: var(--border); }
-  /* 卡 062 §15.1 · 拍板 C：文件名允许 **2 行**（44×44 命中区吃掉横向列宽后，用纵向空间换可读性）。
-   * line-height 取规格 §2 的 1.35（2 行 ≈ 37.8 < 44 命中区）⇒ 行高不因换行而增加。
-   * ⛔ 只作用于浅色（深色列宽 128px 本就够，保持现状）。 */
   [data-theme="light"] .result-row .name {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
     white-space: normal; overflow: hidden; overflow-wrap: break-word; line-height: 1.35;
   }
-  /* 类型徽标走中性（规格 §4 的 chip 口径）：纸底 + 墨灰字，不再用第二套红 —— 红只留「可点/要紧」 */
   [data-theme="light"] .card-body { padding: 12px 14px 14px; }
-  /* 方案 H 的另一半：选中行的描边保持中性（红只在「勾」那一处细线；
-   * 选中提示由勾 + 「已选择 N 个」+ 批量条承担，避免整行 2px 朱砂框与勾抢同一块红） */
   [data-theme="light"] .result-row.selected { border-color: var(--border); box-shadow: none; }
   [data-theme="light"] .batch-bar { background: var(--surface); border-color: var(--border); box-shadow: 0 8px 24px rgba(60, 45, 30, .16); }
   [data-theme="light"] .batch-sub { font-size: 11px; }
   [data-theme="light"] .batch-close { width: 44px; height: 44px; font-size: 20px; color: var(--muted); }
-  /* 结果行内三件小控件：44 命中区 + 负外边距（060 的紧凑行高逐像素不变：Z8-0 行高 ≤100） */
   [data-theme="light"] .row-menu-btn { width: 44px; height: 44px; margin: -6px 0; }
   [data-theme="light"] .row-preview { min-height: 44px; margin: -6px 0; padding: 0 6px; font-size: 12px; color: var(--primary); }
-  /* 选择框（两主题同几何、各自主题色）：44×44 命中区，视觉统一由一张 20×20 的 SVG 圆角矩形给出
-   * （rx=6，三态共用同一矩形 ⇒ 圆角与描边在三种状态下完全一致；⛔ 不要再用「两层渐变叠框」，
-   *  两层半径相同而尺寸差 1px，四角会把描边吃掉，看起来像方框）。 */
+  /* 两种主题共用选择框的触摸区域，只改变绘制颜色。 */
   #selectAll, .row-select {
     -webkit-appearance: none; appearance: none;
     width: 44px; height: 44px; margin: -12px 0; padding: 0;
@@ -734,16 +645,13 @@
   [data-theme="light"] #selectAll, [data-theme="light"] .row-select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='0.8' y='0.8' width='18.4' height='18.4' rx='6' fill='%23ffffff' stroke='%2365728a' stroke-width='1.2'/%3E%3C/svg%3E"); }
   [data-theme="light"] #selectAll:checked, [data-theme="light"] .row-select:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='0.8' y='0.8' width='18.4' height='18.4' rx='6' fill='%23345ebe' stroke='%23345ebe' stroke-width='1.2'/%3E%3Cpath d='M5.6 10.4l3 3 5.8-6.4' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   [data-theme="light"] #selectAll:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Crect x='0.8' y='0.8' width='18.4' height='18.4' rx='6' fill='%23345ebe' stroke='%23345ebe' stroke-width='1.2'/%3E%3Cpath d='M6 10h8' fill='none' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-  /* 结果行内：左右各 -8 只吃掉 8px 布局 ⇒ 文件名列不被 44 挤干 */
   .row-select { margin: -12px -8px; }
   #selectAll:disabled, .row-select:disabled { opacity: .45; cursor: default; }
 
-  /* ── 弹层 ── */
   [data-theme="light"] .dialog-box { background: var(--surface); border-color: var(--border); border-radius: var(--float-radius); }
   [data-theme="light"] .dialog-box h2 { font-size: 17px; }
   [data-theme="light"] .dialog-box p { font-size: 13px; line-height: 1.65; }
 
-  /* ── 查看器（卡 087 · A9：深浅几何一致，浅色覆盖块只调色不改左距/字号/底线）── */
   [data-theme="light"] .md-viewer-bar { min-height: 60px; padding: 8px 12px; background: var(--bg); border-bottom-color: var(--border); }
   [data-theme="light"] .md-viewer-close { width: 44px; height: 44px; padding: 0; font-size: 20px; color: var(--ink); }
   [data-theme="light"] .md-viewer-name { font-size: 14px; line-height: 1.35; font-weight: 600; }
@@ -764,11 +672,7 @@
     color: var(--ink);
   }
 
-  /* ══ 浅色增量（承重，勿按「与基础等价」删除）══════════════════════════════
-   * 这些规则与基础层的**特异性相同**，靠「更靠后」生效；删掉不会报错，但会让更早的
-   * 通用浅色规则（.card / .card-head / .card-body / .sect-empty …）接手，观感当场变样。
-   * 判据：改动后必须跑「计算样式快照」比对（.私档/卡/065/snap-styles.mjs），不是跑截图。
-   * ═══════════════════════════════════════════════════════════════════════ */
+  /* 这些浅色规则依赖声明顺序。移除后，同等优先级的通用卡片样式会重新生效。 */
   [data-theme="light"] .iconbtn[aria-expanded="true"] { background: var(--icon-bg); color: var(--primary); }
   [data-theme="light"] .files-search svg { color: var(--muted); }
   [data-theme="light"] .navitem { color: var(--muted); }
@@ -786,27 +690,18 @@
   [data-theme="light"] .batch-info { font-size: 13px; }
   [data-theme="light"] .md-viewer { background: var(--bg); color: var(--ink); }
 
-  /* ══ 卡 068 · 星空留白版（refined-ui 20261118）══════════════════════════════
-   * 设计参照：`界面/20261017-批次2-门面/design/gpt-20261118/index-refined.html`
-   * 原则：只换视觉/动效层；DOM id、交互入口、真实数据路径全部沿用。
-   * 结果行/文件行/设置行保留既有类名（契约测试依赖），仅重排与换肤。 */
-
   html { background: var(--bg); }
   body { background: transparent; }
 
-  /* ── 背景：晕光（.sky 双曝光）+ 环境星点 + 猎户座；强度由 body 状态变量驱动 ── */
   .sky { z-index: -2; opacity: var(--glow-opacity); transition: opacity 280ms ease-out; }
   .sky-night {
     background:
       radial-gradient(ellipse 85% 35% at 105% 34%, color-mix(in srgb, var(--nebula) 25%, transparent), transparent 78%),
-      /* 卡 069 v4：底部蓝晕整体 −16% alpha（实测底部带亮度 ≈ −13%，落在用户要求的 10%–15%）——只降 alpha，不改色相 */
       radial-gradient(ellipse 95% 28% at -10% 62%, color-mix(in srgb, var(--glow) 26%, transparent), transparent 80%),
       radial-gradient(ellipse 115% 43% at 20% 103%, color-mix(in srgb, var(--glow) 84%, transparent), transparent 82%),
       linear-gradient(transparent 20%, color-mix(in srgb, var(--glow) 10.5%, transparent));
   }
-  /* 卡 069 · R6（用户 2026-11-19「浅色不要星星，只留并加强整体渐变」）：
-   * 浅色只保留渐变做纵深——底色 178° linear + 2 片低透明 radial 光晕（prior-art：2–4 片、
-   * alpha .05–.15 量级叠在底色上；渐变只留一个方向）。星点/猎户座两层在浅色整层关闭（见下方 body 段后）。 */
+  /* 浅色背景只保留渐变，避免星点干扰阅读。 */
   .sky-day {
     background:
       radial-gradient(ellipse 80% 42% at 104% 10%, #9dc0e2 0%, #c2d8edb0 44%, transparent 76%),
@@ -815,13 +710,6 @@
   }
   .ambient { position: fixed; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none;
     color: var(--star); opacity: var(--ambient-opacity); transition: opacity 280ms ease-out; }
-  /* 卡 069 · R7（v2，2026-11-20 复审后重排）：深度由「核心尺寸 + 亮度 + 少量光晕」共同表达。
-   * 规则：① 光晕只给最亮的 3 颗（near/远星一律不发光）——v1 把 6 个大光晕给了 near，
-   *         结果「暗星在发光、亮星不发光」，深度线索是反的；
-   *      ② 半径只留 4 档（.65 / 1 / 1.2 / 1.45）——相邻差 .05px 在 dsf2/dsf3.7 上根本分不出；
-   *      ③ 底部 y ≥ 603 让给 CTA 与两行文案（v1 有 5 颗被按钮/导航盖住、唯一暖星夹在文案缝里）；
-   *      ④ 光晕半径 4.2–4.9（约 4×，v1 是 6–7×）且核心 α .32：是「亮点 + 一圈迅速衰减的光」，
-   *         ⛔ 不是 14px 的实心软盘。猎户座与连线一行未动（结构线 0.6px / .11）。 */
   .ambient .halo { fill: url(#starHalo); }
   .ambient .halo-core { stop-color: var(--star); stop-opacity: .32; }
   .ambient .halo-inner { stop-color: var(--star); stop-opacity: .10; }
@@ -830,15 +718,10 @@
   .ambient .distant { fill: currentColor; opacity: .26; }
   .ambient .near { fill: currentColor; opacity: .48; }
   .ambient .bright { fill: currentColor; opacity: .8; }
-  /* 卡 069 · R7 v3（2026-11-20 用户提议）：猎户座逆时针 24°「斜过来」——
-   * 让它的大对角（暖星 → 右下星）与左下角蓝晕的「/」方向形成交叉（相对），
-   * 而不是原来两条腿近乎竖直、与渐变各走各的。旋转是纯静态 transform（无动画）；
-   * ⚠️ .art 是 fixed + z-index:-1 的纯装饰层，没有 fixed/absolute 后代，不会踩「包含块」坑。 */
   .art { top: 110px; bottom: auto; right: 22px; width: 225px; height: 300px; z-index: -1;
     opacity: var(--orion-opacity); transition: opacity 280ms ease-out;
     transform: rotate(-24deg); transform-origin: 50% 50%; }
   .art .orion { position: static; width: 100%; height: 100%; }
-  /* 卡 069 · v4：猎户座主星光晕（柔和、低 alpha；连线只提亮不加粗，见 --line-opacity 注释） */
   .art .ohalo { fill: url(#orionHalo); }
   .art .ohalo-warm { fill: url(#orionHaloWarm); }
   .art .oh-core { stop-color: var(--star); stop-opacity: .34; }
@@ -850,18 +733,14 @@
   body[data-tab="files"] .art, body[data-tab="settings"] .art { display: block; }
   body[data-tab="files"] { --glow-opacity: .48; --ambient-opacity: .16; --orion-opacity: 0; }
   body[data-tab="settings"] { --glow-opacity: .34; --ambient-opacity: .08; --orion-opacity: 0; }
-  /* 卡 089 · A2：结果态环境杂星与空态猎户座归 0，右上角由页眉「星位刻度盘」承接 */
+  /* 显示结果时隐藏背景星点和星座，避免和页眉图案重叠。 */
   body[data-tab="convert"].has-results { --glow-opacity: .68; --ambient-opacity: 0; --orion-opacity: 0; }
   body[data-tab="convert"].is-busy { --glow-opacity: .56; --ambient-opacity: 0; --orion-opacity: .24; }
-  /* 卡 069 · R6 / 卡 089 · A3：浅色只留渐变 —— 星点层、猎户座与结果页眉刻度盘整层关闭（display:none，不参与绘制）。
-   * ⚠️ 必须放在上面 body[data-tab] 的 display:block 之后：两边同为 (0,2,1)，靠源序覆盖。 */
   [data-theme="light"] body .ambient,
   [data-theme="light"] body .art,
   [data-theme="light"] .results-art-stage,
   [data-theme="light"] .sextant { display: none; }
 
-  /* 卡 089 · A2/A3：结果页眉「星位刻度盘」舞台（仅深色渲染；纯 SVG 静态几何 + .sx-* 样式；
-   * 动效仅用 stroke-dashoffset 与 opacity，无 transform，满足 css-guard C1；不改 :root 与空态 A0 常量） */
   .results-art-stage {
     position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
   }
@@ -883,7 +762,6 @@
     font: 500 9px/1 var(--mono); letter-spacing: .06em;
     fill: var(--star-line); fill-opacity: .75;
   }
-  /* 点亮动效：0ms 描弧 → 260ms 刻度/内环/星盘淡入 → 760ms 参宿四锁定组亮起（仅 opacity + stroke-dashoffset） */
   .results-art-stage.is-igniting .sx-arc { animation: sxDraw 900ms var(--ease-standard) both; }
   .results-art-stage.is-igniting .sx-ticks,
   .results-art-stage.is-igniting .sx-inner,
@@ -904,7 +782,7 @@
     }
   }
 
-  /* 卡 089 · A7（B114）：底部悬浮 CTA 渐变遮罩（位于卡片之上、#dropzone(9)/.navbar(10)/.result-row.menu-open(30) 之下） */
+  /* 遮罩隔开滚动内容和底部操作区，不拦截点击。 */
   .scrim {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 4;
     height: calc(var(--nav-h) + var(--safe-bottom) + 132px);
@@ -912,13 +790,12 @@
     transition: opacity var(--dur-base) var(--ease-standard);
   }
   body[data-tab="convert"]:not(.has-results) .scrim { opacity: 0; }
-  /* 卡 102 · B136：「文件」「设置」两页无悬浮 CTA，遮罩收紧至胶囊导航栏顶边上方 32px */
+  /* 文件和设置页没有悬浮主按钮，只需遮住导航背后的内容。 */
   body[data-tab="files"] .scrim,
   body[data-tab="settings"] .scrim {
     height: calc(var(--nav-h) + var(--safe-bottom) + 32px);
   }
 
-  /* ── 顶栏：品牌 20 / 本地标签带状态点 ── */
   .appbar { min-height: calc(var(--safe-top) + 60px); padding: calc(8px + var(--safe-top)) 20px 7px;
     border-bottom: 1px solid var(--soft-border);
     background: color-mix(in srgb, var(--bg) 86%, transparent);
@@ -928,7 +805,7 @@
     border-radius: 20px; color: var(--muted); font-size: 11px; white-space: nowrap; }
   .appbar .tag::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--success); }
 
-  /* ── 内容与切页：旧面板 120ms 退场（绝对定位，不挤新面板），新面板 160ms 入场 ── */
+  /* 切页时由脚本控制淡入淡出，退场面板脱离布局且不接收点击。 */
   .content { position: relative; padding: 14px var(--content-pad-x) calc(var(--nav-h) + var(--safe-bottom) + 186px);
     --content-pad-x: 22px; }
   body[data-tab="files"] .content,
@@ -939,7 +816,6 @@
   .tabpanel.leaving { position: absolute; top: 0; left: var(--content-pad-x); right: var(--content-pad-x); pointer-events: none; }
   @media (max-width: 619px) { .content { --content-pad-x: 20px; } }
 
-  /* ── 底部主按钮（#dropzone 保留为容器：点击/拖放接线仍挂在它上面）── */
   #dropzone { position: fixed; left: 20px; right: 20px; max-width: 920px; margin: 0 auto;
     bottom: calc(var(--nav-h) + var(--safe-bottom) + 18px); z-index: 9;
     padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; gap: 4px;
@@ -964,15 +840,12 @@
   body.has-batch .navbar, body.has-batch #dropzone { display: none; }
   body.has-batch .batch-bar { bottom: calc(12px + var(--safe-bottom)); }
 
-  /* ── 结果区（卡 089 · A2/A4/A5/A6：页眉舞台 + 两行瘦身卡 + 顶部 1px 高光 + 失败卡第三行）── */
   .results-panel { margin-top: 8px; }
   .results-head {
     position: relative; overflow: hidden;
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     min-height: 80px; padding: 12px 12px 12px 2px; border-radius: var(--card-radius);
   }
-  /* 转换页主结果区：页眉紧贴顶栏下沿（抵消 .content 14px + .results-panel 8px），
-   * 完整容纳 140×100 星位刻度盘（top:5px → 下界 105px），首卡上沿距刻度盘下界净空 ≥29px（≥24px） */
   #panel-convert .results-head {
     align-items: flex-start; margin-top: -22px; min-height: 128px; padding: 38px 12px 12px 2px;
   }
@@ -1022,8 +895,6 @@
     background: linear-gradient(90deg, transparent, rgb(226 114 122 / .5), transparent);
   }
 
-  /* ── 卡 090 · A1/A3（B116 ①）：全局单例底部操作表（z-index:70 与 .dialog 同层；
-   * 滑入仅用 CSS transition: transform，落定后挂 .settled 清除 transform:none 防包含块残留；面板内无 fixed 后代）── */
   .sheet {
     position: fixed; inset: 0; z-index: 70;
     display: flex; flex-direction: column; justify-content: flex-end;
@@ -1082,7 +953,6 @@
   .sheet-list button.sheet-danger { color: var(--danger-ink); }
   .sheet-sep { height: 1px; margin: 6px 6px; background: var(--soft-border); }
 
-  /* ── 文件列表（390 下普通行 ≥64；长名/失效可撑高）── */
   .files-list { gap: var(--card-gap); }
   .file-row { min-height: var(--row-min-h); padding: 8px; gap: 4px; border: 1px solid var(--card-border);
     border-radius: var(--card-radius); background: var(--file-surface); box-shadow: none; }
@@ -1104,15 +974,13 @@
   .file-share, .row-action.icon-only { width: 44px; height: 44px; flex: 0 0 44px; border: 0; background: transparent;
     color: var(--muted); border-radius: 10px; }
 
-  /* ── 设置页与分段控件统一（卡 088 · A3 + 卡 089 · A8：紧凑分组列表，深/浅几何统一差 ≤1px）── */
   .sect { margin-top: 22px; }
   .sect-head h2, .sect-title { font-size: 12px; font-weight: 500; color: var(--muted); }
   .list { border: 1px solid var(--card-border); border-radius: var(--card-radius); background: var(--settings-surface); box-shadow: none; }
   .row { min-height: var(--row-min-h); padding: var(--card-pad-y) var(--card-pad-x); background: transparent; }
   .row-name { font-size: 14px; font-weight: 500; }
   .row-sub { margin-top: 3px; font-size: 11px; line-height: 1.7; }
-  /* #panel-settings 几何以 (1,1,0) 统一压过旧纸墨 [data-theme="light"] .row (0,2,0)，保证深浅几何差 ≤1px；
-   * 行间严格只用 border-bottom（末行 0），满足 Z6-10 border-top/left/right=0 契约 */
+  /* 用设置面板限定覆盖范围，避免通用浅色规则改变控件间距。 */
   #panel-settings .sect { margin-top: 18px; }
   .byo-actions { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
   .byo-panel { padding: 12px 14px 14px; border-bottom: 1px solid var(--soft-border); background: var(--surface-soft); }
@@ -1188,7 +1056,6 @@
     background: var(--icon-bg); color: var(--primary); font-weight: 600;
   }
 
-  /* ── 底部导航：单枚胶囊横移（marker 由 syncTabButtons 计算宽度/位移）── */
   .navbar { left: 20px; right: 20px; bottom: calc(10px + var(--safe-bottom)); height: 64px; padding: 8px;
     border: 1px solid color-mix(in srgb, var(--border) 85%, transparent); border-radius: 999px;
     background: color-mix(in srgb, var(--nav) 84%, transparent);
@@ -1196,12 +1063,11 @@
     -webkit-backdrop-filter: blur(12px) saturate(115%); backdrop-filter: blur(12px) saturate(115%); }
   [data-theme="light"] .navbar { background: #ffffffe0; border-color: #c8d6e5;
     box-shadow: 0 3px 10px #223d6210, inset 0 1px 0 #ffffff; }
-  /* 卡 070 · R3：拖拽期胶囊朝目标 Tab 跟手，松手/点击走 280ms 轻微过冲（easeOutBack 族，
-   * 峰值 ≈10%，卡面 5–15%）。 */
+  /* 拖动时直接跟随手指，过渡会让指示器落后于触点。 */
   .nav-marker { position: absolute; z-index: 0; top: 9px; left: 0; width: 0; height: 44px; border-radius: 999px;
     background: var(--icon-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 10%, transparent);
     transition: transform 280ms cubic-bezier(.3, 1.45, .3, 1), width 180ms var(--ease-standard); pointer-events: none; }
-  /* 卡 090 · A5（B118）：滑动松手临时挂无过冲曲线，落定后摘除；保留点击切 Tab 原有弹簧曲线不动 */
+  /* 松手时避免回弹过冲，点击切换仍保留弹性。 */
   .nav-marker.settling { transition: transform 240ms cubic-bezier(.2, 0, 0, 1), width 180ms var(--ease-standard); }
   .nav-marker.dragging, .nav-marker.instant { transition: none; }
   [data-theme="light"] .nav-marker { background: #e0eaf7; box-shadow: inset 0 0 0 1px #adc4e34d; }
@@ -1210,14 +1076,12 @@
   .navitem[aria-selected="true"] .nav-pill { background: transparent; }
   .navitem .nav-label { font-size: 12px; letter-spacing: 0; }
 
-  /* ── 预览覆盖层：轻微上滑（内边距位移：外层 inset:0 的盒子尺寸不变，遮罩始终满视口）── */
   .md-viewer { animation: viewer-in 260ms var(--ease-standard); }
   @keyframes viewer-in {
     from { opacity: 0; padding-top: calc(var(--safe-top) + 18px); }
     to { opacity: 1; padding-top: var(--safe-top); }
   }
 
-  /* ── 批量条：不透明实底，小按钮视觉 40px + ::after 热区 ≥44px（卡 088 · 拍板 1b(a)）── */
   .batch-bar { left: 20px; right: 20px; padding: var(--card-pad-y) var(--card-pad-x); border-radius: var(--float-radius); background: var(--surface-solid);
     border-color: var(--card-border); box-shadow: 0 12px 32px #0003; }
   #batchBar .batch-actions .btn {
@@ -1227,8 +1091,6 @@
   #batchBar .batch-actions .btn::after { content: ""; position: absolute; left: 0; right: 0; top: -3px; bottom: -3px; }
   .batch-actions .btn.primary, #batchSave { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 
-  /* ── 浅色对齐：旧纸墨浅色规则（[data-theme="light"] X，0-2-0）特异性高于 068 基础规则，
-   * 这里用同等特异性并靠后覆盖；只列与留白版冲突的组（不改交互与 44px 命中区）。 ── */
   [data-theme="light"] .file-row { padding: 8px; gap: 4px; border-radius: var(--card-radius); background: var(--file-surface); border-color: var(--card-border); min-height: var(--row-min-h); }
   [data-theme="light"] .file-row:active { background: color-mix(in srgb, var(--file-surface) 80%, var(--icon-bg)); }
   [data-theme="light"] .file-row.invalid { opacity: 1; background: color-mix(in srgb, var(--file-surface) 70%, transparent); }
@@ -1263,25 +1125,21 @@
     html[data-theme] .file-row { padding: 7px; }
   }
 
-  /* 卡 094 · A2（B122 ②）：交互面与阅读区统一 touch-action: manipulation —— 去双击缩放、保留双指缩放与四向平移
-   * （等价 pan-x pan-y pinch-zoom，不锁宽表横滚，不阻卡 070 横滑，不改 viewport 禁缩放）。.sheet-handle-bar 保持 touch-action: none。 */
+  /* 保留双指缩放和两个方向的滚动，宽表仍可横向阅读。 */
   html, body, .content, .tabpanel, .md-preview, .md-viewer-body, .md-viewer-raw,
   button, a, label, input, textarea, .row, .file-row, .result-row, #dropzone, .navbar, .navitem {
     touch-action: manipulation;
   }
 
-  /* 卡 070 · R4：按下涟漪（JS 生成 span；WAAPI 负责缩放，⛔ 不进 CSS keyframes） */
   .ripple { position: absolute; border-radius: 50%; background: currentColor; opacity: .3;
     pointer-events: none; will-change: transform, opacity; }
 
-  /* 卡 070 · R5：列表错峰入场（只动 opacity；相邻 30ms、封顶 150ms，整批 ≤400ms）。
-   * 延迟/时长由 JS 按本批起点逐行算（内联 animation-delay/duration），CSS 只给默认值。 */
+  /* 脚本按本批次剩余时间计算每行的延迟和时长，样式只提供默认值。 */
   @keyframes rowIn { from { opacity: 0; } to { opacity: 1; } }
-  /* ⚠️ fill=backwards（不是 both）+ JS 动画结束即摘类：opacity 动画会建包含块/层叠上下文，
-   *    残留会把行菜单的 z-index 锁在行内 ⇒ 菜单被固定 CTA（z=9）盖住（Z4 实测）。 */
+  /* 只在等待入场时保留首帧，避免结束后仍因透明度动画形成层叠上下文。 */
   .row-enter { animation: rowIn 240ms cubic-bezier(.2, 0, 0, 1) backwards; }
 
-  /* 卡 091 · B117 WebView 去浏览器味：非正文 UI 壳禁选字 + 正文/源码/输入框白名单 + 统一按压微反馈（≤120ms） */
+  /* 避免长按操作控件时误选文字，正文、原文和输入区仍允许选择。 */
   .appbar, .navbar, .navitem, .btn, #dropzone, #dropzone .pick-btn, .btn-ghost, .iconbtn, .linkbtn,
   .row, .file-row, .result-row, .seg-btn, .switch, .row-action, .sheet, .dialog-box, .batch-bar,
   .md-viewer-bar, .md-viewer-foot, .search-page-header, .empty-state, .results-head, .results-selectbar,
@@ -1322,10 +1180,9 @@
 </header>
 
 <div class="sky" aria-hidden="true"><div class="sky-day"></div><div class="sky-night"></div></div>
-<!-- 卡 068 · 环境星点层（留白版）：文件/设置页降到更淡，转换/结果页更明显；浅色整层关闭（卡 069 · R6） -->
+<!-- 环境星点独立于页面内容，滚动时保持原位。 -->
 <svg class="ambient" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-  <!-- 卡 069 · R7 v2：光晕用 radialGradient 一次画好（⛔ 不用 filter: blur/drop-shadow —— 固定层每帧重绘代价高）。
-       4 个 stop：亮核 → 内晕 → 极淡中晕 → 透明；只在 3 颗 bright 上有，半径 4.2–4.9。 -->
+  <!-- 用径向渐变绘制光晕，避免固定背景逐帧计算模糊。 -->
   <defs>
     <radialGradient id="starHalo">
       <stop class="halo-core" offset="0"/>
@@ -1334,11 +1191,11 @@
       <stop class="halo-edge" offset="100%"/>
     </radialGradient>
   </defs>
-  <!-- 光晕层：只长在最亮 3 颗上（v1 给了 6 颗 near ⇒ 暗星发光、亮星不发光，深度线索反了） -->
+  <!-- 光晕中心与下方亮星重合。 -->
   <g class="halo">
     <circle cx="185" cy="510" r="4.6"/>
   </g>
-  <!-- 远星 16（r .65 / α .26）：只做底纹；左右留 28/29px 边距，360 下不出界 -->
+  <!-- 远星靠近画布边缘时要给窄屏裁剪留出余量。 -->
   <g class="distant">
     <circle cx="62" cy="152" r=".65"/><circle cx="175" cy="146" r=".65"/>
     <circle cx="345" cy="164" r=".65"/><circle cx="91" cy="225" r=".65"/>
@@ -1349,25 +1206,25 @@
     <circle cx="76" cy="548" r=".65"/><circle cx="74" cy="594" r=".65"/>
     <circle cx="340" cy="592" r=".65"/><circle cx="145" cy="600" r=".65"/>
   </g>
-  <!-- 近星 6（r 1 / α .48）：不发光晕；y 上限 603，给 CTA（671）与两行文案（725–762）让位 -->
+  <!-- 近星避开底部按钮和说明文字。 -->
   <g class="near">
     <circle cx="323" cy="216" r="1"/><circle cx="66" cy="330" r="1"/>
     <circle cx="167" cy="368" r="1"/><circle cx="336" cy="439" r="1"/>
     <circle cx="43" cy="503" r="1"/><circle cx="276" cy="603" r="1"/>
-    <!-- 卡 069 v4：原 bright 两颗降级为 near（「减少几颗特别亮的星点」，但不再留洞） -->
+    <!-- 这两颗沿用近星亮度，保留下半区的分布。 -->
     <circle cx="110" cy="440" r="1"/><circle cx="312" cy="561" r="1"/>
   </g>
-  <!-- 亮星 3（r 1.45 / α .8）：唯一坐标，⛔ 不叠在远星上（v1 有 3 对同坐标 = 最近邻 0） -->
-  <!-- 卡 069 v4：全场只留 1 颗「明显的亮星」（下半部分唯一），且只有它带光晕 -->
+  <!-- 亮星的位置与远星、近星错开。 -->
+  <!-- 环境层仅这一颗带光晕。 -->
   <g class="bright">
     <circle cx="185" cy="510" r="1.4"/>
   </g>
-  <!-- 暖星 1：从文案缝（205,742）移到按钮上方空区；v1 那颗在 430 下会被导航条整块盖住 -->
+  <!-- 暖星放在按钮上方，避免被底部导航遮住。 -->
   <circle cx="230" cy="600" r="1.1" fill="var(--warm)" opacity=".5"/>
 </svg>
   <div class="art" aria-hidden="true">
       <svg class="orion" viewBox="0 0 200 300" fill="none">
-        <!-- 卡 069 v4：主星加柔和光晕（prior-art：亮核 → 宽低 alpha 晕；⛔ 不用 filter） -->
+        <!-- 星座主星的渐变光晕 -->
         <defs>
           <radialGradient id="orionHalo">
             <stop class="oh-core" offset="0"/>
@@ -1380,8 +1237,7 @@
             <stop class="ohw-edge" offset="100%"/>
           </radialGradient>
         </defs>
-        <!-- 卡 069 v5：三层分级——① 关键星（2 肩 + 2 足 + 暖星）有「明显但柔和」的光晕；
-             ② 腰带 3 颗**不给光晕**（保持清晰、干净）；③ 背景星点见 .ambient（低亮度） -->
+        <!-- 肩部、足部和暖星带光晕，腰带三星保留清晰的轮廓。 -->
         <g class="ohalo">
           <circle cx="142" cy="60" r="9.5"/>
           <circle cx="70" cy="250" r="8.5" opacity=".82"/>
@@ -1403,7 +1259,7 @@
     </div>
 
 <main class="content" id="content">
-  <!-- ── 转换 ───────────────────────────────────────────────────────────── -->
+  <!-- 转换 -->
   <section class="tabpanel active" id="panel-convert" role="tabpanel" aria-labelledby="tab-convert" tabindex="0">
         <div id="dropzone" title="点击选择文件（桌面端也可拖入）">
       <div class="picker-head">
@@ -1494,7 +1350,7 @@
     </div>
   </section>
 
-  <!-- ── 文件 ── 卡 060 / 2-5：App 转换历史库（只列本 App 转过的文件；⛔ 不读全局 Download） ───────── -->
+  <!-- 文件页只列本应用保存的文件，不扫描下载目录。 -->
   <section class="tabpanel" id="panel-files" role="tabpanel" aria-labelledby="tab-files" tabindex="0">
     <div class="sect-head"><h2>文件</h2><span class="sect-meta" id="filesMeta">共 0 项</span><button type="button" class="row-action" id="filesRetry" hidden>重试核验</button></div>
     <div class="files-list" id="filesList" role="list"></div>
@@ -1518,7 +1374,7 @@
     </div>
   </section>
 
-  <!-- ── 设置 · 关于（卡 089 · A8：外观 / 处理 / 历史 / 反馈与关于 四组紧凑列表） ── -->
+  <!-- 设置与关于 -->
   <section class="tabpanel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" tabindex="0">
     <div class="sect">
       <h2 class="sect-title">外观</h2>
@@ -1708,7 +1564,7 @@
   </form>
 </dialog>
 
-<!-- 卡 060 / A9：清除记录确认框（focus trap + Esc 取消；⛔ 只删记录不删文件） -->
+<!-- 清除操作只删除记录，保留已保存的文件。 -->
 <div class="dialog" id="clearDialog" role="alertdialog" aria-modal="true" aria-labelledby="clearTitle" aria-describedby="clearDesc" hidden>
   <div class="dialog-box">
     <h2 id="clearTitle">清除历史记录？</h2>
@@ -1720,7 +1576,7 @@
   </div>
 </div>
 
-<!-- 卡 090 · B116 ①：全局单例底部操作表（与 .dialog 同层 z-index:70；外层 dialog + 内层 menu） -->
+<!-- 操作面板由各结果行共用，关闭时将焦点还给触发按钮。 -->
 <div class="sheet" id="actionSheet" role="dialog" aria-modal="true" aria-labelledby="actionSheetTitle" hidden>
   <div class="sheet-backdrop" id="actionSheetBackdrop"></div>
   <div class="sheet-panel" id="actionSheetPanel">
@@ -1730,7 +1586,7 @@
   </div>
 </div>
 
-<!-- T9′ 首载彻底优化（DD-15）：内联库 → 同源分文件（零外发：全同源相对路径；file:// 双击同目录可加载；SW 分段缓存见 sw.js v4） -->
+<!-- 库使用同目录相对地址，离线打开时也能解析。 -->
 <script src="./vendor/mammoth.browser.min.js"></script>
 <script src="./vendor/pdfjs.pdf.min.js"></script>
 <script src="./vendor/tesseract.tesseract.min.js"></script>
@@ -1803,9 +1659,7 @@
   }
   var NATIVE_LIMIT = {
     noPlugin: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u52A0\u8F7D\u4FDD\u5B58\u63D2\u4EF6\uFF0C\u6587\u4EF6\u672A\u4FDD\u5B58",
-    /* 卡 055（P1=A）**口径更正**：zip **已经能存**（原生二进制分块写入）⇒ 这句只在「原生壳里没有二进制
-     * 写入能力」时出现（老 APK / 插件未注册）。接线后「暂不支持 zip」已是**假话** ⇒ 改成如实说**能力边界**
-     * 并指路；卡 011 洞 B 的意图（不静默 + 给替代路径）不变。 */
+    // 当前 APK 已支持 ZIP。旧版或插件未注册时才提示缺少分块写入能力，并给出替代方式。
     zip: "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\uFF08APK\uFF09\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u6539\u7528\u300C\u{1F5BC} \u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09\u300D"
   };
   var DOWNLOAD_SUBDIR = "WenZhuanMD";
@@ -2599,15 +2453,11 @@
       prefix,
       marker,
       contIndent: prefix + " ".repeat(marker.length),
-      // 续行缩进（CommonMark 列表继续行）
       lines: [],
       frags: [],
       nested: false,
-      // li 内是否出现嵌套列表
       blocked: false,
-      // li 内是否已输出块级子元素（P/DIV 等——后续 tail 一律续行缩进）
       usedMarker: false
-      // marker 行已产出（首行文本或首个子块——后续块级内容按续行处理）
     };
     for (const child of Array.from(li.childNodes)) {
       if (child.nodeType === 3) {
@@ -3506,7 +3356,6 @@ ${xlsxRowsToMd(sheet.rows)}`);
     if (truncated) warnings.push(truncationMessage(readMap.length, totalRows, skipped));
     return {
       markdown: parts.join("\n\n").trim(),
-      // t11 §1.7：自解析路径报实际引擎（G4-2 契约；库路径仍 'read-excel-file'）
       warnings,
       truncated,
       backend: "xlsx-self",
@@ -3694,13 +3543,13 @@ ${xlsxRowsToMd(kept)}`);
     let pdfWorkerUrl = null;
     let tessWorkerUrl = null;
     return {
-      /* pdf.js worker：同源文件路径（http(s) 下真 worker；file:// 下 pdf.js 自动回退主线程 fake worker） */
+      // pdf.js 使用同源脚本，file:// 下可回退到主线程执行。
       pdfWorkerUrl() {
         if (!pdfWorkerUrl) pdfWorkerUrl = "./vendor/pdfjs.pdf.worker.min.js";
         return pdfWorkerUrl;
       },
-      /* tesseract worker 入口：fetch vendor 源 → patch blob（P1 二批，审查报告 §2.1：corePath 已同源化，
-       * patch 降级为「仅当 URL 指向外域时抛错」双保险——同源/相对路径直接 importScripts）+ worker 本体 */
+      // 从同源 vendor 目录 fetch 脚本，连同加载检查一起包装成 Blob。
+      // 只拒绝外域 URL，同源和相对路径仍交给原始 importScripts。
       async tessWorkerUrl() {
         if (tessWorkerUrl) return tessWorkerUrl;
         const patch = [
@@ -3945,12 +3794,11 @@ ${xlsxRowsToMd(kept)}`);
   var memoryBackend = {
     json: "",
     failNextWrite: false,
-    // F4-02：让 append 真正 reject（区别于 save 返回 {ok:false} 的 .then 分支）
+    // 分开模拟 Promise 拒绝和正常返回失败状态，两者走不同的错误处理。
     appendThrows: false,
     checkFails: false,
     delayMs: 0,
     support: async () => ({ supported: true, sdkInt: 30, reason: "memory" }),
-    // 测试用：整次核验（F9）故障注入；默认「都在」，不影响既有用例
     check: async (uris) => {
       if (memoryBackend.checkFails) {
         return { ok: false, error: "check-failed", results: [] };
@@ -4884,8 +4732,7 @@ ${xlsxRowsToMd(kept)}`);
     "meta",
     "svg",
     "math",
-    // R1（2026-10-20 对抗测试 P0）：媒体容器一律禁 —— video/audio/source/track/picture
-    // 会把 src/srcset/poster 带进 DOM，浏览器在解析后立刻发外域 GET（7 类泄漏面里的 6 类）。
+    // 禁用能自行选取或加载资源的媒体标签。
     "video",
     "audio",
     "source",
@@ -7634,6 +7481,7 @@ ${xlsxRowsToMd(kept)}`);
           workerPath: await bline_default.tessWorkerUrl(),
           corePath,
           langPath: "./langs/",
+          // 语言包已解压，worker 也已封装成 Blob，无需再包装。
           gzip: false,
           workerBlobURL: false
         });
@@ -7880,9 +7728,8 @@ ${xlsxRowsToMd(kept)}`);
       st.leading = -tdy(st, argAt(args, 1));
       moveLine(st, argAt(args, 0), argAt(args, 1));
     },
-    // A2（2026-09-14 修复）：TL(36) 此前缺表——leading 恒 0 → T* 不换行，用 TL+T* 定位的文档三行压成一行
-    // 且粘连（样例 sample-tl-leading.pdf 实测）。口径：leading 存**规范值**（TL 参数即 leading，不取负，
-    // 与 TD 的 `-ty` 同得正值）；nextLine 的推进方向随 flip 定向（翻转矩阵下 cy 递增才是向下）。
+    // TL 直接给出行距，TD 用负的纵向位移设置行距。换行时再按矩阵方向决定正负。
+    // 漏掉 TL 会让只靠 T* 换行的文本挤到同一行。
     [PN.TL]: (st, args) => {
       st.leading = tdy(st, argAt(args, 0));
     },
@@ -8527,15 +8374,10 @@ ${p.text}
     },
     openExternal: openExternalDocument,
     normalizeExternalText,
-    /* A11 / R2-03 测试缝：批量保存汇总句（纯函数） */
     saveSummary,
-    /* A10 / R2-01 测试缝：真实 recordHistory 路径（用于可见/点击断言） */
     __recordHistory: recordHistory,
-    /* A11 / F-02 测试缝：真实单件保存路径（native 桩 + support=false 验证终态文案） */
     __saveTextArtifact: saveTextArtifact,
-    /* F4-03 测试缝：真实批量保存路径（saveSummary + 未记入原因后缀） */
     __saveAllArtifacts: saveAllArtifacts,
-    /* 卡 060 / 2-5：转换历史库（数据层 + 刷新入口；测试缝与实现共用同一份函数） */
     history: {
       load,
       append,

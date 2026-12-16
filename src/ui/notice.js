@@ -9,7 +9,6 @@ const ICON_SHAPES = {
   check: [['path', { d: 'm5 12.5 4.5 4.5L19 7' }]],
   warn: [['path', { d: 'M12 4 3.5 19h17z' }], ['path', { d: 'M12 9.5v4.5' }], ['path', { d: 'M12 16.8h.01' }]],
 };
-/** 用 DOM API 创建内联 SVG 图标。 */
 function createSvgIcon(name) {
   const shapes = ICON_SHAPES[name];
   if (!shapes) return null;
@@ -43,7 +42,7 @@ export function setStatus(msg, isError, iconName) {
   const icon = noticeIconOf(msg, isError, iconName);
   renderNotice(statusEl, msg, icon);
   statusEl.className = isError ? 'error' : '';
-  // 查看器是 fixed 覆盖层：状态栏在主页面里会被挡住 ⇒ 同步一份到查看器内（A7e：失败必须可见）。
+  // 查看器会盖住主页面的状态栏，提示也要同步到查看器内。
   const viewerStatus = document.getElementById('mdViewerStatus');
   if (viewerStatus) {
     renderNotice(viewerStatus, msg, icon);
@@ -61,20 +60,15 @@ function clearIfError(el) {
   el.textContent = '';
   el.classList.remove('error');
 }
-/** 仅清除带 `.error` 类的状态节点，不误清进行中进度或无关成功提示。 */
+/** 只清除错误提示，不能同时清掉正在显示的进度。 */
 export function clearErrorStatus() {
   clearIfError(statusEl);
   clearIfError(document.getElementById('mdViewerStatus'));
   clearIfError(searchStatus);
 }
-/* 真机反馈：「以保存那个在最上面的文件的上方，根本看不见，要滑屏幕到最上面才看得到那个小字」。
- * 长页面滚到底部时看不到 #status。之前只检查文案是否在 DOM 里，漏掉了这个问题。
- * 原生保存要在视口内提示。浏览器已有下载反馈，不再弹第二次。复制操作也会用到这个浮层。
- *
- * 最初只需成功和失败两种提示，按 Material Snackbar 做了约 30 行。notyf 和 toastify-js 都是 MIT，
- * 但多引一个库还要增加包体、登记许可并做交付审计。元素和样式首次使用时一起创建，保留两端共享模板。 */
+// 用户滚到长列表底部时看不到顶部状态栏，原生保存和复制要在视口内反馈。
+// 浮层停留过久会挡住底栏，浏览器已有下载反馈时也不必重复弹出。
 const TOAST_MS = 3200;
- // 2026-10-18（真机反馈）：6s → 3.2s —— 「存完想立刻点底栏，却被浮层挡着看不着」
 let toastEl = null;
 let toastTimer = null;
 function visibleObstacleTop(sel) {
@@ -119,7 +113,6 @@ function applyToastColors(el, isError) {
   el.style.color = p.fg;
   el.style.border = p.border;
 }
-/** 在当前视口内弹一条提示（`position:fixed` ⇒ 与滚动位置无关） */
 export function showToast(msg, isError, iconName) {
   if (typeof document === 'undefined' || !document.body) return;
   if (!toastEl) {
@@ -163,14 +156,12 @@ export function nativeNotice(msg, isError) {
   setStatus(msg, isError);
   showToast(msg, isError);
 }
-/* 2026-09-19：大文件解析会占住主线程。先等动画帧，再让出一个宏任务，
- * 给浏览器机会画出状态提示，否则用户可能等到解析结束才看到它。 */
+// 大文件解析会占住主线程。先等动画帧再让出一个宏任务，让浏览器有机会画出提示。
 export function nextPaint() {
   return new Promise((resolve) => {
     requestAnimationFrame(() => setTimeout(resolve, 0));
   });
 }
-/** 解析前的提示只进状态栏，不写入转换结果。 */
 export function preflightNotice(msg) {
   setStatus(msg);
 }
@@ -182,7 +173,7 @@ const copyRestoreState = new WeakMap();
 function isRippleNode(node) {
   return node?.nodeType === 1 && node.classList?.contains('ripple');
 }
-/** 文本按钮复制反馈：过滤瞬态 `.ripple` 节点、缓存首次原始子节点并清理前一次恢复计时器。 */
+/** 恢复按钮时排除临时涟漪节点。连续点击要先取消上一次的恢复计时器。 */
 function flashCopiedButton(btn) {
   let state = copyRestoreState.get(btn);
   if (state) {
@@ -201,7 +192,7 @@ export async function copyText(text, btn) {
   try {
     await navigator.clipboard.writeText(text);
   } catch {
-    // file:// 下 clipboard API 可能受限：fallback execCommand（异常无须引用，意图已注释——t12）
+    // file:// 下剪贴板接口可能不可用，回退到 execCommand。
     const ta = document.createElement('textarea');
     ta.value = text;
     ta.style.position = 'fixed';
@@ -219,8 +210,7 @@ export async function copyText(text, btn) {
   }
   triggerHaptic();
   if (!btn) return;
-  // 顶栏图标按钮没有文字可换 —— 换成「✅ 已复制」会把 <svg> 一起抹掉，
-  // 所以走图标态反馈：复制图标 → 对勾，约 1.5s 后自动还原（2026-12-03 真机要求）。
+  // 图标按钮只能切换图标状态，替换文字会把原来的 SVG 一起删掉。
   if (!btn.textContent.trim()) {
     flashCopied(btn);
     return;

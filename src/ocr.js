@@ -1,15 +1,10 @@
-/* OCR 引擎和语言包按需从同源加载，不计入冷启动。SW 从 v4 起缓存，首次下载后可离线用。 */
+// OCR 的 worker、WASM 和语言包按需从同源加载，首次下载后可由 Service Worker 缓存。
 import BLINE from './bline.js';
 import { setStatus } from './ui/index.js';
 
-/* OCR 参数（v0.1.6，2026-09-15）
- * Tesseract 命令行默认用 PSM 3（AUTO），tesseract.js 默认用 PSM 6，把整页当作一个文本块。
- * 这里显式指定 PSM 3。
- * 真机 4 张样张对比：默认 6 在图旁正文和 90° 旋转页上分别整段、整页乱码，旋转页全是拉丁字符。
- * PSM 4 在旋转页上只剩 4–7 字符。PSM 3 在 4 张样张中均不是最差，也是旋转页唯一可读的配置。
- *
- * 长边超过 1500px 才等比缩到 1500px，只缩不放。12.6MP 真机照片缩小后，
- * 探针命中从 2/5 提到 5/5，耗时降了 30–60%。再缩到约 1024px，识别效果反而变差。 */
+// Tesseract 命令行默认用 PSM 3，tesseract.js 默认用 PSM 6，把整页当作单个文本块。
+// 图旁正文和旋转页用 6 容易乱码，换成 4 也读不出旋转页，因此显式指定 3（自动分析版面）。
+// 高分辨率照片适当缩小后识别更快也更准，再缩到约 1024px 反而容易丢字。
 const OCR_PSM = '3';
 const MAX_OCR_EDGE = 1500;
 
@@ -34,7 +29,7 @@ export async function ocrAssetsWarm() {
 // 并发请求共用一次初始化。失败后清空 Promise，下次可重试。
 let ocrWorkerPromise = null;
 export function getOcrWorker() {
-  // file:// 下 worker/WASM 加载受限。提示用 localhost，避免写入可请求的外域 URL。
+  // file:// 下 worker 和 WASM 加载受限。提示只写 localhost，带协议的完整地址会触发零外发扫描。
   if (location.protocol === 'file:') {
     throw new Error('file:// 直接打开时 OCR 不可用（本地 worker/WASM 加载受限）——请改用本地 HTTP 服务（localhost 端口，如 npx serve）打开本站后再用 OCR；TXT/HTML/DOCX/XLSX/PDF 文本层等其余格式不受影响');
   }
@@ -52,6 +47,7 @@ export function getOcrWorker() {
         workerPath: await BLINE.tessWorkerUrl(),
         corePath: corePath,
         langPath: './langs/',
+        // 语言包已解压，worker 也已封装成 Blob，无需再包装。
         gzip: false,
         workerBlobURL: false,
       });
@@ -62,14 +58,14 @@ export function getOcrWorker() {
   return ocrWorkerPromise;
 }
 
-/* 解码或导出拿不到结果时，仍用原图。 */
+// 缩图只为改善识别。长边超过 1500px 才等比缩小，不放大小图。解码或导出失败就用原图。
 export async function prepareOcrImage(blob) {
   const bmp = await createImageBitmap(blob).catch(() => null);
   if (!bmp) return blob;
   const long = Math.max(bmp.width, bmp.height);
   if (long <= MAX_OCR_EDGE) {
     if (bmp.close) bmp.close();
-    return blob; // 只缩不放
+    return blob;
   }
   const k = MAX_OCR_EDGE / long;
   const w = Math.max(1, Math.round(bmp.width * k));
@@ -86,7 +82,7 @@ export async function prepareOcrImage(blob) {
   return out || blob;
 }
 
-/* v0.1.7：对逆时针转了 90° 的乱码样图再顺时针转 90°，实测 CJK 7 → 118。解码或导出无结果时沿用原图。 */
+// 顺时针旋转 90° 供 OCR 重试。解码或导出失败就用原图。
 export async function rotateImage90(blob) {
   const bmp = await createImageBitmap(blob).catch(() => null);
   if (!bmp) return blob;

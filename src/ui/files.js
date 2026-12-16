@@ -18,8 +18,7 @@ import { ROW_ENTER_BUDGET_MS, closeRowMenu, markRowEnter, resultRows, updateResu
 import { state as uiState } from './state.js';
 import { openMarkdownViewer } from './viewer.js';
 
-/* 2026-10-22：文件页只读本应用的保存记录，不扫描整个 Download 目录，也不增加权限。
- * history-store.js 管理最近 200 条记录。文件失效后仍保留记录，用户移除时只删记录，不删文件。 */
+// 文件页只读本应用的保存记录，不扫描下载目录。文件失效后保留记录，移除记录不会删除文件。
 
 let filesCleared = false;
 let checkFailed = false;
@@ -81,7 +80,7 @@ function emptyKind(state, shownCount, total) {
   return 'never';
 }
 function filesMetaText(shownCount, total) {
-  // 整次核验失败 ⇒ 页头明示「状态未知」，⛔ 把「没核验」冒充「文件都在」
+  // 核验失败时文件状态未知，不能把它算成丢失。
   const unknown = checkFailed ? ' · 核验失败，文件状态未知' : '';
   if (total > 0) return '共 ' + total + ' 项 · 保存在 ' + DOWNLOAD_DIR_PATH + unknown;
   return '共 0 项';
@@ -95,7 +94,7 @@ export function paintSearchButton(el) {
   el.searchBtn.hidden = !(uiState.activeTabName === 'files' || (uiState.activeTabName === 'convert' && resultRows.length > 0));
   el.searchBtn.setAttribute('aria-expanded', String(!searchPage.hidden));
 }
-// 整次核验失败 ≠ 文件不存在 —— 明示「状态未知」并给重试入口（⛔ 静默忽略）。
+// 核验失败时保留列表和重试入口。
 function paintRetry(el, supported) {
   if (!el.retry) return;
   el.retry.hidden = !(supported && checkFailed);
@@ -130,7 +129,6 @@ function paintChrome(state, shownCount, total) {
   paintKeep(el, state, supported);
   paintClear(el, state, supported, total);
 }
-// 用线性 SVG，避免把 ↗ 等字形误读成操作入口。
 const FILE_SVG = {
   md: '<svg viewBox="0 0 24 24"><path d="M14 3v5h5"/><path d="M19 8v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7z"/><path d="M9 13h6M9 16.5h4"/></svg>',
   zip: '<svg viewBox="0 0 24 24"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="M3 8l2-5h14l2 5z"/><path d="M12 11v6M9.5 14.5h5"/></svg>',
@@ -172,10 +170,9 @@ function makeShareButton(rec, invalid, supported) {
   const share = document.createElement('button');
   share.type = 'button';
   share.className = 'file-share';
-  // 分享语义 = 三点连线（Material share）；⛔ 用 ↗（会被读成「跳到外部/文件管理器」）。
   share.innerHTML = FILE_SVG.share;
   share.setAttribute('aria-label', '分享 ' + rec.name);
-  // 不支持历史的系统上，行操作一并禁用（⛔ 只锁文案不锁操作）。
+  // 不支持历史操作时同时禁用行按钮。
   share.disabled = invalid || !supported;
   share.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -225,7 +222,7 @@ function renderRecordRow(rec, supported, query) {
 const filesAnimatedIds = new Set();
 function staggerFilesIfNeeded(rows, batch) {
   const fresh = rows.filter((row) => !filesAnimatedIds.has(row.dataset.id));
-  /* 只在文件页播；每条记录只播一次（再次进页不重播，防真机反馈的卡片闪） */
+  // 文件页只为首次出现的记录播放入场动画，避免返回页面时整列闪动。
   if (uiState.activeTabName !== 'files' || !fresh.length) return;
   for (const row of fresh) filesAnimatedIds.add(row.dataset.id);
   fresh.forEach((row, i) => markRowEnter(row, i, batch));
@@ -237,7 +234,6 @@ function renderFilesPanel(state) {
   const supported = Boolean(state.support && state.support.supported);
   if (el.list) el.list.innerHTML = '';
   const rows = [];
-  /* 批次时钟从渲染开始计，行插入耗掉的时间从错峰预算里扣（整批仍 ≤400ms） */
   const enterBatch = { start: performance.now(), budget: ROW_ENTER_BUDGET_MS };
   if (el.list && all.length) {
     for (const rec of all) {
@@ -269,9 +265,8 @@ async function verifyRecords(state) {
   if (!(state.support && state.support.supported) || !state.records.length) return;
   const chk = await historyCheck(state.records);
   if (chk && chk.ok) collectCheckResults(chk.results);
-  else checkFailed = true; // F9：整次核验失败 ⇒ 「状态未知」，不冒充「文件都在」
+  else checkFailed = true;
 }
-/** 进入 / 刷新文件页：重读数据 + 逐条核验 uri（异常 ≠ 不存在）。 */
 export async function refreshFilesPanel() {
   const state = await loadPanelState();
   await verifyRecords(state);
@@ -279,8 +274,7 @@ export async function refreshFilesPanel() {
   paintSessionResult();
   return state;
 }
-/** 2026-11-05：显示结果面板后仍能点「本次结果」。
- * 已记录就定位并高亮，未记录就说明原因，留在当前结果。 */
+/** 有记录时定位并高亮本次保存的文件。未记入历史时保留当前结果并说明原因。 */
 export function paintSessionResult() {
   const el = document.getElementById('sessionResult');
   if (!el) return;
@@ -323,6 +317,7 @@ function highlightRecord(id) {
     flashRow(row);
   }, 80);
 }
+// 搜索切换或连续点击后，用请求序号忽略迟到的打开结果。
 let searchOpenRequest = 0;
 export function searchRecordButton(id) {
   return searchList.querySelector('[data-id="' + CSS.escape(id) + '"] .file-main');
@@ -418,9 +413,7 @@ function shareFailMessage(res) {
   if (res.error === 'no_app') return '没有可用的分享应用';
   return '分享失败：' + (res.error || '未知错误');
 }
-// 分享用的 MIME：QQ 把 `text/markdown` 当**文本预览**（只存进「QQ > 文件」，没有发送动作）
-// ⇒ `.md` 改用文件型 `application/octet-stream`，QQ 才会走「选择聊天 → 发送文件」流程。
-// （内容仍是同一条 content://，接收方读到的字节不变；2026-10-23 真机实测。）
+// QQ 会把 text/markdown 当成文本预览。按通用二进制文件分享才会进入发送文件流程，文件内容不变。
 export function shareMimeOf(rec) {
   if (rec.kind === 'md') return 'application/octet-stream';
   return rec.mime || 'application/octet-stream';
@@ -439,7 +432,7 @@ async function shareHistoryRecord(rec) {
   try {
     const res = await plugin.shareContentUri({ uri: rec.uri, mime: shareMimeOf(rec), name: rec.name });
     if (!res || res.ok !== true) setStatus(shareFailMessage(res), true);
-    // 2026-10-23 真机反馈：成功后状态一直停在「正在打开分享……」⇒ 必须给出终态（⛔ 不宣称「已发送」）
+    // 调起分享面板不代表已经发送。
     else setStatus('已打开分享：' + rec.name);
 
   } catch (e) {
@@ -571,7 +564,6 @@ function batchDetailText(counts) {
   if (counts.zip > 0) parts.push(counts.zip + ' 个含图 .zip');
   return parts.join('、');
 }
-/** 无附件时沿用原汇总文案，保留未记入历史的原因。 */
 export function saveSummary(ok, failed, where, note, counts) {
   const detail = batchDetailText(counts);
   let base;
@@ -595,7 +587,7 @@ async function resetHistory() {
   setStatus('历史记录已重置');
   refreshFilesPanel().catch(() => {});
 }
-/** 未记入历史的真实原因（keep-off / 不支持 / 写失败）——纯函数，供「本次结果」入口展示 */
+/** 区分关闭记录、不支持和写入失败，避免让用户以为文件没存好。 */
 function sessionReasonOf(r) {
   if (r && r.ok) return '';
   if (r && r.skipped === 'keep-off') return '保留开关已关闭';
@@ -609,7 +601,7 @@ function recordAppendResult(r) {
     return;
   }
   if (r && r.skipped === 'keep-off') return;
-  // 不支持历史的系统必须给专有说明（需 Android 10+），⛔ 泛化成「未写入」
+  // 历史功能需要 Android 10 或更高版本，关闭记录和系统不支持要分别提示。
   if (r && r.skipped === 'unsupported') {
     uiState.recordSkipNote = '未记入历史（需 Android 10+）';
     nativeNotice('已保存，但历史未记录：需 Android 10+（当前系统不支持历史记录）', true);
@@ -617,16 +609,15 @@ function recordAppendResult(r) {
   }
   nativeNotice('已保存，但历史记录未写入', true);
 }
-/** 保存成功后写历史（uri 非空 + bytes>0 + 真实名；失败可见但不回滚文件）。
- * 返回 Promise —— 批量保存要**等每件历史提交完**，否则并发 append 会互相覆盖（实测 3 件只剩 1 条）。 */
+/** 保存成功后再写历史。批量保存要等每件记录提交完，不能把历史写入失败当成文件保存失败。 */
 export function recordHistory(res, kind) {
   if (!res || !res.uri || res.bytes <= 0) return Promise.resolve({ ok: false, skipped: 'invalid' });
   const isZip = kind === 'zip';
   if (!res.filename) {
-    // 拿不到真实文件名 ⇒ 不记录（避免把请求名当真实名写进历史），但文件已保存 ⇒ 明示。
+    // 查不到真实文件名就跳过记录，不能把重名时可能已失效的请求名写进历史。
     sessionLast = { name: '', uri: res.uri, recorded: false, reason: '未拿到真实文件名' };
     nativeNotice('已保存，但历史记录未写入（未拿到真实文件名）', true);
-    paintSessionResult(); // F-06：错误路径也必须重绘「本次结果」，⛔ 残留上一次
+    paintSessionResult(); // 失败也要更新面板，避免显示上次结果
     return Promise.resolve({ ok: false, skipped: 'no-name' });
   }
   sessionLast = { name: res.filename, uri: res.uri, recorded: false, reason: '' };
@@ -639,7 +630,6 @@ export function recordHistory(res, kind) {
   })
     .then((r) => {
       recordAppendResult(r);
-      // 记录结果 + 未记入历史的真实原因（抽成纯函数，避免 recordHistory 复杂度超限）
       sessionLast = {
         name: res.filename,
         uri: res.uri,
@@ -652,7 +642,7 @@ export function recordHistory(res, kind) {
     .catch(() => {
       if (sessionLast) sessionLast.reason = '历史记录写入失败';
       nativeNotice('已保存，但历史记录未写入', true);
-      paintSessionResult(); // F-06：写失败路径同样重绘
+      paintSessionResult();
       return { ok: false, error: 'append-failed' };
     });
 }

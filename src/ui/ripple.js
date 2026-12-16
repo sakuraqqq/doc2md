@@ -1,6 +1,5 @@
 import { prefersReducedMotion } from './fmt.js';
 
-/* 按下涟漪（WAAPI，不阻塞点击；reduced-motion 全关） ───────── */
 const RIPPLE_DURATION = 320;
 const rippleHosts = new WeakMap();
 const rippleFinishers = new Set();
@@ -45,15 +44,14 @@ function spawnRipple(target, e) {
   };
   rippleFinishers.add(done);
   if (typeof span.animate !== 'function') { done(); return; }
-  /* 缩放走 ease-out；透明度线性 + 先托住 35% 再淡出（同一条曲线把 opacity 一起 ease-out
-   * 会在 140ms 就掉到 3% ⇒ 截图上什么都看不见，真机取证实测）。 */
+  // 缩放逐渐减速，透明度稍后才开始衰减，短按时也能看清反馈。
   const scale = span.animate([{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: RIPPLE_DURATION, easing: 'cubic-bezier(.2, .7, .2, 1)' });
   const fade = span.animate([{ opacity: 0.3 }, { opacity: 0.3, offset: 0.35 }, { opacity: 0 }], { duration: RIPPLE_DURATION, easing: 'linear' });
   scale.onfinish = done;
   fade.onfinish = done;
   scale.oncancel = done;
   fade.oncancel = done;
-  /* 兜底：宿主被移除 / 动画被替换时也要把内联样式还回去 */
+  // 宿主移除或动画被替换时也要还原内联样式。
   setTimeout(done, RIPPLE_DURATION + 200);
 }
 function finishRipplesNow() {

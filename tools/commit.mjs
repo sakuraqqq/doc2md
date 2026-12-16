@@ -3,7 +3,7 @@
  * commit.mjs —— 走门禁的提交通道（**不依赖 sh**）
  *
  * 为什么需要它：
- *   Git 在 Windows 上执行钩子必经 `sh.exe`，而 **sh.exe 在 DSH 沙箱里起不来**
+ *   Git 在 Windows 上执行钩子必经 `sh.exe`，受限沙箱环境中可能无法启动该程序
  *   （`couldn't create signal pipe, Win32 error 5`）。
  *   ⇒ 装了 `core.hooksPath` 之后，沙箱内的裸 `git commit` 会以一条 Cygwin 报错失败。
  *   ⇒ 那会把 agent 逼去用 `--no-verify` —— **"退化成装饰的最短路径"**。

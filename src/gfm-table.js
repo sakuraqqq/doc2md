@@ -1,4 +1,4 @@
-/** 非空行集合 → GFM 表格。首行作表头，单元格转义由各转换器负责。 */
+/** 首行作为表头，单元格转义由各转换器负责。 */
 export function gfmTable(rows, formatCell) {
   const width = Math.max(1, ...rows.map((row) => row.length));
   const lines = rows.map((row) => {

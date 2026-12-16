@@ -4,12 +4,11 @@ import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, NATIVE_SAVED, baseNa
 import { nativeNotice, renderNotice, setStatus, showToast } from './notice.js';
 import { state as uiState } from './state.js';
 
-/** 导出诊断日志：原生走插件直写 Download/（文件名后缀 .log），浏览器走 <a download> */
 export async function exportDiagLog() {
   const text = buildDiagLog();
   const d = new Date();
   const pad = (n) => String(n).padStart(2, '0');
-  // 文件名用**本地时间**（与日志头一致；此前用 toISOString 落的是 UTC，用户会看到两个时间对不上）
+  // 文件名和日志头都用本地时间，避免 UTC 日期与用户看到的日期相差一天。
   const stamp = '' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
   const name = 'doc2md-' + stamp + '.log';
   const plugin = nativeSavePlugin();
@@ -38,13 +37,11 @@ async function persistMarkdown(text, fileName, mime, row) {
   const plugin = nativeSavePlugin();
   if (plugin) {
     const res = await plugin.saveText({ filename: base + '.md', text: String(text == null ? '' : text), mime });
-    // 使用插件回查的显示名。结果行只在内存保留本次保存的 URI 与显示名。
+    // 重名时优先显示系统回报的文件名。界面可以用请求名兜底，历史记录仍交给原始保存结果核验。
     const name = (res && res.filename) || base + '.md';
     if (row) row.savedMarkdown = { uri: res?.uri, name };
     diag('save', 'native');
     nativeNotice(NATIVE_SAVED + name);
-    // 只记保存成功的文件。recordHistory 还会检查 uri、字节数和实际文件名。
-    // 等历史提交完再返回，批量循环因此天然串行（队列兜底）。
     await uiState.recordHistory(res, 'md');
     return 'native';
   }
@@ -70,10 +67,8 @@ export function downloadMd(text, fileName) {
 export function downloadMarkdown(text, fileName, row) {
   return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
 }
-/* 无附件直接存 .md。图片都能内嵌且总量不超过上限
- * （默认 20 MB）时优先存单文件。超限、含 WMF/EMF 等格式或内嵌失败，改存带 assets/ 的 zip。
- * 缺图或老 APK 无法写 zip 时记为失败，不能留下缺图的 .md 或更新 row.savedMarkdown。
- * 整批结束最多振动一次。 */
+// 批量保存优先导出完整的单文件。图片不适合内嵌、超限或内嵌失败时改用 ZIP。
+// 缺图或原生端不支持写 ZIP 时按该件失败处理，不留下缺图的文件，也不更新已保存内容。
 const WEB_IMAGE_MIMES = new Set([
   'image/png',
   'image/jpeg',
@@ -140,7 +135,7 @@ export async function saveAllArtifacts(items) {
         counts[kind] += 1;
       }
     } catch {
-      counts.failed += 1; // 单件失败不拖累其余（与 R9-1「逐文件隔离」同口径）
+      counts.failed += 1;
     }
   }
   const ok = counts.md + counts.embedded + counts.zip;
@@ -152,16 +147,14 @@ export async function saveAllArtifacts(items) {
   if (isNativeRuntime()) showToast(msg, counts.failed > 0);
   return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
 }
-/* 实测读图失败时，zip 少一张图，内嵌版留下失效的相对引用，状态栏还显示「完成：共 6 个文件。」
- * 其余图片照常导出。点最后一张卡时实测 #status.top = -1579px，看不到状态栏，
- * 所以卡片上也要单独提示，不能覆盖转换时的警告。 */
+// 单件导出允许跳过坏图，其余图片照常保存。内嵌失败的图片仍是相对引用，必须告诉用户。
+// 长列表底部看不到状态栏，所以当前卡片也要提示，且不能覆盖转换时的警告。
 const ASSET_FAIL_TEXT = {
   zip: { verb: '打包', tail: '其余图片已照常打包' },
   embed: { verb: '内嵌', tail: '未内嵌的图在 .md 里仍是相对引用（单文件不自包含）' },
 };
-/** 每张卡只有一条缺图提示。重复导出复用已有的 [data-asset-fail]，不叠加。
- * 实测直接追加到末尾，提示在视口下方 8px（top=728，视口 720），点完按钮看不见。
- * 有按钮行就插在它前面，否则追加到卡片正文或卡片末尾。 */
+/** 同一张卡重复导出时复用已有的 [data-asset-fail]，只保留一条缺图提示。
+ * 提示放在操作行前，直接追加到卡尾容易落在视口外。 */
 function assetFailSlot(card) {
   const found = card.querySelector('[data-asset-fail]');
   if (found) return found;
@@ -179,7 +172,7 @@ function reportAssetFailures(btn, failed, mode) {
   const card = btn && btn.closest ? btn.closest('.card') : null;
   const slot = card && card.querySelector('[data-asset-fail]');
   if (!failed.length) {
-    if (slot) slot.remove(); // 上次失败过、这次没有 ⇒ 撤掉旧提示（不留陈旧断言）
+    if (slot) slot.remove();
     return;
   }
   const t = ASSET_FAIL_TEXT[mode] || ASSET_FAIL_TEXT.zip;
@@ -187,10 +180,8 @@ function reportAssetFailures(btn, failed, mode) {
   setStatus(msg, true);
   if (card) renderNotice(assetFailSlot(card), msg, 'warn');
 }
-/* 以前 APK 不能存 zip，图片超过 20 MB 时内嵌版也会改走 zip，两个出口都用不了。
- * 真机实测浮层重绘有 ±10 MB 波动，量不准传输本身的内存开销。整包转 base64，
- * 20 MB 时同一进程约有 5 份副本，所以每次只传 512 KB（base64 约 0.68 MB）。
- * MediaStore 重名时可能改成 x.zip (1)，成功提示要用 endBinary 回报的实际文件名。 */
+// 整包转成 Base64 再过桥，会在网页和原生端同时保留多份大文件。
+// 分块写入限制单次传输的内存开销，重名时以 endBinary 返回的实际名称为准。
 const ZIP_CHUNK = 512 * 1024;
 async function saveZipNative(plugin, bytes, filename, opts = {}) {
   let started = false;
@@ -201,7 +192,7 @@ async function saveZipNative(plugin, bytes, filename, opts = {}) {
       await plugin.appendBinary({ data: bytesToB64(bytes.subarray(off, off + ZIP_CHUNK)) });
     }
     const res = await plugin.endBinary({ commit: true });
-    started = false; // 已正常收尾 ⇒ 不再回滚
+    started = false;
     nativeNotice(NATIVE_SAVED + ((res && res.filename) || filename));
     if (opts.haptic !== false) triggerHaptic();
     // endBinary 提交成功后再记 zip 历史，写历史失败不影响已保存的文件。
@@ -211,15 +202,14 @@ async function saveZipNative(plugin, bytes, filename, opts = {}) {
   } catch (e) {
     if (started) {
       try {
-        await plugin.endBinary({ commit: false }); // 回滚：不留半截文件（IS_PENDING 行必须删）
+        await plugin.endBinary({ commit: false }); // 取消未完成的写入
       } catch {
-        // 回滚自身失败不掩盖主错误 —— 主错误由调用方 reportSaveError 报出
+        // 回滚失败不能盖住最初的写入错误。
       }
     }
     throw e;
   }
 }
-/** 按钮短闪失败态（单件导出复用；无 btn 时静默跳过防 TypeError）。 */
 function flashButtonFail(btn, label) {
   if (!btn) return;
   const old = btn.textContent;
@@ -244,8 +234,7 @@ async function persistZip(text, fileName, assets, opts = {}) {
   const how = await writeZipOutput(nativePlugin, out, opts.haptic !== false);
   return { how, failedAssets };
 }
-/** 接入原生保存后 downloadZip 的复杂度升到 11，把打包和写入分开。
- * .md 放在根目录，图片放在 assets/。读图失败的文件名写入 failed，由调用方决定如何提示。 */
+/** Markdown 放在包根目录，图片放在 assets/。读图失败时交给调用方决定是否继续写出。 */
 async function buildZipBytes(text, fileName, assets, failed) {
   const F = window.fflate;
   if (!F) throw new Error('fflate 未加载');
@@ -255,7 +244,7 @@ async function buildZipBytes(text, fileName, assets, failed) {
   for (const a of assets || []) {
     try {
       files[a.name] = new Uint8Array(await a.blob.arrayBuffer());
-    } catch { failed.push(a.name + '（读取失败）'); } // 跳过坏图，打包后一起提示
+    } catch { failed.push(a.name + '（读取失败）'); }
   }
   return { z: F.zipSync(files), name: base + '.zip' };
 }
@@ -266,7 +255,7 @@ export async function downloadZip(text, fileName, assets, btn) {
     nativeNotice(NATIVE_LIMIT.zip, true);
     return;
   }
-  const failed = []; // 只汇总读图失败的文件名
+  const failed = [];
   let out;
   try {
     out = await buildZipBytes(text, fileName, assets, failed);
@@ -275,7 +264,6 @@ export async function downloadZip(text, fileName, assets, btn) {
     return; // 整包失败时不再单独报缺图
   }
   try {
-    // 和保存文本一样，写入失败时用 reportSaveError 提示。
     await writeZipOutput(nativePlugin, out, true);
   } catch (e) {
     reportSaveError(e);
@@ -283,12 +271,9 @@ export async function downloadZip(text, fileName, assets, btn) {
   }
   reportAssetFailures(btn, failed, 'zip');
 }
-// 2026-09-07：单文件导出时才把 assets/ 引用换成本地生成的 data URL，预览不内嵌。
-// 2026-09-08（审查 §2.4）：每张图做两次 split/join 会反复复制全文，复杂度 O(n²)，改为单遍替换。
-// 原图总量超过上限（默认 20MB）就改用 zip，避免先生成整份 base64。
+// 单文件导出时才把图片换成 data URL。先按原图总量判断是否改用 ZIP，避免超限后才丢弃整份 Base64。
 const EMBED_MAX_BYTES = 20 * 1024 * 1024;
 let embedMaxBytes = EMBED_MAX_BYTES;
- // 测试/调试可调（window.__doc2md.embedMaxBytes）
 export function getEmbedMaxBytes() { return embedMaxBytes; }
 export function setEmbedMaxBytes(n) { embedMaxBytes = Number(n) || 0; }
 function bytesToB64(bytes) {
@@ -299,27 +284,24 @@ function bytesToB64(bytes) {
   }
   return btoa(s);
 }
-// 与 html2md 的 escUrl 同口径（K4a/K4b 契约）：src 中的 () 与空白在 md 里被 %28/%29/%20 转义——
-// docxSafeBase 已把空白换 '-',但 () 保留（如「report (final).docx」→ assets/report-(final)-1.png），
-// 替换时同时覆盖原始与转义两种形态，保证 `](assets/` 引用全部被内嵌
+// 与生成 Markdown 时的链接转义保持一致，否则带括号或空格的文件名无法匹配。
 function escAssetName(n) {
   return String(n).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
 }
-/** assets 总字节（上限判定只看原图字节——不先构造 base64 再放弃，避免内存放大） */
+/** 内嵌上限按原图字节数计算。 */
 function assetsTotalBytes(assets) {
   let total = 0;
   for (const a of assets || []) if (a && a.blob) total += a.blob.size || 0;
   return total;
 }
-/** 引用表：原始名 / escUrl 转义名 → data URL（单遍替换用 Map 查询）
- * failed 收集读取失败或内容为空的图片名，由调用方统一提示。 */
+/** 原始文件名和转义后的链接都能查到同一张图片。读取失败或内容为空的图记入 failed。 */
 async function buildEmbedMap(assets, failed) {
   const map = new Map();
   for (const a of assets || []) {
     if (!a || !a.blob) continue;
     let bytes;
     try { bytes = new Uint8Array(await a.blob.arrayBuffer()); }
-    catch { failed.push(a.name + '（读取失败）'); continue; } // 跳过坏图，内嵌完成后一起提示
+    catch { failed.push(a.name + '（读取失败）'); continue; }
     if (bytes.length === 0) { failed.push(a.name + '（内容为空）'); continue; }
     const dataUrl = 'data:' + (a.type || 'image/png') + ';base64,' + bytesToB64(bytes);
     map.set(a.name, dataUrl);
@@ -327,7 +309,7 @@ async function buildEmbedMap(assets, failed) {
   }
   return map;
 }
-/** 单遍替换：](target) 命中引用表才替换，未命中原样保留（标题/外链等不受影响） */
+/** 只替换引用表里的目标。逐图替换会反复复制整份 Markdown。 */
 function embedImagesIntoMd(md, map) {
   return String(md == null ? '' : md).replace(/\]\(([^)]+)\)/g, (m, target) => {
     const dataUrl = map.get(target);
@@ -344,7 +326,7 @@ export async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row)
     await downloadZip(text, fileName, assets, btn);
     return;
   }
-  const failed = []; // 汇总读不到或内容为空的图片
+  const failed = [];
   let md;
   try {
     md = embedImagesIntoMd(text, await buildEmbedMap(assets, failed));
@@ -354,6 +336,5 @@ export async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row)
   }
   // 先报缺图再保存。#status 只能显示一条消息，不能让缺图提示盖掉保存失败。
   reportAssetFailures(btn, failed, 'embed');
-  // 文本路径：原生可用走原生（APK），否则 <a download>（浏览器）——保存失败由 reportSaveError 显式暴露
   await downloadMarkdown(md, fileName, row);
 }

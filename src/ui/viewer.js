@@ -6,14 +6,14 @@ import { clearErrorStatus, copyText, nativeNotice, setStatus, showToast } from '
 import { reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
 
-/** 用户说的「编辑版本」指未渲染的 Markdown。打开查看器时才渲染，原文用只读 textarea 显示。 */
+/** 原文视图只读，切换预览不修改文档。复制和下载始终从原文取值。 */
 let viewerState = null;
 let viewerTrigger = null;
 // 关闭与切换模式时都释放正文及续渲染按钮持有的原文，避免隐藏的查看器常驻整篇 DOM。
 function clearViewerBody() {
   mdViewerBody?.replaceChildren();
 }
-/** 失败态也必须有可见内容（主区域非空白）——错误文案进查看器，不只留在状态栏。 */
+/** 读取失败时在查看器内显示错误，避免遮住状态栏后只剩空白。 */
 function renderViewerError(msg) {
   const box = document.createElement('div');
   box.className = 'md-preview md-preview-error';
@@ -34,7 +34,7 @@ function renderViewerPreview() {
 }
 function renderViewerRaw() {
   if (viewerState.truncated) {
-    // 超过 4 Mi 字符时，原文视图要说明预览已截断，并提示下载全文。
+    // 预览已截断时显示获取全文的办法，不能把截断内容放进只读文本框冒充全文。
     const box = document.createElement('div');
     box.className = 'md-preview md-preview-error';
     box.textContent = '全文未加载（文件过大）—— ' + originalFileHint(viewerState.entry) + '（复制上限 1 MB）。';
@@ -67,10 +67,7 @@ function renderViewerMode(mode) {
   else renderViewerRaw();
   mdViewerBody.dataset.mode = mode;
 }
-/* 三入口的按钮集合（2026-12-03）：
- *   · 转换 Tab 进预览 ⇒ 复制 + 下载（下载的是本次转换出的 Markdown，不是源文件）
- *   · 文件 Tab 进预览 ⇒ 只复制（文件本来就在手机公共文件夹里，再给「下载」是重复动作）
- *   · 外部「打开方式」进预览 ⇒ 复制 + 下载（复制/保存的是**源文件原文**，走原生 pending 通道） */
+// 历史文件已经保存在本机，无需再次下载。转换结果下载 Markdown，外部文件下载原文。
 const VIEWER_ACTIONS = {
   convert: { copy: true, download: true, copyLabel: '复制 Markdown', downloadLabel: '下载 Markdown' },
   files: { copy: true, download: false, copyLabel: '复制原文', downloadLabel: '下载原文' },
@@ -81,7 +78,6 @@ function viewerActionsFor(entry) {
 }
 function applyViewerActions(entry) {
   const actions = viewerActionsFor(entry);
-  // 容器只在「一个都不显示」时隐藏；单按钮入口（文件 Tab）仍保留容器
   if (mdViewerExt) mdViewerExt.hidden = !(actions.copy || actions.download);
   if (mdViewerCopy) {
     mdViewerCopy.hidden = !actions.copy;
@@ -94,7 +90,6 @@ function applyViewerActions(entry) {
     mdViewerDownload.title = actions.downloadLabel;
   }
 }
-/** 转换结果的下载名：源文件扩展名换成 .md（文档→Markdown 才是这次预览的内容）。 */
 function markdownNameOf(name) {
   const base = String(name || 'document');
   const dot = base.lastIndexOf('.');
@@ -145,8 +140,6 @@ export function closeMarkdownViewer() {
   restoreViewerFocus();
   viewerTrigger = null;
 }
-/* .md 和 .markdown 默认预览。其他扩展名在 MIME 为空或 text/plain 时显示原文。
- * 显示时归一化换行。原生复制和下载优先读原文件，避免把预览当全文或改变下载文件的 SHA256。 */
 const EXTERNAL_ERROR_TEXT = {
   no_access: '无法读取该文件（文件管理器未授予读取权限）',
   empty: '文件内容为空（0 字节）',
@@ -154,7 +147,7 @@ const EXTERNAL_ERROR_TEXT = {
   too_large: '文件超过 50 MB 上限，暂不支持打开',
   read_failed: '读取文件失败，请重试',
 };
-// 2026-10-22：显示时将 CRLF、单独的 CR 和 LF 视为同一种换行。保留其余空白和 BOM。
+// 仅显示时统一换行，不做 trim，也不去掉 BOM。复制和下载回退到网页处理时仍用未归一化的 raw。
 export function normalizeExternalText(text) {
   return String(text == null ? '' : text).replace(/\r\n?/g, '\n');
 }
@@ -177,17 +170,16 @@ function saveExternalText(name, text) {
   anchorDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
   triggerHaptic();
 }
-/** 外部打开的入口（原生调用与 window.__doc2md.openExternal 测试缝共用）。 */
 const MAX_PREVIEW_CHARS = 4 * 1024 * 1024;
 let lastExternalSeq = 0;
-/** generation —— 旧请求的迟到回包不得覆盖新请求（原生侧也有 generation，JS 侧再兜一层）。 */
+/** 连续打开多个文件时，忽略比当前文件更早的回包，兼容不带序号的旧插件。 */
 function acceptExternalSeq(p) {
   if (typeof p.seq !== 'number') return true;
   if (p.seq < lastExternalSeq) return false;
   lastExternalSeq = Math.max(lastExternalSeq, p.seq);
   return true;
 }
-/** A7a：预览硬限 4 Mi 字符（原生已裁；这里再兜一层，防测试缝/旧壳传全长）。 */
+/** 旧壳可能传回全文，页面也要限制预览长度并保留完整代理对。 */
 function capPreviewText(text) {
   if (text.length <= MAX_PREVIEW_CHARS) return text;
   const preview = text.slice(0, MAX_PREVIEW_CHARS);
@@ -201,6 +193,7 @@ function showExternalError(name, code) {
   openMarkdownViewer({ fileName: name, text: '', external: true, error: msg }, null);
   return { ok: false, error: String(code) };
 }
+// Markdown 扩展名优先预览。其余文件在 MIME 为空或 text/plain 时默认打开原文。
 function presentExternal(name, raw, preview, truncated, mime, size, sizeKnown) {
   const plain = !looksLikeMarkdown(name) && (mime === 'text/plain' || mime === '');
   const mode = plain ? 'raw' : 'preview';
@@ -210,7 +203,7 @@ function presentExternal(name, raw, preview, truncated, mime, size, sizeKnown) {
       external: true, fullText: !truncated, defaultMode: mode },
     null
   );
-  // Z9-16：debug 壳把「查看器实际状态」落到 race 日志（浏览器无此插件 ⇒ 跳过）。
+  // 仅调试版记录查看器实际显示的状态。
   const plugin = nativePluginObject();
   if (plugin && typeof plugin.raceViewerState === 'function') {
     plugin.raceViewerState({ name: name, mode: mode, truncated: truncated }).catch(() => {});
@@ -240,7 +233,7 @@ function copyLimitMessage(state, bytes) {
   const prefix = Number.isFinite(size) && size > 0 ? '文件 ' + fmtSize(size) + '，' : '';
   return prefix + '超过复制上限 1 MB，' + originalFileHint(state.entry);
 }
-/** C4：外部入口的原生剪贴板（≤1 MiB，写后回读自检）。返回 true = 已接手，调用方别再走通用复制。 */
+/** 原生端接手复制后不再尝试网页剪贴板，避免超限后误复制预览片段。 */
 function copyExternalOriginalNative() {
   const plugin = nativePluginObject();
   if (!plugin || typeof plugin.copyPendingOriginal !== 'function') return false;
@@ -264,7 +257,7 @@ function copyExternalOriginalNative() {
     });
   return true;
 }
-/** 页面内文本（转换 / 文件 Tab）：走通用复制，成功反馈 = 对勾 + 浮层（不写状态行，避免三套同现）。 */
+/** 复制完整原文，不能从可能截断的预览框里取值。 */
 function copyViewerText() {
   if (viewerState.truncated) {
     showToast(copyLimitMessage(viewerState), true);
@@ -278,7 +271,7 @@ function copyViewerText() {
 }
 function copyViewerRaw() {
   if (!viewerState) return;
-  // 只有外部入口有原生 pending 原文；转换/文件 Tab 是页面内文本（pending 恒空）
+  // 只有系统打开的文件才对应原生端暂存的原文。
   if (viewerState.entry === 'external' && copyExternalOriginalNative()) return;
   copyViewerText();
 }
@@ -305,7 +298,7 @@ function saveNativeOriginal() {
 }
 function downloadViewerRaw() {
   if (!viewerState) return;
-  // A7b/G3：优先让原生端从 URI 流式保存，正文不用过桥。仅有截断预览时禁止回退到文本下载。
+  // 优先通过 URI 流式保存，避免全文过桥。只有预览片段时禁止回退到文本下载。
   const plugin = nativePluginObject();
   if (viewerState.entry === 'external') {
     if (plugin && typeof plugin.savePendingOriginal === 'function') {
@@ -319,7 +312,6 @@ function downloadViewerRaw() {
     saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
     return;
   }
-  // 转换 Tab：下载的是本次转换出的 Markdown（源文件本来就在用户手上）
   saveExternalText(markdownNameOf(viewerState.fileName), viewerState.text);
 }
 function onViewerKeydown(e) {

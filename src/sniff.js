@@ -1,15 +1,12 @@
-/* 按内容识别文件。PDF 签名前允许有 1024 字节杂项，控制字符占比超过 30% 的兜底为二进制。
- * 解码优先看 BOM，再严格检查整篇 UTF-8（S4，2026-09-11）。失败后参考 meta 和 GBK/GB18030 特征。
- * v0.1.4（2026-09-14）补了 BMP、GIF、PDF 结构校验和大写 META 的兼容处理。 */
+// 按文件内容识别类型。文本先看 BOM，再严格检查整篇 UTF-8，失败后才参考编码声明和 GB18030 特征。
 
-/* ---------- 工具 ---------- */
 export function startsWith(u8, sig) {
   if (u8.length < sig.length) return false;
   for (let i = 0; i < sig.length; i++) if (u8[i] !== sig[i]) return false;
   return true;
 }
 export function headAscii(buf) {
-  // 取前 64KB 转 latin1 字符串，用于 zip 目录名/文本特征搜索
+  // 用单字节编码检查文件头，保留特征串的字节偏移。
   const n = Math.min(buf.byteLength, 65536);
   let s = '';
   for (let i = 0; i < n; i++) s += String.fromCharCode(buf[i]);
@@ -18,10 +15,10 @@ export function headAscii(buf) {
 export function decodeText(buf) {
   const bom = decodeBom(buf);
   if (bom !== null) return bom;
-  const strictUtf8 = tryUtf8Strict(buf); // 全篇 UTF-8 fatal 快检：合法即返回（零额外成本快径，S4 口径 A′）
+  const strictUtf8 = tryUtf8Strict(buf);
   if (strictUtf8 !== null) return strictUtf8;
-  const looseTxt = new TextDecoder('utf-8').decode(buf); // 全篇容错解码（仅非法 UTF-8 才走到这里）
-  // meta 扫描窗口语义不变（仍只在前 4096 B 找 meta；小文件直接复用全篇结果，避免重复解码）
+  const looseTxt = new TextDecoder('utf-8').decode(buf);
+  // 编码声明只查开头的 4096 字节，实际解码仍覆盖全文。
   const probeN = Math.min(buf.byteLength, 4096);
   const headTxt = probeN === buf.byteLength ? looseTxt : new TextDecoder('utf-8').decode(buf.subarray(0, probeN));
   for (const enc of charsetLabels(headTxt)) {
@@ -30,17 +27,14 @@ export function decodeText(buf) {
   }
   return gb18030Fallback(buf, looseTxt);
 }
-/* 全篇 UTF-8 fatal 快检：合法返回解码串；非法/环境不支持 fatal → null（继续后续判定） */
 function tryUtf8Strict(buf) {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return null; }
 }
 
-/* BOM 分支（UTF-8 / UTF-16LE / UTF-16BE）：命中返回解码串，否则 null */
 function decodeBom(buf) {
   if (startsWith(buf, [0xEF, 0xBB, 0xBF])) return new TextDecoder('utf-8').decode(buf.subarray(3));
   if (startsWith(buf, [0xFF, 0xFE])) return new TextDecoder('utf-16le').decode(buf.subarray(2));
   if (!startsWith(buf, [0xFE, 0xFF])) return null;
-  // utf-16be：浏览器 TextDecoder 支持则用，否则字节交换
   try { return new TextDecoder('utf-16be').decode(buf.subarray(2)); } catch { return swapUtf16be(buf); }
 }
 /* UTF-16BE 字节交换回退（环境不支持 'utf-16be' 时） */
@@ -50,9 +44,7 @@ function swapUtf16be(buf) {
   return new TextDecoder('utf-16le').decode(swap);
 }
 
-/* 按出现顺序收集头部窗口中的 charset，跳过没有编码声明的 viewport 等 meta。
- * 2026-09-14：先统一转小写再线性扫描。以前漏掉 <META CHARSET="big5">，
- * Big5 被当作 UTF-8 或 gb18030 解码，丢字却没有报错。 */
+// meta 标签和属性名不区分大小写。跳过 viewport 等无关声明，避免漏掉后面的 Big5 编码。
 function charsetLabels(headTxt) {
   const t = headTxt.toLowerCase();
   const labels = [];
@@ -62,17 +54,16 @@ function charsetLabels(headTxt) {
     if (metaEnd < 0) break;
     const label = charsetLabelOf(t.slice(metaIdx, metaEnd + 1));
     if (label && !labels.includes(label)) labels.push(label);
-    metaIdx = t.indexOf('<meta', metaIdx + 1); // 继续找下一个 meta
+    metaIdx = t.indexOf('<meta', metaIdx + 1);
   }
   return labels;
 }
-/* 单个 meta 标签 → TextDecoder label（② gb2312/gbk/gb18030 → 'gb18030'；big5 分开——Big5 字节被
- * gb18030 误读成异形字符；无 charset/未知名 → null） */
+// 按声明区分 Big5 和 GB 系列，选错编码可能产生看似正常的错字。
 function charsetLabelOf(metaAttr) {
   const lower = metaAttr.toLowerCase();
   const csIdx = lower.indexOf('charset');
   if (csIdx < 0) return null;
-  const afterCs = lower.slice(csIdx + 'charset'.length); // 基准 = 'charset' 之后（等价性台 2026-09-09 抓过此处偏移算错）
+  const afterCs = lower.slice(csIdx + 'charset'.length);
   const eqIdx = afterCs.indexOf('=');
   if (eqIdx < 0) return null;
   const val = trimMetaValue(afterCs.slice(eqIdx + 1));
@@ -88,21 +79,15 @@ function trimMetaValue(v) {
   while (s.length > 0 && META_TRIM_CHARS.has(s[s.length - 1])) s = s.slice(0, -1);
   return s;
 }
-/* 用指定 label 解整篇；环境不支持该 label → null（调用方保持原行为） */
+// 环境不支持指定编码时返回 null，让调用方继续尝试其他解码方式。
 function tryDecode(buf, enc) {
   try { return new TextDecoder(enc).decode(buf); } catch { return null; }
 }
 
-/* GB18030 回退（S4，2026-09-15）。全篇容错解码后，统计 U+FFFD 和非 ASCII 码元。
- * 三组阈值对比了 17 例，包括 F/S4 样例、损坏的 UTF-8 和极短 GBK：
- *   旧值 2/10 通过 14/17，ASCII 或 UTF-8 只坏两处就可能被整篇改写。
- *   5/4 通过 13/17，漏掉短 GBK「hello world 你好」（fffd=3）。
- *   现在用 3/4，通过 16/17。
- * 一个坏字节最多产生一个 U+FFFD。两个坏字节和一个 2 字节 GBK 汉字可能同样得到 fffd=2。
- * 下限取 3，避免误改整篇，代价是无法自动识别这种单字 GBK（S4-14）。
- * 以前只数到 2 个，现在比较全篇，gb18030 的 U+FFFD 严格更少才采用，兼顾夹杂坏字节的 GBK。 */
-const FFFD_MIN = 3; // 2026-09-15 从 2 调到 3，原因见上。
-const FFFD_RATIO = 4; // 2026-09-15 从 10 调到 4，即 fffd * 4 >= nonAscii。
+// 两个坏字节和单个 GBK 汉字都可能产生两个替换符。下限取 3，宁可漏掉单字也不误改整篇。
+// 替换符至少占非 ASCII 码元的四分之一才试 GB18030，且只在全文替换符更少时采用。
+const FFFD_MIN = 3;
+const FFFD_RATIO = 4;
 function gb18030Fallback(buf, looseTxt) {
   const fffd = countFffd(looseTxt);
   if (fffd >= FFFD_MIN) {
@@ -110,48 +95,38 @@ function gb18030Fallback(buf, looseTxt) {
     if (nonAscii > 0 && fffd * FFFD_RATIO >= nonAscii) {
       try {
         const g = new TextDecoder('gb18030').decode(buf);
-        if (countFffd(g) < fffd) return g; // 次级保险：gb18030 侧 FFFD 更少才采用
-      } catch { /* 极端环境不支持该 label：保持原行为 */ }
+        if (countFffd(g) < fffd) return g;
+      } catch { /* 当前环境不支持该编码，保留 UTF-8 结果。 */ }
     }
   }
-  return looseTxt; // 保持 UTF-8（等价于再解一次容错解码，复用全篇结果）
+  return looseTxt;
 }
-/* U+FFFD 全量计数（结构判据门需要全量，不再提前退出） */
 function countFffd(s) {
   let n = 0;
   for (let i = 0; i < s.length; i++) if (s[i] === '\uFFFD') n++;
   return n;
 }
-/* code unit > 0x7F 全量计数（结构判据门分母） */
 function countNonAscii(s) {
   let n = 0;
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) > 0x7f) n++;
   return n;
 }
-// 行内空白归一（html2md 域共用；行内拼接规则的文本节点处理由 html2md.js 使用）
 export function normWs(s) { return s.replace(/\s+/g, ' '); }
 
-/* ---------- 类型嗅探（magic bytes，不信任扩展名） ---------- */
 const OLE2_SIG = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
-/* OLE2 复合文档（CFB）**分型** —— 靠 CFB 目录项里的**流名**判定，不猜内容：
- *   Word 97-2003 = `WordDocument` · Excel = `Workbook`/`Book` · PowerPoint = `PowerPoint Document` ·
- *   加密 Office（任一类型）= `EncryptedPackage`/`EncryptionInfo`（判在最前：加密件不含各类型的正名流）。
- * ⚠️ CFB 目录项里的名字是 **UTF-16LE** 存储（ASCII 名 ⇒ 逐字符夹 `\0`）⇒ 两种形态都要匹配，
- *   否则在 `headAscii(...)` 上 `includes('WordDocument')` **必然落空**（实测 raw 里是 `W\0o\0r\0d…`）。
- * ⛔ 不动 `E5` 允许集合：`type` 仍是 `doc`，细分走**新增子字段** `ole2Subtype`（`word|excel|ppt|encrypted|unknown`）。 */
+// 旧版 Office 和加密文档共用 OLE2 文件头。先查加密流，再按目录流名细分。
+// 流名通常以 UTF-16LE 存储，不能只搜连续的 ASCII 字符。保留原 type，子类型另存。
 const OLE2_SUBTYPE_STREAMS = [
   ['encrypted', ['EncryptedPackage', 'EncryptionInfo']],
   ['word', ['WordDocument']],
   ['excel', ['Workbook', 'Book']],
   ['ppt', ['PowerPoint Document']],
 ];
-/** ASCII 流名的 UTF-16LE 交错形态（`WordDocument` → `W\0o\0r\0d…`） */
 function utf16leInterleaved(name) {
   let s = '';
   for (const ch of name) s += ch + '\0';
   return s;
 }
-/** OLE2 子类型（判据全在流名上）：命中即返回；都不命中 ⇒ `unknown`（如合成的"魔数 + NUL"假件） */
 export function ole2SubtypeOf(head) {
   for (const [sub, names] of OLE2_SUBTYPE_STREAMS) {
     for (const n of names) {
@@ -167,9 +142,7 @@ const BOM_SIGS = [
   [0xff, 0xfe],
   [0xfe, 0xff],
 ];
-// ASCII 前缀型图片签名（顺序无关——各前缀互斥）。2026-09-14：`BM`/`GIF8*` 移出本表，
-// 改走 isBmp/isGif 结构校验（只看前缀会把 `BMW…`/`GIF89a 说明…` 形态的纯文本误判成图片）；
-// TIFF 仍只检查文件签名，暂时没有误识别样本。
+// BMP 和 GIF 还需验证结构，单靠前缀容易把普通文本识别成图片。
 const ASCII_IMAGE_SIGS = [
   ['II*\u0000', 'tiff'],
   ['MM\u0000*', 'tiff'],
@@ -179,25 +152,18 @@ export async function sniff(buf) {
   const head = buf.subarray(0, 65536);
   if (head.length === 0) return { type: 'unknown', detail: 'empty' };
   const ascii = headAscii(head);
-  // PDF（2026-09-14）：版本形态 `%PDF-\d.\d` + 头部 64KB 内 `obj`/`%%EOF` 结构证据；
-  // 保留「偶有前置垃圾字节」兜底——前 1024 B 内搜首个签名（architecture §3）。只看「搜到 %PDF」
-  // 会把正文提及该写法的纯文本判成 pdf（样例 sample-pdf-mention.txt）。
   if (isPdfHead(ascii)) return { type: 'pdf' };
-  // OLE2 复合文档魔数（Word 97-2003 二进制 .doc 等老 Office 格式；t5 新增·契约组 O——专型化便于
-  // convert 层给「另存为 .docx」友好指引；不再落入未知二进制/文本，E5 断言允许 unknown|doc）
   if (startsWith(head, OLE2_SIG)) return { type: 'doc', ole2Subtype: ole2SubtypeOf(ascii) };
   const image = imageKind(head, ascii, buf);
   if (image) return { type: 'image', detail: image };
-  // ZIP 系（docx/xlsx/pptx/zip）
   if (isZipHead(head)) return zipKind(ascii);
-  // BOM 文本优先：UTF-16/UTF-8 BOM 先判为文本（UTF-16 含大量 NUL，必须先于二进制启发式）
+  // UTF-16 文本常含大量零字节，须在二进制检查前识别 BOM。
   if (BOM_SIGS.some((sig) => startsWith(head, sig))) return { type: 'text' };
-  // 二进制启发式：头部 4KB 采样，NUL/控制字符（<0x09/0x0A/0x0D 之外的 0x00-0x08、0x0E-0x1F）占比 >30% → unknown(binary)
+  // 文件头含 NUL 或控制字符过多时按二进制处理。
   if (ctrlRatio(head.subarray(0, 4096)) > 0.3) return { type: 'unknown', detail: 'binary' };
   return { type: 'text' };
 }
 
-/* 图片签名 → detail（无命中返回 null）。2026-09-14：BMP/GIF 需结构自洽，不得只看前缀 */
 function imageKind(head, ascii, buf) {
   if (startsWith(head, PNG_SIG)) return 'png';
   if (startsWith(head, JPEG_SIG)) return 'jpeg';
@@ -210,16 +176,13 @@ function imageKind(head, ascii, buf) {
   return null;
 }
 
-/* ---------- 前缀型签名的结构校验（2026-09-14） ---------- */
-/* 头部小端整数读取（BMP 文件头字段；越界按 0 处理——长度已在调用方校验） */
 function leU16(u8, at) {
   return u8[at] | (u8[at + 1] << 8);
 }
 function leU32(u8, at) {
   return (u8[at] | (u8[at + 1] << 8) | (u8[at + 2] << 16) | (u8[at + 3] << 24)) >>> 0;
 }
-/* BMP 结构校验：14 字节文件头自洽——bfSize（偏移 2；0 = 写者未填，按文件长度）落在 [14, 文件长度]，
- * bfOffBits（偏移 10，像素数据偏移）落在 [14, bfSize]。「BMW…」纯文本这两个字段是乱码 → 不判图。 */
+// 校验声明大小和像素数据偏移，排除以 BM 开头的普通文本。
 function isBmp(head, total) {
   if (head.length < 14) return false;
   const size = leU32(head, 2);
@@ -227,8 +190,7 @@ function isBmp(head, total) {
   if (size !== 0 && (size < 14 || size > total)) return false;
   return offBits >= 14 && offBits <= (size === 0 ? total : size);
 }
-/* GIF 结构校验：完整签名（GIF87a/GIF89a）+ 逻辑屏幕宽高非零 + 文件末字节 = 0x3B（trailer）。
- * 负例 `GIF89a 说明…` 文本：宽高字段恰好非零，但末字节是换行 → 不判图。 */
+// 同时检查 GIF 版本和画布尺寸，避免只凭文件头误判。
 function isGif(ascii, head, buf) {
   if (!ascii.startsWith('GIF87a') && !ascii.startsWith('GIF89a')) return false;
   if (head.length < 10) return false;
@@ -236,21 +198,19 @@ function isGif(ascii, head, buf) {
   return buf.byteLength > 0 && buf[buf.byteLength - 1] === 0x3b;
 }
 
-/* ---------- PDF 判定（2026-09-14） ---------- */
-const PDF_VERSION_RE = /^%PDF-\d\.\d/; // 版本形态硬要求（`%PDF` 裸字样不算）
+const PDF_VERSION_RE = /^%PDF-\d\.\d/;
 function isPdfHead(ascii) {
   const at = ascii.indexOf('%PDF-');
-  if (at < 0 || at > 1024) return false; // 前 1024 B 内（architecture §3 的「前置垃圾字节」兜底）
+  if (at < 0 || at > 1024) return false; // 允许签名前有最多 1024 字节杂项
   if (!PDF_VERSION_RE.test(ascii.slice(at, at + 8))) return false;
-  return ascii.includes('obj') || ascii.includes('%%EOF'); // 结构证据（头部 64KB 内）
+  return ascii.includes('obj') || ascii.includes('%%EOF');
 }
 
-/* ZIP 头（PK + 03/05/07） */
 function isZipHead(head) {
   return head[0] === 0x50 && head[1] === 0x4b && (head[2] === 0x03 || head[2] === 0x05 || head[2] === 0x07);
 }
 
-/* ZIP 内目录特征 → docx/xlsx/pptx/zip */
+// 从 ZIP 内部的目录名区分 Office 文档与普通压缩包。
 function zipKind(ascii) {
   if (ascii.includes('word/')) return { type: 'docx' };
   if (ascii.includes('xl/')) return { type: 'xlsx' };

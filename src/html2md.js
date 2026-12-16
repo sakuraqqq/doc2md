@@ -1,20 +1,13 @@
-/* HTML 转 Markdown（2026-09-05）。
- * 行内片段保存 Markdown 文本 t 和原文首尾空白标记 lead/trail。拼接时看相邻片段，
- * 直接用空格 join 会在原本连续的文字间插入空格。 */
+// 行内片段保留原文首尾的空白标记，直接用空格拼接会拆开原本连续的文字。
 import { normWs } from './sniff.js';
 import { gfmTable } from './gfm-table.js';
 
 const BLOCK_TAGS = new Set(['H1','H2','H3','H4','H5','H6','P','UL','OL','LI','DL','DT','DD','BLOCKQUOTE','TABLE','PRE','HR','DIV','SECTION','ARTICLE','HEADER','FOOTER','MAIN','ASIDE','FIGURE','FIGCAPTION','ADDRESS','NAV']);
 
-// MD 链接/图片目标 URL 转义：() 与空白 → 百分号编码（%28/%29/%20），防语法截断
+// 链接和图片地址中的括号、空白要编码，避免 Markdown 提前结束链接。
 function escUrl(u) {
   return String(u).replace(/\(/g, '%28').replace(/\)/g, '%29').replace(/\s/g, '%20');
 }
-
-// 行内片段拼接：以**原文空白为准**——
-// 片段携带边界元数据 lead/trail（原始文本首/尾是否有空白）；仅当原文存在空白时在标记
-// （**/*/`/[]()）外侧补空格。旧「前后可见字符均 [A-Za-z0-9] 即补空格」会凭空造空格
-// （foo<span>bar</span>baz → foo bar baz）——已废止；文本节点自身的空白由 t 内嵌（normWs 保留）。
 
 function joinFrags(frags) {
   let t = '';
@@ -28,7 +21,6 @@ function joinFrags(frags) {
   return t;
 }
 
-// 行内片段收集（mode: 'newline' → BR 换行；'br' → 标题内字面 <br>；'space' → 表格单元格 <br>→空格）
 function collectFrags(node, mode, out) {
   node.childNodes.forEach((child) => {
     if (child.nodeType === 3) {
@@ -43,7 +35,6 @@ function collectFrags(node, mode, out) {
   return out;
 }
 
-// BR 三态片段（标题字面 <br> / 单元格空格 / 普通换行）。
 function brFrag(mode) {
   let t;
   if (mode === 'br') t = '<br>';
@@ -52,7 +43,7 @@ function brFrag(mode) {
   return { t };
 }
 
-// **粗体** / *斜体*：内层递归取文本，lead/trail 以原文空白为准
+// 把首尾空白留在强调标记外，否则部分渲染器无法识别强调。
 function emphasisFrag(el, mode, wrap) {
   const inner = joinFrags(collectFrags(el, mode, [])).trim();
   if (inner === '') return null;
@@ -60,12 +51,7 @@ function emphasisFrag(el, mode, wrap) {
   return { t: wrap + inner + wrap, lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
 }
 
-/* `code`：按原始 textContent 去首尾空白（不折叠内部空白——与 emphasisFrag 口径不同）。
- * 动态围栏：围栏长度 = 内容最长反引号串 + 1（**至少 1**——无反引号的普通
- * 内容仍是单反引号，既有快照零回归）；旧实现恒用单反引号，内容自身含反引号时围栏被提前闭合，
- * 输出结构破坏（x`y`z → 「x」代码 +「y」代码 + 残尾）。内容首/尾为反引号时围栏内侧补一个空格：
- * CommonMark 代码段的首尾空格会被剥离（内容本身不是全空白），不补则内容与围栏连成长串 → 解析
- * 不出代码段（内容「`」→ 围栏 2 + 两侧补空格）。 */
+// 行内代码保留内部空白。分隔符要比内容中最长的连续反引号多一个。
 function codeFrag(el) {
   const raw = el.textContent || '';
   const c = raw.trim();
@@ -76,40 +62,31 @@ function codeFrag(el) {
   return { t: fence + body + fence, lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
 }
 
-// HTML 的 <s>、<del>、<strike> 和 mammoth 从 w:strike 生成的 <s> 共用 GFM 删除线 ~~…~~（S2，2026-09-10）。
+// Word 转换生成的删除线和 HTML 的 s、del、strike 都按 GFM 删除线处理。
 function strikeFrag(el, mode) {
   return emphasisFrag(el, mode, '~~');
 }
 
-// <a>：伪协议过滤 + 锚包图片 [![alt](src)](href) + 文本链接（] 转义）
 function linkFrag(el, mode) {
   let href = el.getAttribute('href') || '';
-  // javascript:/vbscript: 伪协议一律过滤为空（本工具只产出文本，
-  // 防下游渲染器误执行；data: 同理——内联图片 data URI 仅 IMG 分支放行）
+  // 即便这里只生成 Markdown，也要避免下游渲染器把脚本协议当成可点击链接。
   if (/^\s*(javascript|vbscript|data):/i.test(href)) href = '';
   const raw = el.textContent || '';
   const inner = joinFrags(collectFrags(el, mode, [])).trim();
   if (inner === '') return null;
-  // 锚包图片：<a><img…></a> → [![alt](src)](href)
   if (el.querySelector('img') && /^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(inner)) {
     return { t: '[' + inner + '](' + escUrl(href) + ')', lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
   }
   return { t: '[' + inner.replace(/\]/g, '\\]') + '](' + escUrl(href) + ')', lead: /^\s/.test(raw), trail: /\s$/.test(raw) };
 }
 
-// alt 中的 ] 转成 %5D，src 按链接目标转义。
-// 2026-09-20 用户实测：alt 里的**连续空白**（`\n` / `\r\n` / 制表符 / 多空格）压成**单个空格** ——
-//   否则 `![alt](src)` 跨行 ⇒ 渲染器断在空行处 ⇒ 页面只剩裸 `![` / `](`（docx 路径的 alt 最终也走这里：
-//   mammoth → HTML `<img alt>` → 本函数）。⚠️ **只折叠、不裁剪首尾**（保持既有行为；裁剪会动到"无换行输入"
-//   的字节，而 docx 侧的首尾 trim 是它本来就有的口径）。
+// 图片描述中的空行会截断 Markdown 图片语法。合并连续空白，保留首尾间距，并转义右方括号。
 function imgFrag(el) {
   const alt = (el.getAttribute('alt') || '').replace(/\s+/g, ' ');
   const src = el.getAttribute('src') || '';
   return { t: '![' + alt.replace(/\]/g, '%5D') + '](' + escUrl(src) + ')', lead: false, trail: false };
 }
 
-/* 行内标签分派表（tagName → 片段构造器；Map 而非对象字面量——外来标签名如 SVG 的
- * 'constructor' 命中 Object.prototype 会误取原型方法）。返回 null = 不产出片段。 */
 const FRAG_TAGS = new Map([
   ['BR', (el, mode) => brFrag(mode)],
   ['STRONG', (el, mode) => emphasisFrag(el, mode, '**')],
@@ -124,7 +101,6 @@ const FRAG_TAGS = new Map([
   ['IMG', (el) => imgFrag(el)],
 ]);
 
-// 单个元素 → 行内片段（含其子节点递归）
 function fragFor(el, mode, out) {
   const handler = FRAG_TAGS.get(el.tagName);
   if (handler) {
@@ -132,12 +108,11 @@ function fragFor(el, mode, out) {
     if (frag) out.push(frag);
     return;
   }
-  // 透明/未知/块级标签出现在行内位置：子节点按行内平铺（与旧 textContent 抽取语义对齐）
+  // 不认识的标签仍保留子节点里的文字。
   collectFrags(el, mode, out);
 }
 function inlineTrim(node, mode) { return joinFrags(collectFrags(node, mode, [])).trim(); }
 
-// 块级转换：容器 → 块字符串数组（每块内部用 \n 分行；块间由调用方以空行分隔）
 function blockifyContainer(el, ctx) {
   const blocks = [];
   let frags = [];
@@ -164,18 +139,16 @@ function blockifyContainer(el, ctx) {
   flush();
   return blocks;
 }
-// 标题块（H1-H6）：# 数量 = 级别；空标题不产出
 function headingBlock(el, level) {
   const inner = inlineTrim(el, 'br');
   return inner === '' ? [] : ['#'.repeat(level) + ' ' + inner];
 }
 
-// 非空才产出单块（prefix = 行首前缀，如 LI 的 '- '）
 function wrapBlock(s, prefix) {
   return s === '' ? [] : [(prefix || '') + s];
 }
 
-// PRE：动态围栏——围栏长度 = 内容最长反引号串 + 1（至少 3），内容含 ``` 时不会提前闭合
+// 内容本身可能包含代码围栏，外层至少用三个反引号，并比内容里最长的反引号串多一个。
 function preBlock(el) {
   const body = el.textContent.replace(/^\n|\n$/g, '');
   const runs = body.match(/`+/g) || [''];
@@ -183,7 +156,6 @@ function preBlock(el) {
   return [fence + '\n' + body + '\n' + fence];
 }
 
-/* 块级标签分派表（tagName → 块字符串数组） */
 const BLOCK_EL = new Map([
   ['H1', (el) => headingBlock(el, 1)],
   ['H2', (el) => headingBlock(el, 2)],
@@ -205,18 +177,17 @@ const BLOCK_EL = new Map([
 function blockOfEl(el, ctx) {
   const handler = BLOCK_EL.get(el.tagName);
   if (handler) return handler(el, ctx);
-  // DIV/SECTION/…/DL/DT/DD 等容器：子块递归
+  // 容器沿用子块的分段，避免相邻段落被拼成一行。
   return blockifyContainer(el, ctx).filter((b) => b !== '');
 }
 
-// 列表：递归缩进（每层缩进 = 父级标记宽度：'1. '=3、'- '=2；CommonMark 嵌套列表最小缩进）
-/* ctx 透传：列表项内的表格等块级子元素要能上报 warnings（旧链路
- * blockChildToLines 把 ctx 硬编码为 null → li 内合并单元格告警静默丢失） */
+// 嵌套列表的缩进跟随父项标记宽度，多位序号也能对齐。
+// 列表里的表格也可能触发合并单元格提示，需继续传递 ctx。
 function listElToMd(listEl, indent, ctx) {
   const isOL = listEl.tagName === 'OL';
   // start="0" 合法（parseInt('0')||1 会把 0 改写成 1）
   const rawStart = parseInt(listEl.getAttribute('start'), 10);
-  let n = 1; // 序号基准（OL 取 start；UL 不用）
+  let n = 1;
   if (isOL) n = Number.isNaN(rawStart) ? 1 : rawStart;
   const lines = [];
   for (const li of listEl.children) {
@@ -224,10 +195,9 @@ function listElToMd(listEl, indent, ctx) {
     lines.push(...liToLines(li, indent, isOL, n, ctx));
     if (isOL) n++;
   }
-  // '' = 列表项内段间空行（保留）；null = 过滤哨兵（当前无产出，仅防误删空行分隔）
+  // 空字符串是段间空行，不能和 null 一起过滤掉。
   return lines.filter((l) => l !== null).join('\n');
 }
-// 累积片段 → marker 行；clear = true 时未产出也清空片段（UL/OL 分支片段一律丢弃）
 function pushMarkerLine(st, clear) {
   const head = joinFrags(st.frags).trim();
   if (head !== '') {
@@ -237,21 +207,20 @@ function pushMarkerLine(st, clear) {
   if (clear || head !== '') st.frags.length = 0;
 }
 
-// li 内块级子元素：flush 当前片段，按「首块 marker 行 + 段间空行 + 续行缩进」换行（CommonMark 列表续行）
+// 先输出已经积累的行内文字，再按列表续行缩进处理块元素。
 function blockChildToLines(st, child, ctx) {
   pushMarkerLine(st, false);
   for (const blk of blockOfEl(child, ctx)) {
     if (blk === '') continue;
     const blkLines = blk.split('\n');
     const first = st.usedMarker ? st.contIndent : st.prefix + st.marker;
-    if (st.usedMarker) st.lines.push(''); // 段间空行（CommonMark 列表继续行语义）
+    if (st.usedMarker) st.lines.push('');
     blkLines.forEach((l, k) => st.lines.push((k === 0 ? first : st.contIndent) + l));
     st.usedMarker = true;
     st.blocked = true;
   }
 }
 
-// li 内嵌套列表：flush 当前片段后递归（缩进 = 父 marker 宽度）
 function nestedListToLines(st, child, indent, ctx) {
   pushMarkerLine(st, true);
   st.nested = true;
@@ -259,24 +228,19 @@ function nestedListToLines(st, child, indent, ctx) {
   if (sub) sub.split('\n').forEach((l) => st.lines.push(l));
 }
 
-// li 收尾：剩余行内片段按续行缩进输出（块级内容之后另起段 → 段间空行）
 function liTailToLines(st) {
   const tail = joinFrags(st.frags).trim();
   if (tail === '') return;
   const tl = tail.split('\n');
-  if (st.blocked) st.lines.push(''); // 块级内容之后的新段落：段间空行
+  if (st.blocked) st.lines.push('');
   const cont = st.nested || st.blocked ? st.contIndent : st.prefix + st.marker;
   st.lines.push(cont + tl[0]);
   for (let i = 1; i < tl.length; i++) st.lines.push(st.contIndent + tl[i]);
 }
 
-// li 子节点分派：嵌套列表 / 块级子元素 / 行内片段（walker 保留行内格式，fragFor 走元素级片段）
 function liChildToLines(child, st, indent, ctx) {
   const tag = child.tagName;
   if (tag === 'UL' || tag === 'OL') { nestedListToLines(st, child, indent, ctx); return; }
-  // li 内块级子元素（P/DIV 等）flush 当前片段，按
-  // 「首块 marker 行 + 段间空行 + 续行缩进」换行（CommonMark 列表续行）；旧实现行内平铺
-  // 把 <li><p>a</p><p>b</p></li> 合并为「- a b」——多段列表项结构丢失
   if (BLOCK_TAGS.has(tag) && tag !== 'LI') { blockChildToLines(st, child, ctx); return; }
   fragFor(child, 'newline', st.frags);
 }
@@ -287,12 +251,12 @@ function liToLines(li, indent, isOL, num, ctx) {
   const st = {
     prefix,
     marker,
-    contIndent: prefix + ' '.repeat(marker.length), // 续行缩进（CommonMark 列表继续行）
+    contIndent: prefix + ' '.repeat(marker.length),
     lines: [],
     frags: [],
-    nested: false, // li 内是否出现嵌套列表
-    blocked: false, // li 内是否已输出块级子元素（P/DIV 等——后续 tail 一律续行缩进）
-    usedMarker: false, // marker 行已产出（首行文本或首个子块——后续块级内容按续行处理）
+    nested: false,
+    blocked: false,
+    usedMarker: false,
   };
   for (const child of Array.from(li.childNodes)) {
     if (child.nodeType === 3) {
@@ -308,7 +272,6 @@ function liToLines(li, indent, isOL, num, ctx) {
   return st.lines;
 }
 
-// 引用：块级子元素逐个处理，每行 > 前缀；多段间以裸 > 行分隔
 function quoteElToMd(quoteEl, ctx) {
   const parts = blockifyContainer(quoteEl, ctx).filter((p) => p !== '');
   const out = [];
@@ -319,28 +282,26 @@ function quoteElToMd(quoteEl, ctx) {
   return out.join('\n');
 }
 
-// 合并单元格告警（去重；v1 不支持合并结构，按普通单元格展平）
+// 同一份文档只提示一次合并单元格的限制。
 function warnMerged(ctx) {
   const w = '表格含合并单元格（rowspan/colspan），已按普通单元格展平（v1 不支持合并单元格结构）';
   if (!ctx.warnings.includes(w)) ctx.warnings.push(w);
 }
 
-/* S3-②：跨列/跨行列数（非法值按 1；上限 MAX_COLSPAN——防 colspan="99999" 把单行撑爆内存）。
- * v1 不支持合并结构：本函数只服务「合并单元格」告警与 colspan 的列占位。 */
+// 限制跨度，避免异常属性触发大量补空。
 const MAX_COLSPAN = 100;
 function spanOf(el, name) {
   const n = parseInt(el.getAttribute(name) || '1', 10);
   return Number.isFinite(n) && n > 1 ? Math.min(n, MAX_COLSPAN) : 1;
 }
 
-// 单元格 → md 文本：合并告警 + 行内 walker（<br>→空格）+ GFM 转义 |/换行
 function cellToMd(c, ctx) {
   if ((spanOf(c, 'rowspan') > 1 || spanOf(c, 'colspan') > 1) && ctx && ctx.warnings) warnMerged(ctx);
   const cell = joinFrags(collectFrags(c, 'space', [])).trim();
   return cell.replace(/\|/g, '\\|').replace(/\n/g, ' ');
 }
 
-/* GFM 不支持 colspan。内容只写第一列，其余补空，避免后续单元格左移（S3-②，2026-09-10）。 */
+// GFM 不支持跨列。内容只写第一列，其余补空，避免后续单元格左移。
 function rowCells(tr, ctx) {
   const out = [];
   Array.from(tr.querySelectorAll(':scope > th, :scope > td')).forEach((c) => {
@@ -358,25 +319,19 @@ function tableToMd(table, ctx) {
   return rows.length === 0 ? '' : gfmTable(rows);
 }
 
-/* PRE 围栏判定（块字符串首/尾闭合栅栏——``` 起收）——\n{3,} 归一化须跳过其内部
- * （线性字符串操作，避免无界量词正则的 sonarjs super-linear-regex 告警） */
 function isPreBlock(b) {
   if (!b.startsWith('```')) return false;
   return b.trimEnd().endsWith('```');
 }
 
-/* 无文本语义元素：脚本/样式/元信息之外，**替换型/控件型**元素的内容
- * 对正文是噪音——svg（图标 <title>/<text>）、canvas（后备文字）、object/iframe/embed/audio/video
- * （后备内容）、select/option/textarea（表单选项与默认值）、button（按钮文字）。
- * label 承载表单字段的正文语义 → **不**移除；未知行内标签「子节点平铺」兜底语义不变。 */
+// 忽略脚本、样式和控件等内容，不把无法显示的子节点当作正文。
 const NO_TEXT_TAGS =
   'script, style, noscript, head, template, svg, canvas, object, iframe, embed, audio, video, select, option, textarea, button';
 export function htmlToMarkdown(html, ctx) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   doc.querySelectorAll(NO_TEXT_TAGS).forEach((n) => n.remove());
   const blocks = blockifyContainer(doc.body, ctx || null);
-  // 块间/普通块内 \n{3,} → \n\n 归一化**跳过 PRE 围栏内部**——
-  // 代码块内连续空行原样保留（旧实现全局替换把 <pre> 内 3 个空行吞到 1 个；块间由 join 的 2 个空行分隔，逐块归一化等价）
+  // 块之间用两个换行符留一行空白。只合并普通块里的多余空行，代码围栏内保留原样。
   const joined = blocks.map((b) => (isPreBlock(b) ? b : b.replace(/\n{3,}/g, '\n\n')));
   return joined.join('\n\n').trim();
 }

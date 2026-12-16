@@ -1,7 +1,5 @@
-/* 实测：Capacitor WebView 里点 <a download> 没有反应，Download/ 里也没有 .md。
- * 桥没有注册 DownloadListener。原生壳保存 Markdown 要用 Doc2mdNative.saveText，缺少方法时提示失败。
- * 把分支放在 Web 侧，点击时再检查插件和方法。同一页面里插件状态可能变化，
- * 契约组 Z2 也能直接替换插件验证两条路径。 */
+// Capacitor WebView 不接管下载，点下载链接可能没有反应。原生保存须走 Doc2mdNative。
+// 插件可能晚于页面就绪，所以由网页在点击时检查能力，不能依赖启动时注入的一次性判断。
 export function nativePluginObject() {
   const cap = typeof window === 'undefined' ? null : window.Capacitor;
   const plugins = cap && cap.Plugins;
@@ -29,7 +27,7 @@ export function setHapticEnabled(on) {
   try { localStorage.setItem(HAPTIC_KEY, enabled ? '1' : '0'); } catch { /* 隐私模式下忽略 */ }
   return enabled;
 }
-/** 轻触觉（fire-and-forget）：应用内开关关闭时直接返回、不调用原生；失败静默不阻断主流程。 */
+/** 触觉反馈失败不应打断触发它的操作。 */
 export function triggerHaptic() {
   if (!isHapticEnabled()) return;
   const plugin = nativeHapticPlugin();
@@ -60,17 +58,17 @@ export function isAndroidRuntime() {
   const cap = window.Capacitor;
   return typeof cap?.getPlatform === 'function' && cap.getPlatform() === 'android';
 }
+// 保存失败必须告知用户文件没有写入，不能让失效的下载链接看起来像保存成功。
 export const NATIVE_LIMIT = {
   noPlugin: '保存失败：本机未加载保存插件，文件未保存',
-  /* 卡 055（P1=A）**口径更正**：zip **已经能存**（原生二进制分块写入）⇒ 这句只在「原生壳里没有二进制
-   * 写入能力」时出现（老 APK / 插件未注册）。接线后「暂不支持 zip」已是**假话** ⇒ 改成如实说**能力边界**
-   * 并指路；卡 011 洞 B 的意图（不静默 + 给替代路径）不变。 */
+  // 当前 APK 已支持 ZIP。旧版或插件未注册时才提示缺少分块写入能力，并给出替代方式。
   zip: '保存失败：本机（APK）未提供 zip 写入能力，请改用「🖼 下载 .md（图片内嵌）」',
 };
 /* 目录名须与 Doc2mdNativePlugin.java 的 DOWNLOAD_SUBDIR 一致。 */
 const DOWNLOAD_SUBDIR = 'WenZhuanMD';
 export const DOWNLOAD_DIR_PATH = 'Download/' + DOWNLOAD_SUBDIR;
 export const DOWNLOAD_DIR_DISPLAY = '下载/' + DOWNLOAD_SUBDIR;
+// 保存成功后要告诉用户到哪个目录找文件。
 export const NATIVE_SAVED = '已保存到「' + DOWNLOAD_DIR_DISPLAY + '」：';
 /** .env、.gitignore 去掉扩展名后只剩空串，用 doc2md 兜底。 */
 export function baseName(fileName) {

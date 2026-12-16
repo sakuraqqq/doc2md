@@ -64,7 +64,7 @@ function initShell() {
   applyTheme(storedTheme(), false);
   activateTab('convert', { instantMarker: true });
 }
-/* 装配跨模块无环钩子（零新增函数，仅供子模块解耦互调） */
+// 在入口连接模块间的回调，避免循环导入。
 uiState.activateTab = activateTab;
 uiState.closeRowMenu = closeRowMenu;
 uiState.closeSearchPage = closeSearchPage;

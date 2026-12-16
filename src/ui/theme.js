@@ -1,17 +1,14 @@
 import { prefersReducedMotion } from './fmt.js';
 import { nativePluginObject } from './native.js';
 
-/* 主题偏好存在 localStorage。选「跟随系统」后要继续监听变化，
- * 页面回到前台时也要同步。WebView 的配色查询可能滞后，见下方真机记录。
- * 深色对比度由 pwa-audit 检查，浅色另见契约组 Z6。 */
+// 跟随系统时，页面回到前台也要同步主题，以免漏掉后台的配色变化。
 const THEME_KEY = 'doc2md-theme';
 const THEME_CHOICES = ['system', 'light', 'dark'];
 const themeMq = typeof window !== 'undefined' && window.matchMedia
   ? window.matchMedia('(prefers-color-scheme: light)')
   : null;
 let themeChoice = 'system';
-/* WebView 的 prefers-color-scheme 可能滞后于系统（真机实测：系统浅色时 mqDark=true），
- * 所以原生壳里以 Doc2mdNative.getSystemTheme() 读 Activity 配置为准；桥不可用时才回落 mq。 */
+// 部分 WebView 切回浅色后仍报告深色。原生壳优先读 Activity 配置，桥不可用时再查媒体查询。
 let nativeTheme = null;
 let nativeThemeSeq = 0;
 let themeSeq = 0;
@@ -19,9 +16,7 @@ function nativeThemePlugin() {
   const p = nativePluginObject();
   return p && typeof p.getSystemTheme === 'function' ? p : null;
 }
-/** Capacitor 8 的 SystemBars（核心插件）—— 状态栏图标明暗跟随主题。
- *  ⚠️ 命名反直觉：SystemBarsStyle.Light = 浅底深图标；Dark = 深底浅图标（原生映射见 SystemBars.java）。
- *  桥不可用（浏览器 / 老 APK）时静默跳过：Web 端没有状态栏。 */
+/** SystemBars 的 Light 指浅色背景配深色图标。浏览器和没有该接口的旧 APK 跳过同步。 */
 function nativeSystemBarsPlugin() {
   const cap = typeof window === 'undefined' ? null : window.Capacitor;
   const p = cap && cap.Plugins && cap.Plugins.SystemBars;
@@ -59,7 +54,6 @@ function paintThemeButtons() {
     b.setAttribute('aria-pressed', b.dataset.themeSet === themeChoice ? 'true' : 'false');
   }
 }
-/** 应用主题。choice ∈ system|light|dark；persist=true 时写入 localStorage。 */
 export function applyTheme(choice, persist) {
   themeChoice = THEME_CHOICES.includes(choice) ? choice : 'system';
   const resolved = resolveTheme(themeChoice);
@@ -90,10 +84,10 @@ function reapplySystemTheme() {
 function onNativeThemeChanged(data) {
   if (!data || (data.theme !== 'light' && data.theme !== 'dark')) return;
   nativeTheme = data.theme;
-  /* 推送是更新的事实：无论当前是手选还是跟随系统，都作废在途的原生查询 */
+  // 收到原生推送后，先前发出的主题查询就过期了。
   nativeThemeSeq += 1;
   if (themeChoice !== 'system') return;
-  themeSeq += 1; // 同时作废尚未返回的 system 切换
+  themeSeq += 1;
   applyTheme('system', false);
 }
 export function initTheme() {
@@ -109,7 +103,6 @@ export function initTheme() {
   }
   const plugin = nativeThemePlugin();
   if (plugin && typeof plugin.addListener === 'function') plugin.addListener('systemThemeChanged', onNativeThemeChanged);
-  /* 桥就绪后再同步一次（首帧时插件可能还没注册） */
   document.addEventListener('deviceready', () => syncSystemBars(resolveTheme(themeChoice)));
   syncSystemBars(resolveTheme(themeChoice));
   reapplySystemTheme();
@@ -122,6 +115,7 @@ function themeOrigin(btn) {
   const radius = Math.ceil(Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y)));
   return { x, y, radius };
 }
+// 新主题快照就绪后，从点击处展开圆形遮罩，半径须覆盖最远的角。过渡取消也不撤销换色。
 function playReveal(vt, o) {
   const ready = vt && vt.ready;
   if (!ready || typeof ready.then !== 'function') return;
@@ -134,7 +128,7 @@ function playReveal(vt, o) {
 }
 export async function switchTheme(choice, btn) {
   const my = ++themeSeq; // 最后一次点击胜出：显式选择会立即作废尚未返回的 system 请求
-  /* 「跟随系统」先问原生：WebView 的 mq 在部分真机上恒暗，不能作为系统外观的唯一真相 */
+  // 跟随系统时优先读取原生配置，防止 WebView 的旧配色覆盖新选择。
   if (choice === 'system') await refreshNativeTheme();
   if (my !== themeSeq) return null;
   if (typeof document.startViewTransition !== 'function' || prefersReducedMotion()) {
