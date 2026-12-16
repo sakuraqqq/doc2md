@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "about": "存量豁免基线（只用于 --all 全量体检）。键 = 「规则id|文件路径（相对仓库根，正斜杠）」，值 = 命中条数上限。不绑定行号；不含命中值。语义见 tools/privacy-gate.mjs 的 applyLegacyBaseline：实际 > 上限的部分照常报违规（存量只减不增）；未列出的文件 / 规则容忍度 0（新文件严格 0 命中）；实际 < 上限仍放行，输出会提示可收紧；路径类（signing-keystore-file）永不可豁免。清理存量后请把对应数字下调（或删掉归零的键），只许减不许增。",
+  "measured": {
+    "at": "2026-12-16",
+    "command": "node tools/privacy-gate.mjs --all --strict（本机含 .私档 denylist）",
+    "total": 25
+  },
+  "exempt": {
+    "private-denylist|.gitignore": 1,
+    "private-denylist|docs/DEV-NOTES.md": 2,
+    "private-denylist|docs/HANDOFF-主开发线.md": 2,
+    "private-denylist|docs/RELEASE.md": 1,
+    "private-denylist|docs/doc2md-第八轮审查报告-2026-09-12.md": 1,
+    "private-denylist|docs/doc2md-第六轮审查报告-2026-09-08.md": 5,
+    "private-denylist|docs/release-notes-v0.1.11.md": 1,
+    "private-denylist|docs/release-notes-v0.1.9.md": 1,
+    "private-denylist|docs/任务台账.md": 9,
+    "private-denylist|eslint.config.js": 1,
+    "private-denylist|tests/CONTRACT.md": 1
+  }
+}

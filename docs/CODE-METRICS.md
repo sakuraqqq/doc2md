@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-16T07:57:57.923Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-16T13:22:52.171Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：55；函数总数：1495；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：55；函数总数：1503；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1495 个，超限 0 个。
+重构后当前：函数 1503 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -118,18 +118,19 @@
 | tools/metrics.mjs | resolveDuplicationOpts | 325 | 8 | 7 |
 | tools/metrics.mjs | resolveMetricsOpts | 467 | 8 | 7 |
 | tools/race-060.mjs | checkStoreRecords | 131 | 8 | 7 |
-| tools/privacy-gate.mjs | scanText | 292 | 7 | 15 |
+| tools/privacy-gate.mjs | scanText | 354 | 7 | 15 |
 | src/html2md.js | blockifyContainer | 116 | 7 | 13 |
 | tools/css-guard.mjs | topRules | 31 | 7 | 13 |
 | src/xlsx.js | xlsxDegradeWarnings | 797 | 7 | 12 |
 | tools/check-pages-allowlist.mjs | parseArgs | 25 | 7 | 11 |
-| tools/privacy-gate.mjs | runPathSelftest | 579 | 7 | 11 |
+| tools/privacy-gate.mjs | runPathSelftest | 641 | 7 | 11 |
 | tools/verify-release-online.mjs | parseArgs | 23 | 7 | 11 |
 | src/markdown-preview.js | forceInlineBoundary | 221 | 7 | 9 |
 | src/ui/tabs.js | hasHorizontalScroller | 264 | 7 | 9 |
 | src/ui/viewer.js | downloadViewerRaw | 299 | 7 | 9 |
 | tools/baseline-check.mjs | reachabilityOf | 83 | 7 | 9 |
 | tools/deploy-smoke.mjs | checkSite | 135 | 7 | 9 |
+| tools/privacy-gate.mjs | selftestLegacyBaseline | 656 | 7 | 9 |
 | src/docx.js | ommlEnclosingPara | 127 | 7 | 8 |
 | src/markdown-preview.js | consumeSegmentLine | 270 | 7 | 8 |
 | src/pdf-layout.js | mergeRuns | 6 | 7 | 8 |
@@ -146,6 +147,7 @@
 | tools/baseline-check.mjs | runCheck | 418 | 7 | 7 |
 | tools/deploy-smoke.mjs | checkOneRef | 86 | 7 | 7 |
 | tools/metrics.mjs | renderReport | 413 | 7 | 7 |
+| tools/privacy-gate.mjs | loadLegacyBaseline | 288 | 7 | 7 |
 | tools/race-060.mjs | suiteSeed | 159 | 7 | 7 |
 | src/app.js | listenForAndroidBack | 170 | 7 | 6 |
 | src/convert.js | ocrOnce | 54 | 7 | 6 |
@@ -188,7 +190,7 @@
 | tools/metrics.mjs | countCycPoints | 135 | 7 | 6 |
 | tools/metrics.mjs | testB131Failures | 565 | 7 | 6 |
 | tools/metrics.mjs | testB103Refresh | 609 | 7 | 6 |
-| tools/privacy-gate.mjs | selftest | 593 | 7 | 6 |
+| tools/privacy-gate.mjs | selftest | 681 | 7 | 6 |
 | tools/race-059.mjs | adbCandidates | 39 | 7 | 6 |
 | src/xlsx.js | scanSheetRowsStream | 286 | 6 | 13 |
 | src/convert.js | countOcrHashes | 223 | 6 | 11 |
@@ -206,9 +208,9 @@
 | tools/measure-xlsx-peak.mjs | parseArgs | 42 | 6 | 9 |
 | tools/measure-xlsx-peak.mjs | stageSite | 86 | 6 | 9 |
 | tools/measure-xlsx-peak.mjs | listRendererPids | 144 | 6 | 9 |
-| tools/privacy-gate.mjs | firstHitInLine | 264 | 6 | 9 |
-| tools/privacy-gate.mjs | runCases | 514 | 6 | 9 |
-| tools/privacy-gate.mjs | runPathCases | 568 | 6 | 9 |
+| tools/privacy-gate.mjs | firstHitInLine | 326 | 6 | 9 |
+| tools/privacy-gate.mjs | runCases | 576 | 6 | 9 |
+| tools/privacy-gate.mjs | runPathCases | 630 | 6 | 9 |
 | src/pdf.js | lineText | 176 | 6 | 8 |
 | src/pdf.js | textQualityRatio | 274 | 6 | 8 |
 | src/ui/results.js | toggleAllVisible | 150 | 6 | 8 |
@@ -237,7 +239,7 @@
 | tools/check-pages-allowlist.mjs | main | 69 | 6 | 6 |
 | tools/ci-step-guard-check.mjs | checkSteps | 113 | 6 | 6 |
 | tools/gen-icons.mjs | onTextLine | 67 | 6 | 6 |
-| tools/privacy-gate.mjs | patchLineKind | 363 | 6 | 6 |
+| tools/privacy-gate.mjs | patchLineKind | 425 | 6 | 6 |
 | src/app.js | nativeOpenPlugin | 195 | 6 | 5 |
 | src/convert.js | ocrWarnings | 78 | 6 | 5 |
 | src/docx.js | ommlDelim | 78 | 6 | 5 |
@@ -327,7 +329,8 @@
 | tools/audit-delivery.mjs | deliveryVersions | 65 | 5 | 6 |
 | tools/baseline-check.mjs | parseTapSummary | 320 | 5 | 6 |
 | tools/metrics.mjs | appendOverSection | 369 | 5 | 6 |
-| tools/privacy-gate.mjs | scanPatch | 410 | 5 | 6 |
+| tools/privacy-gate.mjs | applyLegacyBaseline | 303 | 5 | 6 |
+| tools/privacy-gate.mjs | scanPatch | 472 | 5 | 6 |
 | src/app.js | processOne | 80 | 5 | 5 |
 | src/app.js | safeHandleFiles | 106 | 5 | 5 |
 | src/docx.js | docxInjectLatex | 225 | 5 | 5 |
@@ -427,7 +430,8 @@
 | tools/metrics.mjs | runMetrics | 490 | 5 | 4 |
 | tools/metrics.mjs | testB103Stability | 599 | 5 | 4 |
 | tools/privacy-gate.mjs | isSigningFilePath | 68 | 5 | 4 |
-| tools/privacy-gate.mjs | flushPendingPath | 341 | 5 | 4 |
+| tools/privacy-gate.mjs | isLegacyBaselineShape | 271 | 5 | 4 |
+| tools/privacy-gate.mjs | flushPendingPath | 403 | 5 | 4 |
 | tools/race-059.mjs | adb | 57 | 5 | 4 |
 | tools/race-059.mjs | assertSecond | 170 | 5 | 4 |
 | tools/race-059.mjs | assertCommit | 183 | 5 | 4 |
@@ -469,6 +473,7 @@
 | tools/build.mjs | syncEntry | 102 | 4 | 4 |
 | tools/gen-handoff-baseline.mjs | thousands | 50 | 4 | 4 |
 | tools/gen-handoff-baseline.mjs | scanBlockForExcludedFields | 172 | 4 | 4 |
+| tools/privacy-gate.mjs | legacyExemptMap | 279 | 4 | 4 |
 | tools/race-059.mjs | assertClip | 178 | 4 | 4 |
 | tools/race-059.mjs | tapTAP | 303 | 4 | 4 |
 | tools/race-060.mjs | emitTap | 212 | 4 | 4 |
@@ -593,7 +598,7 @@
 | src/pdf.js | glyphRun | 55 | 3 | 4 |
 | src/ui/viewer.js | syncViewerModeButtons | 51 | 3 | 4 |
 | tools/gen-handoff-baseline.mjs | countOccurrences | 135 | 3 | 4 |
-| tools/privacy-gate.mjs | selfCleanCheck | 542 | 3 | 4 |
+| tools/privacy-gate.mjs | selfCleanCheck | 604 | 3 | 4 |
 | src/docx.js | ommlChild | 50 | 3 | 3 |
 | src/history-store.js | evictIndex | 125 | 3 | 3 |
 | src/html2md.js | fragFor | 104 | 3 | 3 |
@@ -752,10 +757,10 @@
 | tools/metrics.mjs | collectTargets | 190 | 3 | 2 |
 | tools/metrics.mjs | finalizeExitCode | 481 | 3 | 2 |
 | tools/privacy-gate.mjs | maskValue | 200 | 3 | 2 |
-| tools/privacy-gate.mjs | denyHitInLine | 278 | 3 | 2 |
-| tools/privacy-gate.mjs | gitToFile | 317 | 3 | 2 |
-| tools/privacy-gate.mjs | extractDiffTarget | 334 | 3 | 2 |
-| tools/privacy-gate.mjs | reportSelfHits | 527 | 3 | 2 |
+| tools/privacy-gate.mjs | denyHitInLine | 340 | 3 | 2 |
+| tools/privacy-gate.mjs | gitToFile | 379 | 3 | 2 |
+| tools/privacy-gate.mjs | extractDiffTarget | 396 | 3 | 2 |
+| tools/privacy-gate.mjs | reportSelfHits | 589 | 3 | 2 |
 | tools/race-059.mjs | lastOf | 151 | 3 | 2 |
 | tools/race-059.mjs | assertActions | 190 | 3 | 2 |
 | tools/race-059.mjs | nativeClipSha | 200 | 3 | 2 |
@@ -959,10 +964,10 @@
 | tools/metrics.mjs | (anonymous) | 495 | 2 | 1 |
 | tools/privacy-gate.mjs | isPlaceholder | 39 | 2 | 1 |
 | tools/privacy-gate.mjs | checkForbiddenPath | 75 | 2 | 1 |
-| tools/privacy-gate.mjs | file | 391 | 2 | 1 |
-| tools/privacy-gate.mjs | addedFindings | 401 | 2 | 1 |
-| tools/privacy-gate.mjs | (anonymous) | 402 | 2 | 1 |
-| tools/privacy-gate.mjs | opt | 614 | 2 | 1 |
+| tools/privacy-gate.mjs | file | 453 | 2 | 1 |
+| tools/privacy-gate.mjs | addedFindings | 463 | 2 | 1 |
+| tools/privacy-gate.mjs | (anonymous) | 464 | 2 | 1 |
+| tools/privacy-gate.mjs | opt | 703 | 2 | 1 |
 | tools/race-059.mjs | letterOf | 73 | 2 | 1 |
 | tools/race-059.mjs | launch | 100 | 2 | 1 |
 | tools/race-059.mjs | downloads | 114 | 2 | 1 |
@@ -1460,19 +1465,22 @@
 | tools/privacy-gate.mjs | ignore | 149 | 1 | 0 |
 | tools/privacy-gate.mjs | ignore | 176 | 1 | 0 |
 | tools/privacy-gate.mjs | hash16 | 206 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 280 | 1 | 0 |
-| tools/privacy-gate.mjs | commit | 374 | 1 | 0 |
-| tools/privacy-gate.mjs | diff | 380 | 1 | 0 |
-| tools/privacy-gate.mjs | deleted | 385 | 1 | 0 |
-| tools/privacy-gate.mjs | rename | 388 | 1 | 0 |
-| tools/privacy-gate.mjs | hunk | 395 | 1 | 0 |
-| tools/privacy-gate.mjs | J | 446 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 518 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 584 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 600 | 1 | 0 |
-| tools/privacy-gate.mjs | has | 613 | 1 | 0 |
-| tools/privacy-gate.mjs | revExists | 649 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 711 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 317 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 317 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 342 | 1 | 0 |
+| tools/privacy-gate.mjs | commit | 436 | 1 | 0 |
+| tools/privacy-gate.mjs | diff | 442 | 1 | 0 |
+| tools/privacy-gate.mjs | deleted | 447 | 1 | 0 |
+| tools/privacy-gate.mjs | rename | 450 | 1 | 0 |
+| tools/privacy-gate.mjs | hunk | 457 | 1 | 0 |
+| tools/privacy-gate.mjs | J | 508 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 580 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 646 | 1 | 0 |
+| tools/privacy-gate.mjs | F | 658 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 688 | 1 | 0 |
+| tools/privacy-gate.mjs | has | 702 | 1 | 0 |
+| tools/privacy-gate.mjs | revExists | 740 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 802 | 1 | 0 |
 | tools/race-059.mjs | ok | 35 | 1 | 0 |
 | tools/race-059.mjs | fail | 36 | 1 | 0 |
 | tools/race-059.mjs | note | 37 | 1 | 0 |
