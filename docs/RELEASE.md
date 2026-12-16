@@ -323,7 +323,7 @@
 
 ## v0.3.0 · 2026-12-16（**AI 增强识图（BYO，可选）首发** + 识图哈希提醒 + 保存/复制/Android 体验修复）
 
-- **来源**：基线 `main@5c162beef612c374acfd69455807f13bcb6067b7`（PR #141 `Ref/110`，卡 110 源码注释重构与软著红线清理，merged 2026-12-16T08:13:18Z）→ 本准备分支 `chore/109-release-v0.3.0-prep`（本地提交，⛔ 未 push / 未打 tag）；合并后的 squash SHA、tag `v0.3.0` **待用户终端发布后回填**
+- **来源**：PR **#142**「Chore/109 release v0.3.0 prep」MERGED 2026-12-16T08:32:47Z → squash **`3764f9da6d80576b8fb2dee0bdb64a3ea40c753a`**（= `origin/main`，父 `5c162be`，树 `6881717f…`）；tag **`v0.3.0`** → 同一提交 `3764f9da…`（维护者终端 2026-12-16 打出；首次误打后已纠正，见「发布动作」）
 - **上一版对照**：`v0.2.3` = tag `ae3473d745ef3ada103dea84b7b9fc56e6543967`（2026-12-14，F-Droid 首发口径的零 BYO 快照）。⚠️ **该版没有 `docs/release-notes-v0.2.3.md`，本文件也没有 v0.2.3 节** —— 历史缺失如实登记，不补写、不改写历史节。
 - **本版内容**（v0.2.3 之后累计 9 个 PR：`#133`–`#141`）：
   - **#133 卡 100 · AI 增强识图（BYO）**：默认关闭；自选端点（兼容 `/chat/completions`）；逐张确认后才外发；域名强制 HTTPS、HTTP 仅标准内网/回环/链路本地/CGNAT IP 字面量；双端不跟重定向；401/403/429/204/超时/重定向被拦自动回退本机 OCR；PDF 不走 BYO
@@ -338,28 +338,38 @@
   - **详细用户向说明**：`docs/release-notes-v0.3.0.md`
 - **测试结果**（本机实测，2026-12-16，基线 `5c162be`）：
   - 定向契约 `Z6-3`（版本字面量）：**1/1 pass**
-  - 全量契约：本卡未重跑（按验收口径交 PR CI / main CI）；`docs/BASELINE.json` 记录的本机口径 **608 / 606 / 0 / 2**、CI 口径 **605 / 602 / 0 / 3**（契约总数未因本卡变化，仅两处版本字面量同步）—— CI 实跑数待用户 push 后回填
+  - 全量契约：本卡未在本机重跑（按验收口径交 CI）；本机口径 **608 / 606 / 0 / 2**（`docs/BASELINE.json`），**CI 口径实跑 605 / 602 / 0 / 3**（TAP ↔ `contract.ci_clean_checkout` 逐项一致）—— PR CI run **49753190184** success · main CI run **49754345419** success · tag CI run **49755548064** success。契约总数未因本卡变化，仅两处版本字面量同步
   - `npm run build` **×2 幂等**：`5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F`（**413,527 B** / 409,068 chars；`www/` 同源）
   - `npm run lint` 0 error / 0 warning · `npm run metrics` 55 文件 / 1495 函数 / 超限 0 / 重复率 0.4% —— **无实质变化，未重写 `docs/CODE-METRICS.md`**（B103 规则；该文件现状为 #141 刷新后的版本）
-  - `node tools/baseline-check.mjs` **6/6 PASS**（未改 `docs/BASELINE.json`）· `node tools/css-guard.mjs` 规则 628 条 / 错误 0 / 提示 37 · `node tests/pwa-audit.mjs` **87/0** · `node tools/guard-selftest.mjs` **29/29** · `node tools/privacy-gate.mjs --all --strict` **PASS** · `git diff --check` 干净
+  - `node tools/baseline-check.mjs` **6/6 PASS**（发布准备期间未改 `docs/BASELINE.json`；发布后回填 released/online → v0.3.0，另行回填后复跑仍 6/6）· `node tools/css-guard.mjs` 规则 628 条 / 错误 0 / 提示 37 · `node tests/pwa-audit.mjs` **87/0** · `node tools/guard-selftest.mjs` **29/29** · `node tools/privacy-gate.mjs --all --strict` **PASS** · `git diff --check` 干净
   - 本地 debug APK：`assembleDebug` BUILD SUCCESSFUL；**23,108,743 B / `91D1A44F8FEE01FD4A3AA2727CC09D137A4610854F3E3C678108221DFEFA624E`**
     - `apk-version-check` **PASS**：产物侧 `versionName="0.3.0"` · `versionCode=300` = f(0.3.0)，且 **300 > 203**（v0.2.3）
     - `apk-artifact-check` **PASS**：包内 `assets/public/index.html` **413,527 B / `5137C09F…`** 与仓库逐字节同源；`lib/**` 与 `assets/ocr/**` 白名单 0 条；23,108,743 B ≤ 26,214,400 B（25 MB）
-  - 未创建任何 git tag（`git tag --points-at HEAD` 为空）
+  - 发布准备期间未创建任何 git tag（`git tag --points-at HEAD` 为空）；tag `v0.3.0` 由维护者在合并后打出（见「发布动作」）
 - **产物 SHA256**（本机回读实测，2026-12-16）：
   | 文件 | 大小 | SHA256（完整） |
   |---|---|---|
   | index.html | **413,527 B** | **5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F** |
   | manifest.json（未改） | 730 B | D5B46A975B60640318252A39D4C83D2766A62E9A3E907E182945C7C89B858E98 |
   | sw.js（未改） | 4,986 B | DD8CF512760EBE6202B85B09B7B6F3114974D735023B9C10ECBCA8A0EA3F9663 |
-  | app-release.apk（发布件） | **待发布实测** | **待用户终端发布后回填** |
-- **发布动作**：**待用户终端执行**（本卡未 push、未打 tag、未建 Release）：合并 PR → 确认 main CI 绿 → `git tag v0.3.0`（指向合并后的 commit）→ `git push origin v0.3.0`（禁 `--tags`）→ 等 `release-build` 出 release APK 并核对 versionName/versionCode、包内同源、SHA256 → `gh release create v0.3.0 <apk> --notes-file docs/release-notes-v0.3.0.md` → 等 Pages 部署并核对线上 `index.html` SHA == 发布产物。
-- **线上回填**：**待用户终端发布后回填**（Pages run id、线上实测字节/SHA、Release 资产字节/SHA、证书指纹）。
+  | app-release.apk（发布件，云端 CI 构建） | **20,357,432 B** | **968EFC62505A4EB3F6ACBB414C3313ECE9AB7B2F13438C3FBC37B7E93EB75EE9** |
+- **发布动作**（维护者终端执行，2026-12-16）：
+  - PR **#142** MERGED 2026-12-16T08:32:47Z → squash **`3764f9da…`**；PR CI run **49753190184** success，main CI run **49754345419** success
+  - **tag `v0.3.0`**：首次误打在 PR 分支头 `930fe3c`（未先切回 main）→ 同日删除并重打在 `3764f9da…`；`git ls-remote origin refs/tags/v0.3.0` = `3764f9da…`。错位 tag 触发的 run（tests 49754420044 / release-build 49754419530 / deploy-pages 49754419484，APK `8665ACE5…`）**作废**，不计入发布证据
+  - tag 侧（`3764f9d`）：`tests` run **49755548064 success** · `release-build` run **49755548117 success** · `deploy-pages` run **49755548098 success**
+  - 云端 CI 出包（run **49755548117**）：APK 本体 **20,357,432 B / `968EFC62505A4EB3F6ACBB414C3313ECE9AB7B2F13438C3FBC37B7E93EB75EE9`**；artifact `doc2md-v0.3.0-vc300-release-apk` **19,052,457 B** / zip sha256 `8b6aa0f9e5a36d28d93cffc6ae3f338c82f65213c2608f6d67ba1014e3b60536`；`apk-version-check` `versionName="0.3.0"` / `versionCode=300`，R2-a / R2-b PASS（300 > 203）；证书 SHA-256 指纹 `66c8bd4f62602f0114abfa839bb8b205044aeaf89f350c6b01aa0e75ba58703c`（与 v0.2.2 同一把）；`apk-artifact-check` PASS：包内 index 413,527 B / `5137C09F…` 同源、`lib/**`+`assets/ocr/**` 白名单 0 条、20,357,432 B ≤ 25 MB
+  - GitHub Release：<https://github.com/sakuraqqq/doc2md/releases/tag/v0.3.0>（`v0.3.0 · AI 增强识图（可选）`，published 2026-12-16T08:44:45Z，正文 = `docs/release-notes-v0.3.0.md`）；最终附件 `app-release.apk` **20,357,432 B / `sha256:968efc62…75ee9`**（asset id 890389526，updated 2026-12-16T12:35:11Z）
+  - ⚠️ **附件返工（2026-12-16）**：首次 `gh release create` 上传的是 `./release-dl/app-release.apk` 的**旧文件（v0.2.3 的包 `B03B36EE…`，20,359,392 B）** —— 新 artifact 下载报 `EOF` 失败后命令未停。`apk-artifact-check` 当场 FAIL（APK 内 401,940 B / `86990EBF…` ≠ 仓库 413,527 B / `5137C09F…`）但未拦住 `gh release create`。已 `gh release delete-asset` + 重新 `upload` 正确包（下载方式：经代理取 302 签名地址 → 直连 Node fetch 下载，因本机 `gh run download`/`gh api` 走代理到该 Azure blob 报 EOF）。事故与防再犯见 `.私档/发布/v0.3.0/回执-v0.3.0.md`
+- **线上回填**（2026-12-16 实测）：
+  - `node tools/verify-release-online.mjs --expect 5137C09F… --expect-bytes 413527` **绿**：线上原始字节 **413,527 B / `5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F`**，页脚 `doc2md v0.3.0`，Last-Modified **Wed, 16 Dec 2026 08:40:08 GMT**（deploy-pages run 49755548098 success）
+  - `docs/BASELINE.json` 的 `released` / `online` → `v0.3.0` / `v0.3.0` / `3764f9da6d80576b8fb2dee0bdb64a3ea40c753a` / `413,527 B` / `5137C09F…`；`docs/HANDOFF-主开发线.md` 生成块同步（回填 PR 另提，`baseline-check` 复跑 6/6 PASS）
 - **真机**：待维护者验证（本卡只做构建与门禁，未动真机）。
 - **观察期**：起点 = **线上真正上线时刻**。关注面：① 默认关闭时零外发回归 ② BYO 逐张确认弹窗 / 失败回退 ③ 批量保存 zip 兜底 ④ 返回键退后台后列表保留 ⑤ 哈希提示文案。结束条件取先到：覆盖 / ≥1 条外部反馈 / 最长 3 天。⛔ 不写「观察期通过，无问题」。
 - **已知限制**：B142（WMF/EMF 等不可呈现内容的通用降级提示未上线）· B139（BYO Key 仍为本地存储，Auto Backup 已关闭）· B075（Android 7–9 保存路径待定）· 疑似哈希仅提示不校验。
 - **备注**：
-  - `docs/BASELINE.json` 的 `released` / `online` **仍指 v0.2.2 / `154a7aa`** —— v0.2.3 发布后未回填（历史欠账），本卡按在范围口径**不动** released/online；v0.3.0 发布后另走回填。
+  - `docs/BASELINE.json` 的 `released` / `online` 已在本版发布后回填为 **v0.3.0 / tag `v0.3.0` → `3764f9da…` / index 413,527 B / `5137C09F…`**。此前它们停在 v0.2.2，是 v0.2.3 发布后未回填的历史欠账（v0.2.3 仍不补写）。
+  - 两条发布期事故（均已在当日纠正，详见 `.私档/发布/v0.3.0/回执-v0.3.0.md`）：① tag `v0.3.0` 首次打在 PR 分支头 `930fe3c`（未切回 main 就 `git tag`），已删除重打到 `3764f9da…`；② Release 附件首次挂成 v0.2.3 旧包（下载失败未停 + 复用旧 `release-dl/`），已替换为 `968EFC62…`。
+  - 同一 tree 两次云端构建的 APK 字节数相同（20,357,432 B）但 SHA256 不同（错位 tag 那次 `8665ACE5…` vs 正式 `968EFC62…`）—— zip 时间戳等构建环境差异所致；**以 tag 指向 `3764f9da…` 的 run 49755548117 为准**。
   - `docs/RELEASE-CHECKLIST.md` 里三处命令示例仍写 `v0.2.3`（历史示例，且其引用的 `docs/release-notes-v0.2.3.md` 并不存在）—— **未在本卡改动**（不在 inScope），登记待后续修正。
   - 交付面自 v0.2.3 起只有 `index.html` 改变（`vendor/` `langs/` `icons/` `manifest.json` `sw.js` 未动；`CACHE_NAME` 仍为 `doc2md-sw-v6`）；Android 原生仅 `AndroidManifest.xml` 与 `Doc2mdNativePlugin.java` 有改动（再叠加 #141 的注释清理，不改行为）。
   - 观察期口径：行为变更（新功能 BYO）需观察；纯文档/纯 CI/纯守卫变更免观察。

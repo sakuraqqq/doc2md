@@ -89,10 +89,10 @@
 | `index.html` | **413,527 B** | `5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F` |
 | `manifest.json` | 730 B | `D5B46A975B60640318252A39D4C83D2766A62E9A3E907E182945C7C89B858E98` |
 | `sw.js` | 4,986 B | `DD8CF512760EBE6202B85B09B7B6F3114974D735023B9C10ECBCA8A0EA3F9663` |
-| `app-release.apk`（发布件） | 待发布实测 | 待发布回填（`docs/RELEASE.md` v0.3.0 节） |
+| `app-release.apk`（发布件） | **20,357,432 B** | `968EFC62505A4EB3F6ACBB414C3313ECE9AB7B2F13438C3FBC37B7E93EB75EE9` |
 
 > 本机 debug 构建（仅供构建期对照，**非发布件**）：`app-debug.apk` 23,108,743 B / `91D1A44F8FEE01FD4A3AA2727CC09D137A4610854F3E3C678108221DFEFA624E`；`apk-version-check` 0.3.0 / 300；`apk-artifact-check` 包内 `index.html` 与仓库逐字节同源、`lib/**` 与 `assets/ocr/**` 白名单 0 条、体积 ≤ 25 MB。
-> 正式 release APK 由云端 `release-build` 工作流从 tag 构建，字节与 SHA256 在发布后回填。
+> 正式 release APK 由云端 `release-build` 工作流从 tag `v0.3.0` 构建（run 49755548117）：`versionName="0.3.0"` / `versionCode=300`，签名证书 SHA-256 指纹 `66c8bd4f62602f0114abfa839bb8b205044aeaf89f350c6b01aa0e75ba58703c`（与 v0.2.2 同一把密钥）；包内 `index.html` 与上表逐字节同源。
 
 ## 六、零外发 / 离线（更新后的表述）
 
