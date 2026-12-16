@@ -6,8 +6,8 @@
 > **现值快照（生成块 · 请勿手改）**：以下数字由 `tools/gen-handoff-baseline.mjs` 从 `docs/BASELINE.json` 生成；
 > 手改本块（含提交后手改）会被 CI 的 `git diff --exit-code` 步抓住。
 >
-> - 已发布：**v0.2.2**（tag `v0.2.2` = `154a7aa6846ebedd7560191b0104dd7b14d94155`）
-> - 发布物 `index.html`：**402,344 B** / `7957BB14B7DE2C3B1195A9EE41C97ACECEA9060EA6E28C84C36AA2FEF9231680`
+> - 已发布：**v0.3.0**（tag `v0.3.0` = `3764f9da6d80576b8fb2dee0bdb64a3ea40c753a`）
+> - 发布物 `index.html`：**413,527 B** / `5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F`
 > - 契约（**CI 干净检出**口径）：**605 / 602 / 0 / 3**
 > - 交付面（磁盘现算）：
 >   - `vendor/`：**189 个文件** / **16,145,764 B**
