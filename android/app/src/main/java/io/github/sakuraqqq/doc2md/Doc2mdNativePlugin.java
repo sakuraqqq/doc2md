@@ -226,7 +226,8 @@ public class Doc2mdNativePlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // 文件大小上限为 50 MiB，过桥的预览另限 4 Mi 个 UTF-16 码元。完整下载从原 URI 流式读取。
+    // 提供方报告大小超过 50 MiB 时拒绝打开。大小未知时仍读取预览，读满 16 MiB 就标记截断。
+    // 过桥预览另限 4 Mi 个 UTF-16 码元，下载原文时从原 URI 流式读取到文件末尾。
     private static final long MAX_OPEN_BYTES = 50L * 1024 * 1024;
     private static final int MAX_PREVIEW_CHARS = 4 * 1024 * 1024;
     private static final int PREVIEW_READ_BYTES = 16 * 1024 * 1024;
@@ -497,7 +498,7 @@ public class Doc2mdNativePlugin extends Plugin {
         return ret;
     }
 
-    // 从原 URI 流式保存全文，避免把大文件传过桥。写完后核对字节数。
+    // 从原 URI 流式保存全文。源文件大小已知时核对写入字节数，未知时只返回实际写入量。
     @PluginMethod
     public void savePendingOriginal(PluginCall call) {
         final Uri uri;
@@ -810,7 +811,8 @@ public class Doc2mdNativePlugin extends Plugin {
     }
 
     // API 29 及以上先创建待发布的 MediaStore 记录，提交前不显示半成品。
-    // API 24–28 直接按请求名打开文件，不像文本保存那样预先避开重名，同名文件可能被覆盖。
+    // API 24–28 写公共下载目录需要 WRITE_EXTERNAL_STORAGE。当前应用未声明该权限，通常会写入失败。
+    // 特殊授权允许写入时，ZIP 直接使用请求名，可能覆盖同名文件。
     @PluginMethod
     public void beginBinary(PluginCall call) {
         String filename = call.getString("filename", "doc2md-output.zip");
@@ -961,7 +963,7 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    // 先写临时文件并同步到磁盘，再重命名替换。失败时保留旧文件，清理临时文件。
+    // 先写临时文件并同步到磁盘，再重命名替换。失败时保留旧文件，尝试清理临时文件。
     private void writeHistoryAtomic(String json) throws Exception {
         File target = historyFile();
         File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
@@ -1459,6 +1461,7 @@ public class Doc2mdNativePlugin extends Plugin {
     }
 
     // API 29 及以上通过 MediaStore.Downloads 保存文本，不需要存储权限。
+    // API 24–28 直写公共下载目录需要 WRITE_EXTERNAL_STORAGE，当前应用未声明，通常会失败。
     private JSObject writeTextToDownloads(String filename, String text, String mime) throws Exception {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         JSObject ret = new JSObject();
@@ -1506,7 +1509,7 @@ public class Doc2mdNativePlugin extends Plugin {
             ret.put("filename", realName == null ? "" : realName);
             ret.put("location", "Downloads/" + DOWNLOAD_SUBDIR + " (MediaStore, user-visible)");
         } else {
-            // API 24–28 直接写公共下载子目录，建目录失败时不能报告保存成功。
+            // API 24–28 缺少 WRITE_EXTERNAL_STORAGE 时通常无法写入。建目录失败只记日志，打开输出流仍可能抛错。
             File dir = new File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DOWNLOAD_SUBDIR);
             if (!dir.exists() && !dir.mkdirs()) {

@@ -72,7 +72,8 @@ export function detectColumns(items, pageWidth) {
 // 默认沿用原有阅读顺序。关闭重排时仍会检查重复的页眉页脚。
 export const ENABLE_COLUMN_REORDER = false;
 
-/** null 表示沿用该页原有 Markdown。开启重排后，双栏页占比达到 60% 才重排这些双栏页。 */
+/** null 表示正文不重排，调用方仍会按掩码移除与原文匹配的重复页眉页脚。
+ * 开启重排后，双栏页占比达到 60% 才重排这些双栏页。 */
 export function readingOrder(pages, decisions, enabled = ENABLE_COLUMN_REORDER) {
   if (!enabled) return { lineIdsByPage: pages.map(() => null), fallbackPages: [] };
   const hasConsensus = decisions.filter(d => d.kind === 'double').length >= pages.length * 0.6;

@@ -147,14 +147,14 @@ export async function saveAllArtifacts(items) {
   if (isNativeRuntime()) showToast(msg, counts.failed > 0);
   return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
 }
-// 单件导出允许跳过坏图，其余图片照常保存。内嵌失败的图片仍是相对引用，必须告诉用户。
-// 长列表底部看不到状态栏，所以当前卡片也要提示，且不能覆盖转换时的警告。
+// 单件导出可跳过坏图。内嵌失败的图片在 Markdown 中仍是相对引用。
+// 内嵌导出先报缺图，随后的原生保存提示会覆盖状态栏消息。ZIP 在写出后才报缺图。
 const ASSET_FAIL_TEXT = {
   zip: { verb: '打包', tail: '其余图片已照常打包' },
   embed: { verb: '内嵌', tail: '未内嵌的图在 .md 里仍是相对引用（单文件不自包含）' },
 };
-/** 同一张卡重复导出时复用已有的 [data-asset-fail]，只保留一条缺图提示。
- * 旧卡片将提示插在 .card-actions 前，避免落在视口外。没有操作行时追加到正文或卡片末尾。 */
+/** 仅供旧式卡片内的按钮使用。同一卡片复用已有的 [data-asset-fail]。
+ * 有操作行时将提示插在 .card-actions 前，否则追加到正文或卡片末尾。 */
 function assetFailSlot(card) {
   const found = card.querySelector('[data-asset-fail]');
   if (found) return found;
@@ -167,7 +167,8 @@ function assetFailSlot(card) {
   else (body || card).appendChild(el);
   return el;
 }
-/** 缺图时更新卡片和状态栏。本次没有缺图就移除卡片上的旧提示。 */
+/** 按钮仍在 .card 内时才会更新或移除卡片提示。
+ * 当前行外菜单在回调前已移除按钮，缺图时只能尝试更新状态栏。 */
 function reportAssetFailures(btn, failed, mode) {
   const card = btn && btn.closest ? btn.closest('.card') : null;
   const slot = card && card.querySelector('[data-asset-fail]');
@@ -181,7 +182,7 @@ function reportAssetFailures(btn, failed, mode) {
   if (card) renderNotice(assetFailSlot(card), msg, 'warn');
 }
 // 整包转成 Base64 再过桥，会在网页和原生端同时保留多份大文件。
-// 分块写入限制单次传输的内存开销，重名时以 endBinary 返回的实际名称为准。
+// 分块写入限制单次传输的内存开销。endBinary 未返回文件名时，保存提示用请求名，历史记录跳过该文件。
 const ZIP_CHUNK = 512 * 1024;
 async function saveZipNative(plugin, bytes, filename, opts = {}) {
   let started = false;

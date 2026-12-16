@@ -1,5 +1,5 @@
 /* convert(file) 统一返回 { markdown, meta, error? }。
- * 转换器可以抛异常，入口负责转成单个文件的错误。截断标记和附件清单分别写入 meta.truncated 和 meta.assets。 */
+ * 入口把转换异常转成单个文件的错误。转换成功后设置 meta.truncated，仅在有附件时写入 meta.assets。 */
 import { recognizeByo } from './ocr-byo.js';
 import { sniff, decodeText } from './sniff.js';
 import { htmlToMarkdown } from './html2md.js';
@@ -64,7 +64,7 @@ function cjkLatin(text) {
   return { cjk, latin, ratio: latin / Math.max(1, cjk + latin) };
 }
 
-/** 置信度缺失时按 0 分算，再扣除 100 × 拉丁字母占比。 */
+/** 置信度缺失时按 0 分算，再扣除 ASCII 字母占比乘以 100 的分值。分母只计指定区段的汉字和 ASCII 字母。 */
 function ocrScore(res) {
   return (res.conf === null ? 0 : res.conf) - 100 * cjkLatin(res.text).ratio;
 }
@@ -79,7 +79,7 @@ function ocrWarnings(text, conf) {
   if (!text) return ['OCR 未识别到文字（图片可能过小或模糊）'];
   const list = [];
   if (conf !== null && conf < OCR_CONF_MIN) list.push(`OCR 置信度较低（${conf}%），结果可能不准确`);
-  // 乱码样张里拉丁字母占比明显偏高。先确认汉字足够多，避免把英文图片误报为方向错误。
+  // 只在基本汉字、扩展 A 区汉字和 ASCII 字母中计算字母占比。先检查汉字数量，避免误报英文图片。
   const c = cjkLatin(text);
   if (c.cjk >= OCR_CJK_MIN && c.ratio > OCR_LATIN_MAX) {
     list.push('OCR 结果中非中文字符占比偏高，可能存在版面或方向问题——建议核对原图或调整拍摄角度');
@@ -253,7 +253,7 @@ async function runConverter(type, file, buf, meta, t0) {
   meta.warnings = conversionWarnings(type, res);
   meta.truncated = !!res.truncated;
   if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
-  // 解析量只供界面和诊断使用，不写进导出的 Markdown。
+  // 解析量供测试和性能诊断使用，不写进导出的 Markdown。
   if (res.scan) meta.scan = res.scan;
   meta.elapsedMs = Math.round(performance.now() - t0);
   const markdown = res.markdown || '';

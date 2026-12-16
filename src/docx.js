@@ -1,5 +1,5 @@
 // 先解析 word/document.xml，处理双删除线、图片元数据和公式占位；
-// 支持的 OMML 结构转换为 LaTeX，不支持的公式保留原文并告警，再交由 mammoth 转 HTML 和 htmlToMarkdown 输出 Markdown。
+// 支持的 OMML 结构转为 LaTeX，其他结构尽量保留原文。mammoth 生成 HTML 后由 htmlToMarkdown 转为 Markdown。
 import { htmlToMarkdown } from './html2md.js';
 
 // 这些 URI 是 XML 命名空间标识，不发起请求。分段书写以免静态扫描误报。
@@ -18,14 +18,14 @@ const IMAGE_EXT_MAP = {
 export function extForContentType(ct) {
   const m = /^image\/([\w.+-]+)$/i.exec(String(ct || ''));
   const t = m ? m[1].toLowerCase() : 'png';
-  // 常见图片 MIME 子类型映射到文件扩展名，其余沿用子类型。
+  // 常见图片子类型映射到扩展名，其余沿用子类型。MIME 缺失或不匹配 image/子类型时用 png。
   return IMAGE_EXT_MAP[t] || t;
 }
 function docxSafeBase(name) {
   const b = String(name || 'doc').replace(/\.docx$/i, '');
   return b.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 64) || 'doc';
 }
-// Word 在图片描述中用字符实体保存换行。解析后要合并空白，否则空行会把 Markdown 图片语法截断。
+// 先合并图片描述和名称中的空白并去掉首尾空白。htmlToMarkdown 输出图片时还会合并 alt 中的空白。
 function docxCollapseWs(s) {
   return String(s || '').replace(/\s+/g, ' ').trim();
 }
@@ -97,14 +97,14 @@ function ommlParts(el, parts, df) {
   const isOmml = el && el.nodeType === 1 && el.namespaceURI === OMML_NS;
   const handler = isOmml ? OMML_HANDLERS.get(el.localName) : undefined;
   if (handler) { handler(el, parts, df); return; }
-  // 不能可靠转换的公式保留原文，并把降级状态传回外层。
+  // 未识别的结构有文本时保留文本，收到 df 才能向外层标记降级。
   const raw = texText(el.textContent || '').replace(/\s+/g, ' ').trim();
   if (raw !== '') { parts.push(raw); if (df) { df.degraded = true; } return; }
   for (const c of Array.from(el.children)) ommlParts(c, parts, df);
 }
 function ommlConcat(node, df) {
   const parts = [];
-  // 嵌套公式共用降级标记，否则内层退回纯文本时外层会漏报。
+  // 定界符会传入 df，分式、根式和上下标不会。后几种结构内的公式退回纯文本时可能没有告警。
   for (const c of Array.from(node.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df || null);
   return parts.join('');
 }
@@ -159,13 +159,13 @@ function docxMathFragment(doc, maths, list, para) {
   }
   return { frag, degraded };
 }
-// mammoth 只识别 w:strike。双删除线也按删除线导出，关闭的标记保留原样。
+// mammoth 识别 w:strike。将双删除线转成单删除线，能识别为关闭的标签保留原样。
 const DSTRIKE_OFF = new Set(['false', '0', 'off']);
 // Word 中缺少 val 表示开启，只有 false、0 和 off 表示关闭。
 export function dstrikeIsOff(val) {
   return DSTRIKE_OFF.has(String(val === null || val === undefined ? '' : val).trim().toLowerCase());
 }
-// 只匹配引号外的 val 属性。关闭时保留原标签，开启时去掉已匹配的 val，其他属性留给新标签。
+// 尝试跳过引号内的 val。若前面的属性值含另一种引号，例如双引号内有撇号，可能漏掉真正的 val。
 const DSTRIKE_VAL_RE = /(?:^|\s)(?:[\w.-]+:)?val\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 function dstrikeAttrPlan(attrs) {
   DSTRIKE_VAL_RE.lastIndex = 0;
@@ -215,6 +215,7 @@ function docxParseForMd(docXml, warnings) {
     if (para) para.parentNode.replaceChild(built.frag, para);
     else om.parentNode.replaceChild(built.frag, om);
   }
+  // 只汇总外层识别到降级的公式。
   if (degradedCount > 0) {
     warnings.push(degradedCount + ' 个复杂公式（积分/矩阵/求和等）已按纯文本保留（LaTeX 支持范围见 README）');
   }
@@ -248,10 +249,10 @@ async function docxImageElement(image, state, docBase, imgNames, assets) {
   assets.push({ name, blob: new Blob([bytes], { type: ct }), size: bytes.length, type: ct });
   return { src: name, alt };
 }
-/* 先列 mammoth 的非图片提示，再列图片抽取提示。 */
+/* 先统计 mammoth 的非图片提示，再报告抽取的图片数。 */
 function docxCollectWarnings(result, assets, warnings) {
   if (result.messages && result.messages.length > 0) {
-    // 图片已单独抽取，过滤 mammoth 的图片提示，保留其他转换警告。
+    // 过滤图片相关消息，其余消息只保留条数。
     const nonImg = result.messages.filter((m) => !String(m.type || '').includes('image') && !String(m.message || '').includes('image'));
     if (nonImg.length > 0) warnings.push('转换器提示 ' + nonImg.length + ' 条消息（样式近似渲染）');
   }

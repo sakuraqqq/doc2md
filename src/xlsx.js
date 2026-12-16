@@ -1,5 +1,5 @@
 // 通过 ZIP 中央目录和 workbook/rels 定位工作表，流式解析工作表与共享字符串；
-// 失败时回退随附库，并记录截断与降级风险。
+// 失败时尝试回退到随附库，并记录截断与降级风险。
 
 import { gfmTable } from './gfm-table.js';
 
@@ -143,7 +143,7 @@ function parseDate1904(wbText) {
   return v === '1' || v === 'true';
 }
 // Excel 重排或删除工作表后，文件名后缀与标签顺序可能不一致。按 r:id 从关系表查真实路径，
-// 同时读出日期系统，避免重复解压 workbook.xml。映射不全时回退到库解析。
+// 传入 meta 时顺便从 workbook.xml 读取日期系统。映射不全时由调用方尝试回退。
 export async function xlsxWorkbookMap(buf, meta) {
   const wb = await zipEntry(buf, 'xl/workbook.xml');
   if (!wb) throw new Error('缺 xl/workbook.xml，回退库解析');
@@ -519,7 +519,7 @@ function sigDigitsOf(literal) {
   return b - a;
 }
 // Excel 可能把 34.2 存成 34.200000000000003。仅对带小数点且超过 15 位有效数字的有限数值，按 15 位有效数字修整尾差。
-// 长整数保留原文，转成 Number 可能丢失精度。
+// 不含小数点的整数字面量保留原文，转成 Number 可能丢失精度。
 function formatNumericLiteral(lit) {
   const sig = sigDigitsOf(lit);
   if (sig === null || sig <= 15) return lit;
@@ -617,9 +617,10 @@ function truncationMessage(readCount, totalRows, skipped) {
   return msg + '）';
 }
 
-// 逐表流式解析，任何一张表解析失败都由外层回退到库解析。
+// 逐表流式解析，任一工作表解析失败时由外层尝试回退到随附库。
 async function xlsxSelfParse(buf, readMap, names, date1904) {
-  // 样式表缺失时按普通数值处理，结构损坏时回退，避免悄悄改错日期。
+  // 样式表缺失或解压返回 null 时，日期序列号按普通数值处理。
+  // 解析样式表时，缺少 cellXfs 起始或结束标记才会抛错并触发回退。畸形的 xf 可能被跳过，导致日期未被识别。
   const stylesEntry = await zipEntry(buf, 'xl/styles.xml');
   const dateStyles = stylesEntry ? parseStylesDateFormats(new TextDecoder().decode(stylesEntry.data)) : null;
   const parts = [];
@@ -641,7 +642,7 @@ async function xlsxSelfParse(buf, readMap, names, date1904) {
     truncated = true;
   }
   if (truncated) warnings.push(truncationMessage(readMap.length, totalRows, skipped));
-  // 解析量只供界面和诊断使用，不写进导出的 Markdown。
+  // 解析量供测试和性能诊断使用，不写进导出的 Markdown。
   return {
     markdown: parts.join('\n\n').trim(),
     warnings,
@@ -661,7 +662,7 @@ async function readSheetSafely(readXlsx, ab, name) {
 }
 
 // 库按 dimension 声明的范围建表，超出范围的单元格可能丢失。
-// 仅回退时检查表名、行列损失和日期风险，正常路径不额外扫描。检查失败只影响提示，不改变转换结果。
+// 仅在回退前探测表名、行列损失和日期风险。未探测到的项可能缺少提示，读流异常会向上抛出，阻断库调用。
 
 const SHEET_NAME_RE = /name\s*=\s*["']([^"']*)["']/;
 const SHEET_RID_RE = /r:id\s*=\s*["']([^"']*)["']/;
@@ -707,7 +708,7 @@ function parseDimensionRef(ref) {
   return { cols: Math.max(a.cols, b.cols), rows: Math.max(a.rows, b.rows) };
 }
 
-// 单元格可能跳列。优先按列引用估算实际宽度，没有引用时才按单元格数估算。
+// 单元格可能跳列或缺少列标。行宽取单元格数量和最右有效列号（从 1 起）中的较大值。
 function rowColCount(body) {
   if (!body) return 0;
   const { cells } = parseRowCells(body, -1);
@@ -785,7 +786,7 @@ function areaLossWarning(name, probe) {
 }
 
 // styles.xml 存在但 cellXfs 的起始或结束标记缺少任意一个时，日期可能按序列号输出。
-// 只提示风险，不改变回退结果。
+// 检查结果用于生成日期风险提示。
 async function stylesDateRisk(buf) {
   const st = await zipEntry(buf, 'xl/styles.xml');
   if (!st) return false;

@@ -127,7 +127,7 @@ async function pdfPageRuns(page) {
   return runs;
 }
 
-/** 识别用于判断字间空格的汉字、假名和谚文。 */
+/** 判断字间空格时只检查基本汉字、平假名和片假名、谚文音节这几个区段。 */
 function isCjkChar(ch) {
   const c = ch.codePointAt(0);
   return (c >= 0x4e00 && c <= 0x9fff) || (c >= 0x3040 && c <= 0x30ff) || (c >= 0xac00 && c <= 0xd7af);
@@ -456,7 +456,7 @@ async function collectDocumentPages(doc, pages, warnings) {
 export async function pdfConvert(file, buf) {
   if (!window.pdfjsLib) throw new Error('pdf.js 库未加载');
   window.pdfjsLib.GlobalWorkerOptions.workerSrc = BLINE.pdfWorkerUrl();
-  // CID 字体按需加载同源 vendor/cmaps/ 中的映射表（pdf.js，Apache-2.0）。
+  // CID 字体按需加载随 PDF.js 分发的 Adobe 映射表，许可见 vendor/cmaps/LICENSE。
   const doc = await window.pdfjsLib.getDocument({
     data: buf,
     isEvalSupported: false,
