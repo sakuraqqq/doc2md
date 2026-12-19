@@ -67,7 +67,7 @@ const registry = {
 // convert —— 统一入口
 async function convert(file /* File */) -> Promise<{
   markdown: string,
-  meta: { name, size, type, backend, elapsedMs, truncated, warnings: string[] },
+  meta: { name, size, type, backend, elapsedMs, truncated, warnings: string[], integrity?: { status: "complete" | "partial", issues: Issue[] } },
   error?: string          // 仅有错误时存在（错误信息已本地化、不抛异常）
 }>
 ```
@@ -78,6 +78,22 @@ async function convert(file /* File */) -> Promise<{
 3. `warnings` 语义：非致命提示（如「已截断」「OCR 置信度低」），文案中文，长度 ≤200 字符/条。
 4. `backend` 取值：`'builtin' | 'mammoth' | 'pdfjs' | 'tesseract' | 'read-excel-file' | 'xlsx-self'`（t11 §1.7 枚举扩展——xlsx 自解析/库路径按实际引擎区分；B线按实际实现填）。
 5. `truncated`：结果超出护栏被截断时 true（元数据保留原文件大小）。
+
+### 转换完整性
+
+成功时 `meta.integrity = { status: 'complete' | 'partial', issues: Issue[] }`。转换器可额外返回 `issues`，由 convert 统一汇总。complete 表示没有检测到已知降级，issues 为空。partial 表示有结果但存在以下已知降级。失败沿用非空 error、空 Markdown 和空 warnings，不附 integrity。仅当 PDF 页数大于零且全部跳过时将该空结果转为失败。原有 warnings（含非损失信息）、truncated、scan、assets 和截断首行注释保持原义。
+
+每项含稳定的 `code` 和中文 `message`，按实际情况附 `count`（精确数）、`page`（从 1 起）、`sheet`、`format`、`kept`（保留行数）、`atLeast`（未读行数下界）。按来源直接记录，界面和导出不解析中文。部分成功计入可用件数，另报降级件数。诊断不推断未知损失。
+
+| 来源 | 计入 partial 的类别与理由 | 只保留普通提示的情况与理由 |
+|---|---|---|
+| 图片 OCR / BYO | `ocr.empty` 未识别到文字，沿用原成功返回并明确提示 | 低置信度、疑似方向问题、疑似哈希需核对都只是风险。BYO 失败已成功回退本地，不代表内容丢失 |
+| DOCX | `docx.math` 已退为纯文本，`image.unsupported` 原附件不能通用内嵌，`image.missing` 图片引用缺失或读取失败，`docx.symbol` 不支持的字符被忽略 | 抽取附件是打包信息。mammoth 未识别样式、样式未定义、换行类型不支持属于格式近似。单凭未知元素、合并风险或其它未识别消息无法断定正文损失，保留中性提示。图片兼容性消息以实际资产判定为准 |
+| HTML / DOCX 表格 | `table.flattened` 合并结构已展平，同一文件提示一次 | 普通表格不提示 |
+| XLSX | `xlsx.rows` 行截断，`xlsx.sheets` 未读表，`xlsx.columnsLost` / `xlsx.rowsLost` 声明区域过小造成丢列或丢行。流式只探一行，用 atLeast，库路径已知差额用 count | 缺 cellXfs 仅有日期误显风险，缺 DecompressionStream 仅影响速度和内存 |
+| PDF | `pdf.skipped` 跳页，`pdf.textOnly` 无法 OCR 只保留低质量文本层 | OCR 已采用有误差风险，未优于文本层则保留较优结果。版面不确定沿用原阅读顺序，未证实内容损失 |
+
+DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或名称传给图片回调，同一关系的不同引用独立。仅对绝对定位且明确右移、紧邻前导文字的独立 VML 图片 run 调整顺序。单件内嵌和批量保存共享图片能力判断，不能内嵌的原件走 ZIP，缺图时自动回落不得写出残包。正常单件内嵌仍以 20 MB 为限。
 
 ## 3. 嗅探规则（magic bytes，不信任扩展名）
 

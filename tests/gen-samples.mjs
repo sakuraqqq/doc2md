@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { buildZip, crc32 } from './lib/zipio.mjs';
+import { buildZip, crc32, readZip } from './lib/zipio.mjs';
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'data');
 fs.mkdirSync(OUT, { recursive: true });
@@ -1214,6 +1214,43 @@ for (const n of ['sample-nonbmp-u20000.pdf', 'sample-nonbmp-tounicode.pdf', 'sam
 }
 
 manifest.note += '；卡 045（2026-10-06）新增：ole2-word.dat / ole2-excel.dat / ole2-ppt.dat / ole2-encrypted.dat 为**最小 CFB 壳**（合法 CFB v3：512 B 头 + FAT + 目录扇区，共 1536 B；目录项放真实流名 UTF-16LE，文件名中性 `.dat` ⇒ 专证「OLE2 分型由**内容**定、不看扩展名」——`A7.4`）；sample-nonbmp-u20000.pdf / sample-nonbmp-tounicode.pdf / sample-nonbmp-type0.pdf / sample-rph-ruby.xlsx 为**手机侧确定性生成的先红夹具**（调度线 `队列/045-附件-先红夹具/`，2026-10-06；**只锁不生成**，人工复制入 `tests/data/`，同 real-cid-paper.pdf 先例——`A.3` 非 BMP 代理对 / `A.4` `<rPh>` 注音）。';
+
+// 卡 114：同一 PNG 关系有两个独立描述。WMF 只测试透传，使用合成的空图元文件。
+function buildMixedDocx() {
+  const parts = readZip(buildImageAltDocx(sampleImage()));
+  const edit = (name, fn) => {
+    const part = parts.find(p => p.name === name);
+    part.data = Buffer.from(fn(part.data.toString()));
+  };
+  const run = value => '<w:r>' + value + '</w:r>';
+  const text = s => run('<w:t>' + s + '</w:t>');
+  const right = 'position:absolute;margin-left:60pt;width:24pt;height:12pt';
+  let shape = 0;
+  const vml = (tag, style = right) => run(`<w:${tag}><v:shape id="s${++shape}" style="${style}"><v:imagedata r:id="rId9"/></v:shape></w:${tag}>`);
+  const paras = [
+    run(IMG_DRAWING(1, 'first.png', 'rId7', '首图')) + vml('object', 'width:10pt') +
+      run(IMG_DRAWING(2, 'second.png', 'rId8')) + run(IMG_DRAWING(3, 'third.png', 'rId7', '复用')),
+    vml('object') + text('解：') + vml('object') + text('（三）') + text('尾甲'),
+    vml('pict') + text('例：') + text('尾乙'),
+    vml('object', 'position:absolute;margin-left:-1pt') + text('负偏移'),
+    vml('pict', 'position:absolute') + text('未知') + text('尾丙'),
+    vml('object') + run('<w:br/>') + text('隔行'),
+  ];
+  edit('word/document.xml', xml => xml.replace('<w:document ', '<w:document xmlns:v="urn:schemas-microsoft-com:vml" ')
+    .replace(/<w:body>[\s\S]*<\/w:body>/, '<w:body>' + paras.map(p => '<w:p>' + p + '</w:p>').join('') + '</w:body>'));
+  edit('[Content_Types].xml', xml => xml.replace('</Types>', '<Default Extension="wmf" ContentType="image/x-wmf"/></Types>'));
+  edit('word/_rels/document.xml.rels', xml => xml.replace('</Relationships>',
+    '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/shape.wmf"/></Relationships>'));
+  const words = [0xcdd7, 0x9ac6, 0, 0, 0, 16, 16, 96, 0, 0];
+  words.push(words.reduce((a, b) => a ^ b), 1, 9, 0x300, 12, 0, 0, 3, 0, 0, 3, 0, 0);
+  const data = Buffer.alloc(words.length * 2);
+  words.forEach((w, i) => data.writeUInt16LE(w, i * 2));
+  return buildZip([...parts, { name: 'word/media/shape.wmf', data }]);
+}
+
+put('sample-mixed-vml.docx', buildMixedDocx());
+put('sample-skip.pdf', buildV014PdfPages(['BT /F1 12 Tf 72 700 Td (Text layer kept for this page) Tj ET', 'q Q'], true));
+put('sample-all-skipped.pdf', buildV014PdfPages(['q Q', 'q Q'], true));
 
 fs.writeFileSync(path.join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 const mBuf = fs.readFileSync(path.join(OUT, 'manifest.json'));

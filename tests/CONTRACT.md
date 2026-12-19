@@ -1787,3 +1787,11 @@ B145 在 `src/ui/notice.js` 的 `copyText()` 中抽出 `flashCopiedButton()`，�
 | 108-1 | 在批量操作栏点 `#batchCopy`（真实 pointerdown → click 落在 320ms 涟漪窗内），1.65s 后按钮与 `#batchBar` 内 `.ripple` 数为 0、无溢出、恢复原始图标与「复制内容」文案；1.5s 内连点 2 次不叠加静态圆、不把「已复制」存回原始态；`#batchCopy::after` 44px 热区几何不变。 |
 | 108-2 | 360×800（DPR 4 / 1440×3200）打开全屏 `.md-viewer` 且底层 `#dropzone` 仍在 DOM 中，触发复制成功、保存成功、复制失败三种 Toast，均贴近 `.md-viewer-foot` 顶边（间隙 8–24px、不压 footer、不被底层 `#dropzone` 顶高）；关闭查看器后普通页面避让 `#dropzone`/`.navbar` 与 `#batchBar` 打开避让均不回归。 |
 | 108-3 | 混合成功与失败行进入全屏搜索：① 输入查询命中部分成功行与失败行，点 `#selectAllBtn` 只勾选可见成功行，失败行永不选，隐藏已选行不变；② 取消全选只取消可见成功行，隐藏已选行保留；③ 批量复制按全部已选成功行（含隐藏已选行）统计；④ 清空查询后 `#selectAll`（indeterminate）与全量已选一致；⑤ 仅命中失败行或 0 命中时点 `#selectAllBtn`/`#selectAll` 均不误选任何行。 |
+
+## 卡 114 转换完整性与 DOCX 图文保真
+
+- B142-A1/A3 按 architecture §2 的类别表检查成功返回的 `meta.integrity`。完整为 `{status:'complete', issues:[]}`，部分成功为 `{status:'partial', issues:[{code,message,...}]}`，已知数量和位置随项提供。失败有 error、空 warnings、无 integrity。PDF 全跳失败，部分跳页与 OCR 不可用时保留文本层为降级。正常转换、样式近似、附件信息、性能回退不得误报。卡 103 仅增加 integrity 键。
+- B142-A2 用 360×800 单件结果验证默认可见提示、展开详情与可用操作，混合批次分别统计部分成功和失败。XLSX 的 count 是精确差额，流式截断仅报 atLeast 下界和 kept，保留截断首行注释。
+- B142-A4 单件内嵌遇不支持的格式明确说明并自动保存 ZIP，逐个比较源、附件、ZIP 字节和 Markdown 路径。回归 I、Q、卡 107。
+- B022 合成 DrawingML / VML 混排和重复关系，逐引用检查 descr 优先、name 回退、VML 不借用后图描述。
+- B144 右移且紧邻前导文字的 w:object 和 w:pict 各自归位。无明确证据、普通图片与公式保持原序。
