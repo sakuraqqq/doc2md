@@ -1792,6 +1792,6 @@ B145 在 `src/ui/notice.js` 的 `copyText()` 中抽出 `flashCopiedButton()`，�
 
 - B142-A1/A3 按 architecture §2 的类别表检查成功返回的 `meta.integrity`。完整为 `{status:'complete', issues:[]}`，部分成功为 `{status:'partial', issues:[{code,message,...}]}`，已知数量和位置随项提供。失败有 error、空 warnings、无 integrity。PDF 全跳失败，部分跳页与 OCR 不可用时保留文本层为降级。正常转换、样式近似、附件信息、性能回退不得误报。卡 103 仅增加 integrity 键。
 - B142-A2 用 360×800 单件结果验证默认可见提示、展开详情与可用操作，混合批次分别统计部分成功和失败。XLSX 的 count 是精确差额，流式截断仅报 atLeast 下界和 kept，保留截断首行注释。
-- B142-A4 单件内嵌遇不支持的格式明确说明并自动保存 ZIP，逐个比较源、附件、ZIP 字节和 Markdown 路径。回归 I、Q、卡 107。
+- B142-A4 单件内嵌遇不支持的格式明确说明并自动保存 ZIP，逐个比较源、附件、ZIP 字节和 Markdown 路径。预览按钮、整行、菜单三个转换预览入口分别验证 WMF 回落、PNG 内嵌、超限 ZIP 和无图原文。回归 I、Q、卡 081、卡 107。
 - B022 合成 DrawingML / VML 混排和重复关系，逐引用检查 descr 优先、name 回退、VML 不借用后图描述。
 - B144 右移且紧邻前导文字的 w:object 和 w:pict 各自归位。无明确证据、普通图片与公式保持原序。

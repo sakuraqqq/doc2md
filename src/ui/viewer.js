@@ -312,6 +312,10 @@ function downloadViewerRaw() {
     saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
     return;
   }
+  if (viewerState.entry === 'convert' && viewerState.downloadAssets) {
+    viewerState.downloadAssets(mdViewerDownload);
+    return;
+  }
   saveExternalText(markdownNameOf(viewerState.fileName), viewerState.text);
 }
 function onViewerKeydown(e) {

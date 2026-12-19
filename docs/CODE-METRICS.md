@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-19T20:43:23.773Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-19T20:49:23.123Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：56；函数总数：1522；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：56；函数总数：1524；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1522 个，超限 0 个。
+重构后当前：函数 1524 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -50,6 +50,7 @@
 | tools/measure-xlsx-peak.mjs | launchBrowser | 117 | 9 | 12 |
 | src/ocr.js | ocrAssetsWarm | 12 | 9 | 11 |
 | src/ui/theme.js | initTheme | 93 | 9 | 11 |
+| src/ui/viewer.js | downloadViewerRaw | 299 | 9 | 11 |
 | tools/baseline-check.mjs | checkProvenance | 167 | 9 | 11 |
 | tools/measure-xlsx-peak.mjs | startPssSampler | 175 | 9 | 11 |
 | src/ui/save.js | saveAllArtifacts | 110 | 9 | 10 |
@@ -69,8 +70,8 @@
 | src/ui/files.js | recordHistory | 613 | 9 | 8 |
 | src/ui/notice.js | visibleObstacleTop | 75 | 9 | 8 |
 | src/ui/results.js | initResultsControls | 226 | 9 | 8 |
-| src/ui/results.js | onSheetTouchEnd | 398 | 9 | 8 |
-| src/ui/results.js | toggleRowMenu | 419 | 9 | 8 |
+| src/ui/results.js | onSheetTouchEnd | 407 | 9 | 8 |
+| src/ui/results.js | toggleRowMenu | 428 | 9 | 8 |
 | src/ui/viewer.js | openMarkdownViewer | 104 | 9 | 8 |
 | src/ui/viewer.js | handleSavedOriginal | 278 | 9 | 8 |
 | tools/apk-artifact-check.mjs | checkApkArtifact | 107 | 9 | 8 |
@@ -79,7 +80,7 @@
 | src/xlsx.js | parseRowCells | 231 | 8 | 14 |
 | src/ui/save.js | buildEmbedMap | 278 | 8 | 13 |
 | tools/privacy-gate.mjs | loadAllowlist | 216 | 8 | 12 |
-| src/ui/results.js | buildRowMenuItems | 316 | 8 | 11 |
+| src/ui/results.js | buildRowMenuItems | 325 | 8 | 11 |
 | src/html2md.js | joinFrags | 12 | 8 | 10 |
 | src/ui/save.js | saveZipNative | 165 | 8 | 10 |
 | tools/baseline-check.mjs | checkContract | 186 | 8 | 10 |
@@ -92,7 +93,7 @@
 | tools/measure-xlsx-peak.mjs | measureTier | 234 | 8 | 9 |
 | tools/metrics.mjs | checkSpawnResult | 294 | 8 | 9 |
 | src/ui/files.js | openMdRecord | 466 | 8 | 8 |
-| src/ui/results.js | onSheetTouchMove | 384 | 8 | 8 |
+| src/ui/results.js | onSheetTouchMove | 393 | 8 | 8 |
 | src/ui/tabs.js | syncTabButtons | 180 | 8 | 8 |
 | src/ui/theme.js | refreshNativeTheme | 31 | 8 | 8 |
 | tools/apk-version-check.mjs | runCli | 205 | 8 | 8 |
@@ -129,7 +130,6 @@
 | tools/verify-release-online.mjs | parseArgs | 23 | 7 | 11 |
 | src/markdown-preview.js | forceInlineBoundary | 221 | 7 | 9 |
 | src/ui/tabs.js | hasHorizontalScroller | 264 | 7 | 9 |
-| src/ui/viewer.js | downloadViewerRaw | 299 | 7 | 9 |
 | tools/baseline-check.mjs | reachabilityOf | 83 | 7 | 9 |
 | tools/deploy-smoke.mjs | checkSite | 135 | 7 | 9 |
 | tools/privacy-gate.mjs | selftestLegacyBaseline | 656 | 7 | 9 |
@@ -318,7 +318,7 @@
 | src/pdf.js | textContentFallback | 294 | 5 | 7 |
 | src/sniff.js | charsetLabels | 48 | 5 | 7 |
 | src/sniff.js | ole2SubtypeOf | 130 | 5 | 7 |
-| src/ui/results.js | appendResultNotices | 469 | 5 | 7 |
+| src/ui/results.js | appendResultNotices | 478 | 5 | 7 |
 | src/xlsx.js | colIndexOfRef | 569 | 5 | 7 |
 | src/xlsx.js | pullRowUnit | 753 | 5 | 7 |
 | tools/gen-handoff-baseline.mjs | reportSelftest | 353 | 5 | 7 |
@@ -400,7 +400,7 @@
 | src/ui/results.js | syncSelectAll | 80 | 5 | 4 |
 | src/ui/results.js | copySelected | 173 | 5 | 4 |
 | src/ui/results.js | revealResultsTail | 212 | 5 | 4 |
-| src/ui/results.js | onSheetTouchStart | 369 | 5 | 4 |
+| src/ui/results.js | onSheetTouchStart | 378 | 5 | 4 |
 | src/ui/save.js | persistBatchItem | 96 | 5 | 4 |
 | src/ui/save.js | assetFailSlot | 137 | 5 | 4 |
 | src/ui/save.js | fallbackZip | 305 | 5 | 4 |
@@ -413,7 +413,7 @@
 | src/ui/viewer.js | restoreViewerFocus | 119 | 5 | 4 |
 | src/ui/viewer.js | closeMarkdownViewer | 129 | 5 | 4 |
 | src/ui/viewer.js | copyLimitMessage | 230 | 5 | 4 |
-| src/ui/viewer.js | initMarkdownViewer | 322 | 5 | 4 |
+| src/ui/viewer.js | initMarkdownViewer | 326 | 5 | 4 |
 | src/xlsx.js | decodeXmlEntity | 183 | 5 | 4 |
 | src/xlsx.js | takeRowUnit | 274 | 5 | 4 |
 | src/xlsx.js | elemAt | 315 | 5 | 4 |
@@ -449,7 +449,7 @@
 | tools/race-059.mjs | assertCommit | 183 | 5 | 4 |
 | src/xlsx.js | stripBracketed | 440 | 4 | 7 |
 | src/pdf.js | isCodeLine | 224 | 4 | 6 |
-| src/ui/results.js | syncResultEnterClock | 540 | 4 | 6 |
+| src/ui/results.js | syncResultEnterClock | 549 | 4 | 6 |
 | src/xlsx.js | parseSheetTagsLoose | 685 | 4 | 6 |
 | tools/gen-icons.mjs | (anonymous) | 114 | 4 | 6 |
 | tools/metrics.mjs | analyzeTargets | 216 | 4 | 6 |
@@ -474,7 +474,7 @@
 | src/pdf.js | pdfPageRuns | 119 | 4 | 4 |
 | src/sniff.js | startsWith | 3 | 4 | 4 |
 | src/ui/results.js | reportMarkdownAction | 277 | 4 | 4 |
-| src/ui/results.js | createResultRow | 575 | 4 | 4 |
+| src/ui/results.js | createResultRow | 584 | 4 | 4 |
 | src/ui/tabs.js | remainingLeaveDelay | 152 | 4 | 4 |
 | src/ui/viewer.js | renderViewerPreview | 24 | 4 | 4 |
 | src/xlsx.js | parseRelsMap | 127 | 4 | 4 |
@@ -537,10 +537,10 @@
 | src/ui/results.js | saveSelected | 192 | 4 | 3 |
 | src/ui/results.js | (anonymous) | 241 | 4 | 3 |
 | src/ui/results.js | removeResultRow | 266 | 4 | 3 |
-| src/ui/results.js | initActionSheet | 411 | 4 | 3 |
-| src/ui/results.js | beginResultBatch | 529 | 4 | 3 |
-| src/ui/results.js | diagConvert | 606 | 4 | 3 |
-| src/ui/results.js | renderResult | 610 | 4 | 3 |
+| src/ui/results.js | initActionSheet | 420 | 4 | 3 |
+| src/ui/results.js | beginResultBatch | 538 | 4 | 3 |
+| src/ui/results.js | diagConvert | 615 | 4 | 3 |
+| src/ui/results.js | renderResult | 619 | 4 | 3 |
 | src/ui/save.js | exportDiagLog | 8 | 4 | 3 |
 | src/ui/save.js | tryBuildEmbeddedMd | 76 | 4 | 3 |
 | src/ui/tabs.js | startMarkerSettling | 23 | 4 | 3 |
@@ -699,8 +699,8 @@
 | src/ui/results.js | resultSummary | 126 | 3 | 2 |
 | src/ui/results.js | (anonymous) | 231 | 3 | 2 |
 | src/ui/results.js | (anonymous) | 244 | 3 | 2 |
-| src/ui/results.js | wireResultRow | 500 | 3 | 2 |
-| src/ui/results.js | markRowEnter | 555 | 3 | 2 |
+| src/ui/results.js | wireResultRow | 509 | 3 | 2 |
+| src/ui/results.js | markRowEnter | 564 | 3 | 2 |
 | src/ui/ripple.js | beginRippleHost | 7 | 3 | 2 |
 | src/ui/ripple.js | endRippleHost | 14 | 3 | 2 |
 | src/ui/save.js | embedImagesIntoMd | 293 | 3 | 2 |
@@ -880,13 +880,14 @@
 | src/ui/results.js | (anonymous) | 198 | 2 | 1 |
 | src/ui/results.js | (anonymous) | 232 | 2 | 1 |
 | src/ui/results.js | showResultError | 248 | 2 | 1 |
-| src/ui/results.js | add | 318 | 2 | 1 |
-| src/ui/results.js | (anonymous) | 353 | 2 | 1 |
-| src/ui/results.js | applySheetDragOffset | 375 | 2 | 1 |
-| src/ui/results.js | makeRowHead | 454 | 2 | 1 |
-| src/ui/results.js | makeRowBody | 484 | 2 | 1 |
-| src/ui/results.js | (anonymous) | 513 | 2 | 1 |
-| src/ui/results.js | nextResultEnter | 535 | 2 | 1 |
+| src/ui/results.js | openResultViewer | 316 | 2 | 1 |
+| src/ui/results.js | add | 327 | 2 | 1 |
+| src/ui/results.js | (anonymous) | 362 | 2 | 1 |
+| src/ui/results.js | applySheetDragOffset | 384 | 2 | 1 |
+| src/ui/results.js | makeRowHead | 463 | 2 | 1 |
+| src/ui/results.js | makeRowBody | 493 | 2 | 1 |
+| src/ui/results.js | (anonymous) | 522 | 2 | 1 |
+| src/ui/results.js | nextResultEnter | 544 | 2 | 1 |
 | src/ui/ripple.js | done | 36 | 2 | 1 |
 | src/ui/ripple.js | finishRipplesNow | 57 | 2 | 1 |
 | src/ui/ripple.js | onChange | 72 | 2 | 1 |
@@ -923,7 +924,7 @@
 | src/ui/viewer.js | showExternalError | 190 | 2 | 1 |
 | src/ui/viewer.js | originalFileHint | 227 | 2 | 1 |
 | src/ui/viewer.js | (anonymous) | 255 | 2 | 1 |
-| src/ui/viewer.js | onViewerKeydown | 317 | 2 | 1 |
+| src/ui/viewer.js | onViewerKeydown | 321 | 2 | 1 |
 | src/xlsx.js | zipEntry | 92 | 2 | 1 |
 | src/xlsx.js | decodeXml | 188 | 2 | 1 |
 | src/xlsx.js | inRange | 312 | 2 | 1 |
@@ -1236,31 +1237,32 @@
 | src/ui/results.js | (anonymous) | 238 | 1 | 0 |
 | src/ui/results.js | (anonymous) | 273 | 1 | 0 |
 | src/ui/results.js | (anonymous) | 274 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 324 | 1 | 0 |
-| src/ui/results.js | addSep | 331 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 338 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 339 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 341 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 345 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 352 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 358 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 359 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 362 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 363 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 366 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 386 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 413 | 1 | 0 |
-| src/ui/results.js | appendRowNotice | 440 | 1 | 0 |
-| src/ui/results.js | makeRowPreviewBtn | 445 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 448 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 509 | 1 | 0 |
-| src/ui/results.js | makeResultEnterBatch | 525 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 533 | 1 | 0 |
-| src/ui/results.js | queueResultEnter | 549 | 1 | 0 |
-| src/ui/results.js | done | 567 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 598 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 599 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 617 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 320 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 333 | 1 | 0 |
+| src/ui/results.js | addSep | 340 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 347 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 348 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 350 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 354 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 361 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 367 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 368 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 371 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 372 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 375 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 395 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 422 | 1 | 0 |
+| src/ui/results.js | appendRowNotice | 449 | 1 | 0 |
+| src/ui/results.js | makeRowPreviewBtn | 454 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 457 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 518 | 1 | 0 |
+| src/ui/results.js | makeResultEnterBatch | 534 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 542 | 1 | 0 |
+| src/ui/results.js | queueResultEnter | 558 | 1 | 0 |
+| src/ui/results.js | done | 576 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 607 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 608 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 626 | 1 | 0 |
 | src/ui/save.js | pad | 11 | 1 | 0 |
 | src/ui/save.js | saveTextArtifact | 28 | 1 | 0 |
 | src/ui/save.js | downloadMd | 65 | 1 | 0 |
@@ -1316,8 +1318,8 @@
 | src/ui/viewer.js | (anonymous) | 209 | 1 | 0 |
 | src/ui/viewer.js | (anonymous) | 269 | 1 | 0 |
 | src/ui/viewer.js | (anonymous) | 270 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 327 | 1 | 0 |
-| src/ui/viewer.js | (anonymous) | 328 | 1 | 0 |
+| src/ui/viewer.js | (anonymous) | 331 | 1 | 0 |
+| src/ui/viewer.js | (anonymous) | 332 | 1 | 0 |
 | src/xlsx.js | centralEntryAt | 18 | 1 | 0 |
 | src/xlsx.js | (anonymous) | 71 | 1 | 0 |
 | src/xlsx.js | start | 103 | 1 | 0 |

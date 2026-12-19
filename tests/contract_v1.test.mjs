@@ -15506,6 +15506,43 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     assert.match(status, /2 成功 \/ 1 失败/);
     assert.match(status, /1 个部分成功/);
   });
+  const downloadInViewer = async (name, entry, limit) => {
+    const row = await upload([name]);
+    if (limit) await page.evaluate(n => { window.__doc2md.embedMaxBytes = n; }, limit);
+    if (entry === 'menu') await clickRowMenuAction(page, row, '查看 Markdown');
+    else await row.locator(entry).click();
+    await page.locator('#mdViewer:not([hidden])').waitFor();
+    if (entry === '.name') await page.click('#mdViewerRaw');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#mdViewerDownload')]);
+    return { name: dl.suggestedFilename(), data: fs.readFileSync(await dl.path()) };
+  };
+  await t.test('B142-A4 预览按钮进入后下载 WMF，原件与引用对应', async () => {
+    const dl = await downloadInViewer(mixed, '.row-preview');
+    assert.match(dl.name, /\.zip$/);
+    assert.match(await page.locator('#mdViewerStatus').innerText(), /WMF.*zip/i);
+    const zip = readZip(dl.data);
+    assert.equal(zip.find(p => p.name.endsWith('.md')).data.toString(), doc.markdown);
+    assert.equal(zip.length, refs.length + 1);
+    refs.forEach((m,i) => assert.deepEqual(zip.find(p => p.name === m[2]).data, expected(i)));
+  });
+  await t.test('B142-A4 点击结果行再切原文，普通 PNG 下载自包含 Markdown', async () => {
+    const dl = await downloadInViewer('sample-image-alt.docx', '.name');
+    assert.match(dl.name, /\.md$/);
+    const md = dl.data.toString();
+    assert.doesNotMatch(md, /\]\(assets\//);
+    const embedded = [...md.matchAll(/data:image\/png;base64,([^)]+)/g)];
+    assert.equal(embedded.length, 2);
+    embedded.forEach(m => assert.deepEqual(Buffer.from(m[1], 'base64'), expected(0)));
+  });
+  await t.test('B142-A4 菜单进入预览，超限下载 ZIP，无图仍下载原文', async () => {
+    const dl = await downloadInViewer('sample-image-alt.docx', 'menu', 1);
+    assert.match(dl.name, /\.zip$/);
+    assert.match(await page.locator('#mdViewerStatus').innerText(), /超过内嵌上限/);
+    assert.equal(readZip(dl.data).filter(p => p.name.endsWith('.png')).length, 2);
+    const plain = await downloadInViewer('sample.txt', 'menu');
+    assert.equal(plain.name, 'sample.md');
+    assert.equal(plain.data.toString(), (await convert('sample.txt')).markdown);
+  });
   await t.test('B142-A4 单件内嵌前提示并自动改用 ZIP，原字节无断链', async () => {
     const row = await upload([mixed]);
     const [download] = await Promise.all([

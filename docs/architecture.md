@@ -94,7 +94,7 @@ async function convert(file /* File */) -> Promise<{
 | XLSX | `xlsx.rows` 行截断，`xlsx.sheets` 未读表，`xlsx.columnsLost` / `xlsx.rowsLost` 声明区域过小造成丢列或丢行。流式只探一行，用 atLeast，库路径已知差额用 count | 缺 cellXfs 仅有日期误显风险，缺 DecompressionStream 仅影响速度和内存 |
 | PDF | `pdf.skipped` 跳页，`pdf.textOnly` 无法 OCR 只保留低质量文本层 | OCR 已采用有误差风险，未优于文本层则保留较优结果。版面不确定沿用原阅读顺序，未证实内容损失 |
 
-DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或名称传给图片回调，同一关系的不同引用独立。仅对绝对定位且明确右移、紧邻前导文字的独立 VML 图片 run 调整顺序。单件内嵌和批量保存共享图片能力判断，不能内嵌的原件走 ZIP，缺图时自动回落不得写出残包。正常单件内嵌仍以 20 MB 为限。
+DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或名称传给图片回调，同一关系的不同引用独立。仅对绝对定位且明确右移、紧邻前导文字的独立 VML 图片 run 调整顺序。单件内嵌和批量保存共享图片能力判断，不能内嵌的原件走 ZIP，缺图时自动回落不得写出残包。正常单件内嵌仍以 20 MB 为限。转换结果预览的顶栏下载和结果菜单共用附件导出逻辑，包括切换到原文之后。无附件、历史和外部文件入口保持原行为。
 
 ## 3. 嗅探规则（magic bytes，不信任扩展名）
 

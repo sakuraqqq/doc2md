@@ -5513,6 +5513,10 @@ ${xlsxRowsToMd(kept)}`);
       saveExternalText(viewerState.fileName, viewerState.raw != null ? viewerState.raw : viewerState.text);
       return;
     }
+    if (viewerState.entry === "convert" && viewerState.downloadAssets) {
+      viewerState.downloadAssets(mdViewerDownload);
+      return;
+    }
     saveExternalText(markdownNameOf(viewerState.fileName), viewerState.text);
   }
   function onViewerKeydown(e) {
@@ -5828,6 +5832,14 @@ ${xlsxRowsToMd(kept)}`);
     }
     reportMarkdownAction(res, verb, name);
   }
+  function openResultViewer(row, trigger) {
+    const assets = row.result.meta.assets;
+    const state3 = { fileName: row.file.name, text: row.text, entry: "convert" };
+    if (assets?.length) {
+      state3.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
+    }
+    openMarkdownViewer(state3, trigger);
+  }
   function buildRowMenuItems(row) {
     const nodes = [];
     const add = (label, fn, cls) => {
@@ -5850,7 +5862,7 @@ ${xlsxRowsToMd(kept)}`);
       nodes.push(sep);
     };
     if (row.success) {
-      add("\u67E5\u770B Markdown", () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, row.menuBtn));
+      add("\u67E5\u770B Markdown", () => openResultViewer(row, row.menuBtn));
       add("\u590D\u5236 Markdown", (btn) => {
         copyText(row.text, btn).then(() => {
           setStatus("\u5DF2\u590D\u5236\uFF1A" + row.file.name, false, "check");
@@ -5967,7 +5979,7 @@ ${xlsxRowsToMd(kept)}`);
     preview.type = "button";
     preview.addEventListener("click", (e) => {
       e.stopPropagation();
-      openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, preview);
+      openResultViewer(row, preview);
     });
     return preview;
   }
@@ -6034,7 +6046,7 @@ ${xlsxRowsToMd(kept)}`);
     if (!row.success) return;
     card.addEventListener("click", (e) => {
       if (e.target.closest("button,input,textarea,details")) return;
-      openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, card);
+      openResultViewer(row, card);
     });
   }
   var ROW_ENTER_MS = 240;

@@ -312,6 +312,15 @@ async function actOnSavedMarkdown(row, action) {
   }
   reportMarkdownAction(res, verb, name);
 }
+// 三个转换预览入口都保留当前结果的附件下载动作。查看器不接管资产或改变预览加载策略。
+function openResultViewer(row, trigger) {
+  const assets = row.result.meta.assets;
+  const state = { fileName: row.file.name, text: row.text, entry: 'convert' };
+  if (assets?.length) {
+    state.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
+  }
+  openMarkdownViewer(state, trigger);
+}
 /** 各结果行共用行外的 #actionSheet，避免菜单被父容器裁剪或被行内层叠上下文遮挡。 */
 function buildRowMenuItems(row) {
   const nodes = [];
@@ -335,7 +344,7 @@ function buildRowMenuItems(row) {
     nodes.push(sep);
   };
   if (row.success) {
-    add('查看 Markdown', () => openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, row.menuBtn));
+    add('查看 Markdown', () => openResultViewer(row, row.menuBtn));
     add('复制 Markdown', (btn) => {
       copyText(row.text, btn)
         .then(() => {
@@ -447,7 +456,7 @@ function makeRowPreviewBtn(row) {
   preview.type = 'button';
   preview.addEventListener('click', (e) => {
     e.stopPropagation();
-    openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, preview);
+    openResultViewer(row, preview);
   });
   return preview;
 }
@@ -512,7 +521,7 @@ function wireResultRow(row, card, head) {
   if (!row.success) return;
   card.addEventListener('click', (e) => {
     if (e.target.closest('button,input,textarea,details')) return;
-    openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, card);
+    openResultViewer(row, card);
   });
 }
 // 每批共用一个入场起点，后插入的行要扣掉已经过去的时间。
