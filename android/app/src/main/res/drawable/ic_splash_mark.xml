@@ -1,12 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 卡 095 / B063+B064：浅色启动页专用 288dp 矢量图标（品牌蓝 #2F5EA8 on #FFFFFF，对比 6.39:1；零 2.67x 栅格放大）。 -->
+<!-- C1 交翼折带 M（天青 V）浅色启动页 288dp 矢量图标（192dp 安全圆内 on #FFFFFF） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="288dp"
     android:height="288dp"
     android:viewportWidth="288"
     android:viewportHeight="288">
     <path
-        android:fillColor="#FF2F5EA8"
+        android:fillColor="#FF1D336D"
         android:fillType="nonZero"
-        android:pathData="M82.4,76.8 H121.04 L144,133.33 L166.96,76.8 H205.6 V211.2 H166.96 V152.71 L158.56,169.2 H129.44 L121.04,152.71 V211.2 H82.4 Z" />
+        android:pathData="M 78.72,101.76 C 78.72,94.85 81.02,89.86 84.86,87.55 L 110.21,123.26 V 193.15 C 110.21,205.06 105.22,209.28 94.46,209.28 C 83.71,209.28 78.72,205.06 78.72,193.15 Z" />
+    <path
+        android:fillColor="#FF1D336D"
+        android:fillType="nonZero"
+        android:pathData="M 209.28,101.76 C 209.28,94.85 206.98,89.86 203.14,87.55 L 177.79,123.26 V 193.15 C 177.79,205.06 182.78,209.28 193.54,209.28 C 204.29,209.28 209.28,205.06 209.28,193.15 Z" />
+    <path
+        android:fillColor="#FF3F5EB2"
+        android:fillType="nonZero"
+        android:pathData="M 84.86,87.55 C 90.24,82.56 97.54,79.49 105.6,78.72 C 110.21,78.34 114.05,81.02 116.74,84.86 L 147.84,129.02 L 129.02,154.75 L 84.86,87.55 Z" />
+    <path
+        android:fillColor="#FF152754"
+        android:fillAlpha="0.35"
+        android:fillType="nonZero"
+        android:pathData="M 143.23,123.26 L 124.99,148.8 L 120.96,143.04 L 139.2,117.5 Z" />
+    <path
+        android:fillColor="#FF2F4C98"
+        android:fillType="nonZero"
+        android:pathData="M 203.14,87.55 C 197.76,82.56 190.46,79.49 182.4,78.72 C 177.79,78.34 173.95,81.02 171.26,84.86 L 124.99,148.8 L 139.01,170.11 C 141.7,173.76 146.3,173.76 148.99,170.11 L 203.14,87.55 Z" />
+    <path
+        android:fillColor="#FF2B88F0"
+        android:fillType="nonZero"
+        android:pathData="M 120.58,175.49 L 139.97,184.7 C 142.66,186.05 145.34,186.05 148.03,184.7 L 167.42,175.49 L 147.65,206.78 C 145.92,209.28 142.08,209.28 140.35,206.78 Z" />
 </vector>
