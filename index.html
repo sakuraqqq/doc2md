@@ -891,6 +891,10 @@
   .row-preview { flex: 0 0 auto; color: var(--primary); font-size: 12px; font-weight: 500;
     padding: 0 4px; min-height: 44px; margin: -13px 0; display: inline-flex; align-items: center; white-space: nowrap; }
   .result-row .warnings { margin: 4px 0 2px; font-size: 12px; line-height: 1.45; }
+  .results-count { white-space: normal; }
+  .result-row .partial-notice { margin-top: 5px; color: var(--warm-ink); font-size: 13px; line-height: 1.55; font-weight: 600; }
+  .result-row .integrity-details { font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  .result-row .integrity-details summary { color: var(--primary); padding: 8px 0; cursor: pointer; }
   .result-row.failed .row-error { color: var(--danger-ink); overflow-wrap: anywhere; }
   .results-list .result-row.failed { background: var(--danger-surface); border-color: var(--danger-border); }
   .results-list .result-row.failed::before {
@@ -2219,6 +2223,47 @@
     }
   }
 
+  // src/integrity.js
+  var WEB_IMAGE_MIMES = /* @__PURE__ */ new Set([
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/svg+xml",
+    "image/avif"
+  ]);
+  var NON_EMBED_EXT_RE = /\.(?:wmf|emf|tiff?|eps|pict|pct)$/i;
+  function isEmbeddableAsset(asset) {
+    if (!asset || !asset.blob) return false;
+    const type = String(asset.type || asset.blob.type || "").toLowerCase().split(";")[0].trim();
+    if (!WEB_IMAGE_MIMES.has(type)) return false;
+    return !NON_EMBED_EXT_RE.test(String(asset.name || ""));
+  }
+  function integrityOf(issues = []) {
+    return { status: issues.length ? "partial" : "complete", issues };
+  }
+  function unsupportedImages(assets) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const asset of assets) {
+      if (isEmbeddableAsset(asset)) continue;
+      const format = (asset.name.split(".").pop() || "\u672A\u77E5").toUpperCase();
+      counts.set(format, (counts.get(format) || 0) + 1);
+    }
+    return Array.from(counts, ([format, count]) => ({
+      code: "image.unsupported",
+      count,
+      format,
+      message: count + " \u5F20 " + format + " \u56FE\u7247\u65E0\u6CD5\u5728\u5E38\u89C1\u9884\u89C8\u5668\u4E2D\u5448\u73B0\uFF0C\u539F\u56FE\u5DF2\u4FDD\u7559\u4E3A\u9644\u4EF6\uFF0C\u53EF\u5728 zip \u4E2D\u53D6\u51FA"
+    }));
+  }
+  function mammothIssueCode(message) {
+    if (message.startsWith("A w:sym element with an unsupported character was ignored")) return "docx.symbol";
+    if (message === "Could not find image file for a:blip element" || message === "A v:imagedata element without a relationship ID was ignored") return "image.missing";
+    return null;
+  }
+
   // src/gfm-table.js
   function gfmTable(rows, formatCell) {
     const width = Math.max(1, ...rows.map((row) => row.length));
@@ -2486,7 +2531,9 @@
   }
   function warnMerged(ctx) {
     const w = "\u8868\u683C\u542B\u5408\u5E76\u5355\u5143\u683C\uFF08rowspan/colspan\uFF09\uFF0C\u5DF2\u6309\u666E\u901A\u5355\u5143\u683C\u5C55\u5E73\uFF08v1 \u4E0D\u652F\u6301\u5408\u5E76\u5355\u5143\u683C\u7ED3\u6784\uFF09";
-    if (!ctx.warnings.includes(w)) ctx.warnings.push(w);
+    if (ctx.warnings.includes(w)) return;
+    ctx.warnings.push(w);
+    ctx.issues?.push({ code: "table.flattened", message: w });
   }
   var MAX_COLSPAN = 100;
   function spanOf(el2, name) {
@@ -2639,12 +2686,63 @@
     }
     return doc;
   }
-  function docxImageNames(doc) {
-    const out = [];
-    for (const c of Array.from(doc.getElementsByTagNameNS(PIC_NS, "cNvPr"))) {
-      out.push({ name: c.getAttribute("name") || "", descr: c.getAttribute("descr") || "" });
+  var WP_NS = _OOXML_SCHEMA + "drawingml/2006/wordprocessingDrawing";
+  var VML_NS = "urn:schemas-microsoft-com:vml";
+  function bindDrawingAlt(doc) {
+    for (const pic of Array.from(doc.getElementsByTagNameNS(PIC_NS, "pic"))) {
+      const props = pic.getElementsByTagNameNS(PIC_NS, "cNvPr")[0];
+      const frame = pic.parentElement?.parentElement?.parentElement;
+      if (!props || frame?.namespaceURI !== WP_NS) continue;
+      let target = frame.getElementsByTagNameNS(WP_NS, "docPr")[0];
+      if (!target) {
+        target = doc.createElementNS(WP_NS, "wp:docPr");
+        frame.insertBefore(target, frame.firstChild);
+      }
+      target.setAttribute("descr", docxAltFromName({ name: props.getAttribute("name"), descr: props.getAttribute("descr") }));
+      target.removeAttribute("title");
     }
-    return out;
+  }
+  function isRightFloat(shape) {
+    const style = /* @__PURE__ */ new Map();
+    for (const field of (shape.getAttribute("style") || "").toLowerCase().split(";")) {
+      const [key, value] = field.split(":");
+      if (value) style.set(key.trim(), value.trim());
+    }
+    if (style.get("position") !== "absolute") return false;
+    const align = style.get("mso-position-horizontal");
+    if (align && align !== "absolute") return align === "right";
+    const offset = style.get("margin-left") || style.get("left") || "";
+    return /^\+?\d+(?:\.\d+)?(?:pt|px|cm|mm|in)$/.test(offset) && parseFloat(offset) > 0;
+  }
+  function runContent(run) {
+    if (run?.namespaceURI !== W_NS || run.localName !== "r") return null;
+    const items = Array.from(run.children).filter((el2) => el2.namespaceURI !== W_NS || el2.localName !== "rPr");
+    return items.length === 1 && items[0].namespaceURI === W_NS ? items[0] : null;
+  }
+  function placeFloat(shape) {
+    const wrapper = shape.parentElement;
+    const run = wrapper.parentElement;
+    if (runContent(run) !== wrapper || run.parentElement?.localName !== "p") return;
+    if (wrapper.getElementsByTagNameNS(VML_NS, "shape").length !== 1) return;
+    if (run.closest("tbl, txbxContent")) return;
+    const lead = run.nextElementSibling;
+    const text = runContent(lead);
+    if (text?.localName !== "t" || !text.textContent.trim()) return;
+    if (wrapper.localName === "pict") {
+      const object = run.ownerDocument.createElementNS(W_NS, "w:object");
+      object.append(...Array.from(wrapper.childNodes));
+      run.replaceChild(object, wrapper);
+    }
+    lead.after(run);
+  }
+  function positionFloats(doc) {
+    for (const shape of Array.from(doc.getElementsByTagNameNS(VML_NS, "shape"))) {
+      if (shape.parentElement?.namespaceURI !== W_NS) continue;
+      if (!["object", "pict"].includes(shape.parentElement.localName)) continue;
+      if (shape.getElementsByTagNameNS(VML_NS, "imagedata").length !== 1) continue;
+      if (shape.getElementsByTagNameNS(VML_NS, "textbox").length) continue;
+      if (isRightFloat(shape)) placeFloat(shape);
+    }
   }
   function ommlEnclosingPara(om) {
     for (let p = om.parentNode; p && p.nodeType === 1; p = p.parentNode) {
@@ -2715,9 +2813,10 @@
     DSTRIKE_TAG.lastIndex = 0;
     return s.replace(DSTRIKE_TAG, dstrikeReplace);
   }
-  function docxParseForMd(docXml, warnings) {
+  function docxParseForMd(docXml, { warnings, issues }) {
     const doc = docxParseDoc(normalizeDstrikeXml(docXml));
-    const imgNames = docxImageNames(doc);
+    bindDrawingAlt(doc);
+    positionFloats(doc);
     const maths = [];
     let degradedCount = 0;
     for (const om of Array.from(doc.getElementsByTagNameNS(OMML_NS, "oMath"))) {
@@ -2731,8 +2830,9 @@
     }
     if (degradedCount > 0) {
       warnings.push(degradedCount + " \u4E2A\u590D\u6742\u516C\u5F0F\uFF08\u79EF\u5206/\u77E9\u9635/\u6C42\u548C\u7B49\uFF09\u5DF2\u6309\u7EAF\u6587\u672C\u4FDD\u7559\uFF08LaTeX \u652F\u6301\u8303\u56F4\u89C1 README\uFF09");
+      issues.push({ code: "docx.math", count: degradedCount, message: warnings.at(-1) });
     }
-    return { imgNames, maths, xml: new XMLSerializer().serializeToString(doc) };
+    return { maths, xml: new XMLSerializer().serializeToString(doc) };
   }
   function docxInjectLatex(md, maths) {
     let out = md;
@@ -2745,24 +2845,44 @@
     });
     return out;
   }
-  async function docxImageElement(image, state3, docBase, imgNames, assets) {
+  async function docxImageElement(image, state3) {
     const ct = image.contentType || "image/png";
-    const metaEntry = imgNames[state3.idx] || {};
-    state3.idx++;
-    const alt = docxAltFromName(metaEntry);
-    const ab = await image.readAsArrayBuffer().catch(() => null);
-    const bytes = ab ? new Uint8Array(ab) : null;
-    if (!bytes || bytes.length === 0) return { src: "", alt: "" };
-    state3.seq++;
-    const name = "assets/" + docBase + "-" + state3.seq + "." + extForContentType(ct);
-    assets.push({ name, blob: new Blob([bytes], { type: ct }), size: bytes.length, type: ct });
-    return { src: name, alt };
-  }
-  function docxCollectWarnings(result, assets, warnings) {
-    if (result.messages && result.messages.length > 0) {
-      const nonImg = result.messages.filter((m) => !String(m.type || "").includes("image") && !String(m.message || "").includes("image"));
-      if (nonImg.length > 0) warnings.push("\u8F6C\u6362\u5668\u63D0\u793A " + nonImg.length + " \u6761\u6D88\u606F\uFF08\u6837\u5F0F\u8FD1\u4F3C\u6E32\u67D3\uFF09");
+    let ab;
+    try {
+      ab = await image.readAsArrayBuffer();
+    } catch {
+      ab = null;
     }
+    if (!ab?.byteLength) {
+      state3.missing++;
+      return { src: "", alt: "" };
+    }
+    const name = "assets/" + state3.base + "-" + (state3.assets.length + 1) + "." + extForContentType(ct);
+    state3.assets.push({ name, blob: new Blob([ab], { type: ct }), size: ab.byteLength, type: ct });
+    return { src: name, alt: image.altText || "" };
+  }
+  function collectMammoth(messages, state3) {
+    let style = 0, other = 0, symbols = 0;
+    for (const entry of messages) {
+      const msg = String(entry.message || "");
+      const code = mammothIssueCode(msg);
+      if (code === "image.missing") state3.missing++;
+      else if (code === "docx.symbol") symbols++;
+      else if (/^Image of type .* is unlikely to display in web browsers$/.test(msg)) continue;
+      else if (/^(Unrecognised .* style:|.* style with ID |Unsupported break type:)/.test(msg)) style++;
+      else other++;
+    }
+    if (style) state3.warnings.push("\u8F6C\u6362\u5668\u63D0\u793A " + style + " \u6761\u6D88\u606F\uFF08\u6837\u5F0F\u8FD1\u4F3C\u6E32\u67D3\uFF09");
+    if (other) state3.warnings.push("\u8F6C\u6362\u5668\u53E6\u6709 " + other + " \u6761\u63D0\u793A\uFF0C\u8BF7\u5BF9\u7167\u539F\u6587\u6838\u5BF9");
+    if (symbols) state3.issues.push({ code: "docx.symbol", count: symbols, message: symbols + " \u6761\u4E0D\u652F\u6301\u7684\u7B26\u53F7\u63D0\u793A\uFF0C\u76F8\u5173\u5B57\u7B26\u5DF2\u5FFD\u7565" });
+  }
+  function docxCollectWarnings(result, state3) {
+    const { assets, warnings, issues } = state3;
+    const start = issues.length;
+    collectMammoth(result.messages || [], state3);
+    if (state3.missing) issues.push({ code: "image.missing", count: state3.missing, message: state3.missing + " \u5F20\u56FE\u7247\u65E0\u6CD5\u8BFB\u53D6\uFF0C\u672A\u80FD\u63D0\u53D6\u539F\u4EF6" });
+    issues.push(...unsupportedImages(assets));
+    for (const issue of issues.slice(start)) warnings.push(issue.message);
     if (assets.length > 0) warnings.push(assets.length + " \u5F20\u56FE\u7247\u5DF2\u62BD\u53D6\u4E3A\u9644\u4EF6\uFF0C\u4E0B\u8F7D\u65F6\u968F zip \u4E00\u5E76\u53D6\u51FA");
   }
   async function docxConvert(file, buf) {
@@ -2780,18 +2900,18 @@
     if (!docEntry) throw new Error("\u6587\u4EF6\u5DF2\u635F\u574F\u6216\u4E0D\u662F\u6709\u6548\u7684 Office \u6587\u6863\uFF08\u7F3A word/document.xml\uFF09");
     let docXml = new TextDecoder("utf-8").decode(docEntry);
     if (docXml.charCodeAt(0) === 65279) docXml = docXml.slice(1);
-    const parsed = docxParseForMd(docXml, warnings);
+    const issues = [];
+    const state3 = { base: docxSafeBase(file.name), missing: 0, assets, warnings, issues };
+    const parsed = docxParseForMd(docXml, state3);
     entries["word/document.xml"] = new TextEncoder().encode(parsed.xml);
     const repacked = F.zipSync(entries);
     const arrayBuffer = repacked.buffer.slice(repacked.byteOffset, repacked.byteOffset + repacked.byteLength);
-    const state3 = { idx: 0, seq: 0 };
-    const docBase = docxSafeBase(file.name);
-    const convertImage = (image) => docxImageElement(image, state3, docBase, parsed.imgNames, assets);
+    const convertImage = (image) => docxImageElement(image, state3);
     const result = await window.mammoth.convertToHtml({ arrayBuffer }, { convertImage: window.mammoth.images.imgElement(convertImage) });
-    docxCollectWarnings(result, assets, warnings);
-    const md0 = htmlToMarkdown(result.value || "", { warnings });
+    docxCollectWarnings(result, state3);
+    const md0 = htmlToMarkdown(result.value || "", { warnings, issues });
     const md = docxInjectLatex(md0, parsed.maths);
-    return { markdown: md, warnings, assets, backend: "mammoth" };
+    return { markdown: md, warnings, issues, assets, backend: "mammoth" };
   }
 
   // src/xlsx.js
@@ -3333,12 +3453,31 @@
     if (skipped > 0) msg += `\uFF1B\u53E6\u6709 ${skipped} \u4E2A sheet \u672A\u8BFB\u53D6`;
     return msg + "\uFF09";
   }
+  function rowLoss(sheet, count) {
+    const kept = XLSX_ROW_LIMIT;
+    const detail = count === void 0 ? { atLeast: 1 } : { count };
+    const amount = count === void 0 ? "\u81F3\u5C11\u53E6\u6709 1" : "\u53E6\u6709 " + count;
+    const message = "\u5DE5\u4F5C\u8868\u300C" + sheet + "\u300D\u5DF2\u4FDD\u7559 " + kept + " \u884C\uFF0C" + amount + " \u884C\u672A\u8BFB\u53D6";
+    return { code: "xlsx.rows", sheet, kept, ...detail, message };
+  }
+  function finishSheets(parts, warnings, issues, readCount, totalRows, names) {
+    const skipped = names.length - readCount;
+    if (skipped > 0) {
+      const message = `\u53E6\u6709 ${skipped} \u4E2A sheet \u672A\u8BFB\u53D6\uFF08v1 \u4E0A\u9650 ${XLSX_SHEET_LIMIT} \u4E2A\uFF09`;
+      parts.push("> " + message);
+      const sheets = names.slice(readCount);
+      issues.push({ code: "xlsx.sheets", count: skipped, sheets, message: message + "\uFF1A" + sheets.join("\u3001") });
+    }
+    const truncated = skipped > 0 || issues.some((item) => item.code === "xlsx.rows");
+    if (truncated) warnings.push(truncationMessage(readCount, totalRows, skipped));
+    return { markdown: parts.join("\n\n").trim(), warnings, issues, truncated };
+  }
   async function xlsxSelfParse(buf, readMap, names, date1904) {
     const stylesEntry = await zipEntry(buf, "xl/styles.xml");
     const dateStyles = stylesEntry ? parseStylesDateFormats(new TextDecoder().decode(stylesEntry.data)) : null;
     const parts = [];
     const warnings = [];
-    let truncated = false;
+    const issues = [];
     let totalRows = 0;
     let scanBytes = 0;
     for (let i = 0; i < readMap.length; i++) {
@@ -3346,21 +3485,13 @@
       const sheet = await xlsxParseSheetStream(buf, s.target, XLSX_ROW_LIMIT, dateStyles, date1904);
       totalRows += sheet.scanned;
       scanBytes += sheet.bytes;
-      if (sheet.truncated) truncated = true;
+      if (sheet.truncated) issues.push(rowLoss(s.name ?? "Sheet1"));
       parts.push(`### Sheet: ${s.name === null ? "Sheet1" : s.name}
 
 ${xlsxRowsToMd(sheet.rows)}`);
     }
-    const skipped = names.length - readMap.length;
-    if (skipped > 0) {
-      parts.push(`> \u53E6\u6709 ${skipped} \u4E2A sheet \u672A\u8BFB\u53D6\uFF08v1 \u4E0A\u9650 ${XLSX_SHEET_LIMIT} \u4E2A\uFF09`);
-      truncated = true;
-    }
-    if (truncated) warnings.push(truncationMessage(readMap.length, totalRows, skipped));
     return {
-      markdown: parts.join("\n\n").trim(),
-      warnings,
-      truncated,
+      ...finishSheets(parts, warnings, issues, readMap.length, totalRows, names),
       backend: "xlsx-self",
       scan: { bytes: scanBytes, rows: totalRows }
     };
@@ -3457,13 +3588,19 @@ ${xlsxRowsToMd(sheet.rows)}`);
     await p.cancel();
     return probe;
   }
-  function areaLossWarning(name, probe) {
+  function areaLossWarning(name, probe, issues) {
     if (!probe || !probe.declared) return null;
     const d = probe.declared;
     const lostCols = Math.max(0, probe.cols - d.cols);
     const lostRows = Math.max(0, probe.rows - d.rows);
     if (lostCols === 0 && lostRows === 0) return null;
-    const head = "\u5DE5\u4F5C\u8868\u300C" + (name === null ? "Sheet1" : name) + "\u300D\uFF1A\u6587\u4EF6\u58F0\u660E\u7684";
+    const sheet = name ?? "Sheet1";
+    const head = "\u5DE5\u4F5C\u8868\u300C" + sheet + "\u300D\uFF1A\u6587\u4EF6\u58F0\u660E\u7684";
+    if (lostCols) issues.push({ code: "xlsx.columnsLost", sheet, count: lostCols, message: head + "\u8868\u5BBD\u4E0D\u8DB3\uFF0C\u53F3\u4FA7 " + lostCols + " \u5217\u5DF2\u88AB\u4E22\u5F03" });
+    if (lostRows) issues.push({ code: "xlsx.rowsLost", sheet, count: lostRows, message: head + "\u8868\u9AD8\u4E0D\u8DB3\uFF0C\u4E0B\u65B9 " + lostRows + " \u884C\u5DF2\u88AB\u4E22\u5F03" });
+    return describeAreaLoss(head, probe, d, lostCols, lostRows);
+  }
+  function describeAreaLoss(head, probe, d, lostCols, lostRows) {
     if (lostCols > 0 && lostRows > 0) {
       return head + `\u533A\u57DF\uFF08${d.cols} \u5217 \xD7 ${d.rows} \u884C\uFF09\u5C0F\u4E8E\u5B9E\u9645\u6570\u636E\uFF08${probe.cols} \u5217 \xD7 ${probe.rows} \u884C\uFF09\u2014\u2014 \u901A\u7528\u89E3\u6790\u6309\u58F0\u660E\u533A\u57DF\u8F93\u51FA\uFF0C\u53F3\u4FA7 ${lostCols} \u5217\u3001\u4E0B\u65B9 ${lostRows} \u884C\u5DF2\u88AB\u4E22\u5F03`;
     }
@@ -3480,6 +3617,7 @@ ${xlsxRowsToMd(sheet.rows)}`);
   }
   async function xlsxDegradeWarnings(buf, sheets) {
     const out = [];
+    const issues = [];
     const noStream = typeof DecompressionStream === "undefined";
     if (noStream) {
       out.push("\u5F53\u524D\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u6D41\u5F0F\u89E3\u6790\uFF08\u7F3A\u5C11 DecompressionStream\uFF09\uFF1A\u5DF2\u56DE\u9000\u901A\u7528\u89E3\u6790\uFF0C\u5927\u6587\u4EF6\u4F1A\u660E\u663E\u66F4\u6162\u3001\u5360\u7528\u5185\u5B58\u66F4\u591A");
@@ -3490,11 +3628,11 @@ ${xlsxRowsToMd(sheet.rows)}`);
     if (!noStream) {
       for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
         if (!s.target) continue;
-        const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT));
+        const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT), issues);
         if (w) out.push(w);
       }
     }
-    return out;
+    return { warnings: out, issues };
   }
   async function xlsxByLib(file, buf, readNames, names, degrade) {
     const RX = window.readXlsxFile;
@@ -3502,25 +3640,18 @@ ${xlsxRowsToMd(sheet.rows)}`);
     const readXlsx = typeof RX === "function" ? RX : RX.default || RX;
     const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
     const parts = [];
-    const warnings = Array.isArray(degrade) ? degrade.slice() : [];
-    let truncated = false;
+    const { warnings, issues } = degrade;
     let totalRows = 0;
     for (const name of readNames) {
       const rows = await readSheetSafely(readXlsx, ab, name);
       totalRows += rows.length;
       const kept = rows.slice(0, XLSX_ROW_LIMIT);
-      if (kept.length < rows.length) truncated = true;
+      if (kept.length < rows.length) issues.push(rowLoss(name ?? "Sheet1", rows.length - kept.length));
       parts.push(`### Sheet: ${name === null ? "Sheet1" : name}
 
 ${xlsxRowsToMd(kept)}`);
     }
-    const skipped = names.length - readNames.length;
-    if (skipped > 0) {
-      parts.push(`> \u53E6\u6709 ${skipped} \u4E2A sheet \u672A\u8BFB\u53D6\uFF08v1 \u4E0A\u9650 ${XLSX_SHEET_LIMIT} \u4E2A\uFF09`);
-      truncated = true;
-    }
-    if (truncated) warnings.push(truncationMessage(readNames.length, totalRows, skipped));
-    return { markdown: parts.join("\n\n").trim(), warnings, truncated, backend: "read-excel-file" };
+    return { ...finishSheets(parts, warnings, issues, readNames.length, totalRows, names), backend: "read-excel-file" };
   }
   async function xlsxConvert(file, buf) {
     const wbMeta = {};
@@ -4452,23 +4583,6 @@ ${xlsxRowsToMd(kept)}`);
   function downloadMarkdown(text, fileName, row) {
     return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
   }
-  var WEB_IMAGE_MIMES = /* @__PURE__ */ new Set([
-    "image/png",
-    "image/jpeg",
-    "image/jpg",
-    "image/gif",
-    "image/webp",
-    "image/bmp",
-    "image/svg+xml",
-    "image/avif"
-  ]);
-  var NON_EMBED_EXT_RE = /\.(?:wmf|emf|tiff?|eps|pict|pct)$/i;
-  function isEmbeddableAsset(asset) {
-    if (!asset || !asset.blob) return false;
-    const type = String(asset.type || asset.blob.type || "").toLowerCase().split(";")[0].trim();
-    if (!WEB_IMAGE_MIMES.has(type)) return false;
-    return !NON_EMBED_EXT_RE.test(String(asset.name || ""));
-  }
   function canEmbedAssets(assets) {
     return assetsTotalBytes(assets) <= embedMaxBytes && assets.every(isEmbeddableAsset);
   }
@@ -4483,7 +4597,7 @@ ${xlsxRowsToMd(kept)}`);
     }
   }
   async function persistBatchWithAssets(item, assets) {
-    const embedded = await tryBuildEmbeddedMd(item.text, assets);
+    const embedded = unsupportedFormat(item.row) ? null : await tryBuildEmbeddedMd(item.text, assets);
     if (embedded !== null) {
       const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row);
       return how === "blocked" ? "failed" : "embedded";
@@ -4530,10 +4644,6 @@ ${xlsxRowsToMd(kept)}`);
     if (isNativeRuntime()) showToast(msg, counts.failed > 0);
     return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
   }
-  var ASSET_FAIL_TEXT = {
-    zip: { verb: "\u6253\u5305", tail: "\u5176\u4F59\u56FE\u7247\u5DF2\u7167\u5E38\u6253\u5305" },
-    embed: { verb: "\u5185\u5D4C", tail: "\u672A\u5185\u5D4C\u7684\u56FE\u5728 .md \u91CC\u4ECD\u662F\u76F8\u5BF9\u5F15\u7528\uFF08\u5355\u6587\u4EF6\u4E0D\u81EA\u5305\u542B\uFF09" }
-  };
   function assetFailSlot(card) {
     const found = card.querySelector("[data-asset-fail]");
     if (found) return found;
@@ -4546,15 +4656,14 @@ ${xlsxRowsToMd(kept)}`);
     else (body || card).appendChild(el2);
     return el2;
   }
-  function reportAssetFailures(btn, failed, mode) {
+  function reportAssetFailures(btn, failed) {
     const card = btn && btn.closest ? btn.closest(".card") : null;
     const slot = card && card.querySelector("[data-asset-fail]");
     if (!failed.length) {
       if (slot) slot.remove();
       return;
     }
-    const t = ASSET_FAIL_TEXT[mode] || ASSET_FAIL_TEXT.zip;
-    const msg = t.verb + "\u7F3A " + failed.length + " \u5F20\u56FE\uFF1A" + failed.join("\u3001") + "\uFF1B" + t.tail;
+    const msg = "\u6253\u5305\u7F3A " + failed.length + " \u5F20\u56FE\uFF1A" + failed.join("\u3001") + "\uFF1B\u5176\u4F59\u56FE\u7247\u5DF2\u7167\u5E38\u6253\u5305";
     setStatus(msg, true);
     if (card) renderNotice(assetFailSlot(card), msg, "warn");
   }
@@ -4635,6 +4744,7 @@ ${xlsxRowsToMd(kept)}`);
       out = await buildZipBytes(text, fileName, assets, failed);
     } catch {
       flashButtonFail(btn, "\u274C \u6253\u5305\u5931\u8D25");
+      setStatus("\u6253\u5305\u5931\u8D25\uFF0C\u672A\u4FDD\u5B58 zip", true);
       return;
     }
     try {
@@ -4643,7 +4753,7 @@ ${xlsxRowsToMd(kept)}`);
       reportSaveError(e);
       return;
     }
-    reportAssetFailures(btn, failed, "zip");
+    reportAssetFailures(btn, failed);
   }
   var EMBED_MAX_BYTES = 20 * 1024 * 1024;
   var embedMaxBytes = EMBED_MAX_BYTES;
@@ -4696,22 +4806,33 @@ ${xlsxRowsToMd(kept)}`);
       return dataUrl2 ? "](" + dataUrl2 + ")" : m;
     });
   }
-  async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row) {
+  function unsupportedFormat(row) {
+    return row?.result?.meta?.integrity?.issues.find((item) => item.code === "image.unsupported")?.format;
+  }
+  async function fallbackZip(text, fileName, assets, reason) {
+    const msg = reason + "\uFF0C\u5DF2\u81EA\u52A8\u6539\u7528 zip \u4E0B\u8F7D\uFF08.md + \u56FE\u7247\uFF09";
+    setStatus(msg, false, "warn");
+    showToast(msg, false, "warn");
+    try {
+      const { how } = await persistZip(text, fileName, assets, { strictAssets: true });
+      if (how === "blocked-zip") nativeNotice(reason + "\uFF0C" + NATIVE_LIMIT.zip, true);
+      else if (how === "failed") nativeNotice("\u56FE\u7247\u8BFB\u53D6\u5931\u8D25\uFF0C\u672A\u4FDD\u5B58 zip", true);
+      else if (how === "native") nativeNotice(reason + "\uFF0C\u5DF2\u6539\u7528 zip \u4FDD\u5B58");
+    } catch (e) {
+      reportSaveError(e);
+    }
+  }
+  async function downloadEmbeddedMarkdown(text, fileName, assets, _btn, row) {
+    const format = unsupportedFormat(row);
+    if (format || !assets.every(isEmbeddableAsset)) {
+      return fallbackZip(text, fileName, assets, (format || "\u90E8\u5206") + " \u56FE\u7247\u65E0\u6CD5\u5185\u5D4C");
+    }
     const total = assetsTotalBytes(assets);
     if (total > embedMaxBytes) {
-      setStatus("\u56FE\u7247\u5171 " + fmtSize2(total) + "\uFF0C\u8D85\u8FC7\u5185\u5D4C\u4E0A\u9650 " + fmtSize2(embedMaxBytes) + "\uFF0C\u5DF2\u81EA\u52A8\u6539\u7528 zip \u4E0B\u8F7D\uFF08.md + \u56FE\u7247\uFF09");
-      await downloadZip(text, fileName, assets, btn);
-      return;
+      return fallbackZip(text, fileName, assets, "\u56FE\u7247\u5171 " + fmtSize2(total) + "\uFF0C\u8D85\u8FC7\u5185\u5D4C\u4E0A\u9650 " + fmtSize2(embedMaxBytes));
     }
-    const failed = [];
-    let md;
-    try {
-      md = embedImagesIntoMd(text, await buildEmbedMap(assets, failed));
-    } catch {
-      flashButtonFail(btn, "\u274C \u5185\u5D4C\u5931\u8D25");
-      return;
-    }
-    reportAssetFailures(btn, failed, "embed");
+    const md = await tryBuildEmbeddedMd(text, assets);
+    if (md === null) return fallbackZip(text, fileName, assets, "\u56FE\u7247\u5185\u5D4C\u5931\u8D25");
     await downloadMarkdown(md, fileName, row);
   }
 
@@ -5521,6 +5642,13 @@ ${xlsxRowsToMd(kept)}`);
     clearTimeout(sextantIgniteTimer);
     stage.classList.remove("is-igniting");
   }
+  function resultSummary() {
+    const total = "\u5DF2\u5B8C\u6210 " + resultRows.length + " \u4E2A\u6587\u4EF6";
+    const partial = resultRows.filter((row) => row.result.meta.integrity?.status === "partial").length;
+    if (!partial) return total;
+    const failed = resultRows.filter((row) => !row.success).length;
+    return total + " \xB7 " + partial + " \u4E2A\u90E8\u5206\u6210\u529F" + (failed ? " \xB7 " + failed + " \u4E2A\u5931\u8D25" : "");
+  }
   function updateResultsChrome() {
     state2.paintSearchButton(state2.filesEls());
     const hasResults = resultRows.length > 0;
@@ -5532,7 +5660,7 @@ ${xlsxRowsToMd(kept)}`);
     paintSearchChrome();
     if (pickerTitle) pickerTitle.textContent = hasResults ? "\u7EE7\u7EED\u6DFB\u52A0\u6587\u6863" : "\u9009\u62E9\u6587\u6863";
     if (pickBtn) pickBtn.textContent = hasResults ? "\u7EE7\u7EED\u6DFB\u52A0\u6587\u6863" : "\u9009\u62E9\u6587\u4EF6";
-    resultsCount.textContent = "\u5DF2\u5B8C\u6210 " + resultRows.length + " \u4E2A\u6587\u4EF6";
+    resultsCount.textContent = resultSummary();
     syncSelectAll();
     syncBatchBar();
   }
@@ -5858,6 +5986,21 @@ ${xlsxRowsToMd(kept)}`);
     head.append(checkbox, name, subline);
     return head;
   }
+  function appendResultNotices(body, { integrity, warnings }) {
+    let parent = body;
+    if (integrity?.status === "partial") {
+      body.appendChild(makeEl("div", "partial-notice", "\u8F6C\u6362\u5B8C\u6210\uFF0C\u4F46\u90E8\u5206\u5185\u5BB9\u672A\u80FD\u5448\u73B0/\u5BFC\u51FA"));
+      const details = makeEl("details", "integrity-details");
+      details.appendChild(makeEl("summary", "", "\u67E5\u770B\u964D\u7EA7\u8BE6\u60C5"));
+      const shown = new Set(warnings);
+      for (const { message } of integrity.issues) {
+        if (!shown.has(message)) details.appendChild(makeEl("div", "issue", message));
+      }
+      body.appendChild(details);
+      parent = details;
+    }
+    if (warnings?.length) appendRowNotice(parent, "warnings", warnings.join("\uFF1B"));
+  }
   function makeRowBody(row) {
     const body = makeEl("div", "card-body result-row-body");
     if (row.success) {
@@ -5870,9 +6013,7 @@ ${xlsxRowsToMd(kept)}`);
     } else {
       appendRowNotice(body, "warnings row-error", row.result.error);
     }
-    if (row.result.meta.warnings && row.result.meta.warnings.length) {
-      appendRowNotice(body, "warnings", row.result.meta.warnings.join("\uFF1B"));
-    }
+    appendResultNotices(body, row.result.meta);
     return body;
   }
   function wireResultRow(row, card, head) {
@@ -5892,7 +6033,7 @@ ${xlsxRowsToMd(kept)}`);
     row.menuBtn = menuBtn;
     if (!row.success) return;
     card.addEventListener("click", (e) => {
-      if (e.target.closest("button,input,textarea")) return;
+      if (e.target.closest("button,input,textarea,details")) return;
       openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: "convert" }, card);
     });
   }
@@ -7921,7 +8062,7 @@ ${xlsxRowsToMd(kept)}`);
   function needsOcr(text) {
     return text.length < 10 || textQualityRatio(text) < 0.4;
   }
-  async function pageTextWithOcr(page, idx, pageCount, text, warnings) {
+  async function pageTextWithOcr(page, idx, pageCount, text, { warnings, issues }) {
     let ocrText;
     try {
       ocrText = await ocrPageToText(page, idx, pageCount);
@@ -7933,19 +8074,21 @@ ${xlsxRowsToMd(kept)}`);
       warnings.push(
         ocrText ? `\u7B2C ${idx} \u9875 OCR \u7ED3\u679C\u672A\u4F18\u4E8E\u6587\u672C\u5C42\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\u672C\u5C42\uFF08\u672A\u91C7\u7528 OCR \u8F93\u51FA\uFF09` : `\u7B2C ${idx} \u9875 OCR \u4E0D\u53EF\u7528\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\u672C\u5C42\uFF08\u7ED3\u679C\u53EF\u80FD\u4E0D\u53EF\u8BFB\uFF09`
       );
+      if (!ocrText) issues.push({ code: "pdf.textOnly", page: idx, message: warnings.at(-1) });
       return { text, ocr: false };
     }
     warnings.push(`\u7B2C ${idx} \u9875\u65E0\u6587\u672C\u5C42\u4E14 OCR \u4E0D\u53EF\u7528\uFF0C\u5DF2\u8DF3\u8FC7\u8BE5\u9875`);
+    issues.push({ code: "pdf.skipped", page: idx, message: warnings.at(-1) });
     return null;
   }
-  async function collectPage(page, idx, pageCount, pages, warnings, monoFonts) {
+  async function collectPage(page, idx, pageCount, pages, diagnostics, monoFonts) {
     const text = await pageText(page, monoFonts);
     if (!needsOcr(text)) {
       pages.push({ idx, text, hasTextLayer: true });
       setStatus(`\u8F6C\u6362\u4E2D\uFF1A\u7B2C ${idx}/${pageCount} \u9875`);
       return false;
     }
-    const r = await pageTextWithOcr(page, idx, pageCount, text, warnings);
+    const r = await pageTextWithOcr(page, idx, pageCount, text, diagnostics);
     if (!r) return false;
     pages.push({ idx, text: r.text });
     return r.ocr;
@@ -7998,7 +8141,7 @@ ${xlsxRowsToMd(kept)}`);
       else if (margins[i].size) entry.text = stripMatchingMargins(entry.text, lines, margins[i]);
     }
   }
-  async function collectDocumentPages(doc, pages, warnings) {
+  async function collectDocumentPages(doc, pages, diagnostics) {
     const count = doc.numPages;
     const monoFonts = await documentMonospaceFonts(doc, count);
     const layouts = [];
@@ -8006,7 +8149,7 @@ ${xlsxRowsToMd(kept)}`);
     for (let i = 1; i <= count; i++) {
       const page = await doc.getPage(i);
       try {
-        const usedOcr = await collectPage(page, i, count, pages, warnings, monoFonts);
+        const usedOcr = await collectPage(page, i, count, pages, diagnostics, monoFonts);
         const entry = pages.at(-1);
         if (usedOcr) ocrTexts.push(entry.text);
         let layout = { lines: [], height: 0, decision: { kind: "single" } };
@@ -8022,7 +8165,7 @@ ${xlsxRowsToMd(kept)}`);
         page.cleanup();
       }
     }
-    applyPageLayout(layouts, pages, warnings);
+    applyPageLayout(layouts, pages, diagnostics.warnings);
     return ocrTexts;
   }
   async function pdfConvert(file, buf) {
@@ -8037,11 +8180,15 @@ ${xlsxRowsToMd(kept)}`);
     const pageCount = doc.numPages;
     const pages = [];
     const warnings = [];
+    const issues = [];
     let ocrTexts;
     try {
-      ocrTexts = await collectDocumentPages(doc, pages, warnings);
+      ocrTexts = await collectDocumentPages(doc, pages, { warnings, issues });
     } finally {
       await doc.destroy();
+    }
+    if (pageCount > 0 && !pages.length) {
+      throw new Error("PDF \u5171 " + pageCount + " \u9875\u5747\u65E0\u6587\u672C\u5C42\u4E14 OCR \u4E0D\u53EF\u7528\uFF0C\u5DF2\u5168\u90E8\u8DF3\u8FC7\uFF0C\u672A\u80FD\u63D0\u53D6\u6B63\u6587");
     }
     const ocrCount = ocrTexts.length;
     if (ocrCount > 0) warnings.push(`\u4E66\u4E2D\u6709 ${ocrCount} \u9875\u65E0\u6709\u6548\u6587\u672C\u5C42\uFF0C\u5DF2\u7528 OCR \u8BC6\u522B\uFF08\u7ED3\u679C\u53EF\u80FD\u6709\u8BEF\u5DEE\uFF09`);
@@ -8051,7 +8198,7 @@ ${xlsxRowsToMd(kept)}`);
 ${p.text}
 
 `;
-    return { markdown: out.replace(/\n{3,}/g, "\n\n").trim(), warnings, ocrTexts, backend: ocrCount > 0 ? "tesseract" : "pdfjs" };
+    return { markdown: out.replace(/\n{3,}/g, "\n\n").trim(), warnings, issues, ocrTexts, backend: ocrCount > 0 ? "tesseract" : "pdfjs" };
   }
 
   // src/convert.js
@@ -8082,7 +8229,9 @@ ${p.text}
       const retry = await ocrOnce(worker, await rotateImage90(prepared));
       if (ocrScore(retry) > ocrScore(best)) best = retry;
     }
-    return { markdown: best.text, warnings: ocrWarnings(best.text, best.conf), backend: "tesseract" };
+    const warnings = ocrWarnings(best.text, best.conf);
+    const issues = best.text ? [] : [{ code: "ocr.empty", message: warnings[0] }];
+    return { markdown: best.text, warnings, issues, backend: "tesseract" };
   }
   async function ocrOnce(worker, blob) {
     const r = await worker.recognize(blob);
@@ -8118,8 +8267,9 @@ ${p.text}
     const looksHtml = name.endsWith(".html") || name.endsWith(".htm") || /<(!doctype|html|body|div|p|h[1-6]|table|ul|ol|section|article)\b/i.test(probe);
     if (looksHtml) {
       const warnings = [];
-      const md = htmlToMarkdown(text, { warnings });
-      return { markdown: md, warnings, backend: "builtin-html" };
+      const issues = [];
+      const md = htmlToMarkdown(text, { warnings, issues });
+      return { markdown: md, warnings, issues, backend: "builtin-html" };
     }
     return { markdown: text.replace(/\r\n?/g, "\n").replace(/\n{3,}/g, "\n\n").trim(), backend: "builtin" };
   }
@@ -8255,6 +8405,7 @@ ${p.text}
     meta.backend = res.backend || null;
     if (res.byoFailed) meta.byoFailed = true;
     meta.warnings = conversionWarnings(type, res);
+    meta.integrity = integrityOf(res.issues);
     meta.truncated = !!res.truncated;
     if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
     if (res.scan) meta.scan = res.scan;
@@ -8269,16 +8420,20 @@ ${p.text}
   var busyDone = 0;
   var busyOk = 0;
   var busyFailed = 0;
+  var busyPartial = 0;
   function beginBusy(list) {
     busyDepth += 1;
     busyTotal += list.length;
     document.body.classList.add("is-busy");
     setStatus("\u6B63\u5728\u5904\u7406 " + Math.max(1, busyTotal - busyDone) + " \u4E2A\u6587\u4EF6\u2026");
   }
-  function noteBusyResult(error) {
+  function noteBusyResult(result) {
     busyDone += 1;
-    if (error) busyFailed += 1;
-    else busyOk += 1;
+    if (result.error) busyFailed += 1;
+    else {
+      busyOk += 1;
+      if (result.meta.integrity?.status === "partial") busyPartial += 1;
+    }
     if (busyDone < busyTotal) {
       setStatus("\u6B63\u5728\u5904\u7406 " + Math.max(1, busyTotal - busyDone) + " \u4E2A\u6587\u4EF6\u2026");
     }
@@ -8292,14 +8447,17 @@ ${p.text}
     document.body.classList.remove("is-busy");
     const failed = busyFailed;
     const total = busyTotal;
+    const partial = busyPartial ? "\uFF08" + busyPartial + " \u4E2A\u90E8\u5206\u6210\u529F\uFF09" : "";
     setStatus(
-      failed === 0 ? "\u5B8C\u6210\uFF1A\u5171 " + total + " \u4E2A\u6587\u4EF6\u3002" : "\u5B8C\u6210\uFF1A" + busyOk + " \u6210\u529F / " + failed + " \u5931\u8D25\uFF08\u5171 " + total + " \u4E2A\u6587\u4EF6\uFF09\u3002",
-      failed > 0
+      failed === 0 ? "\u5B8C\u6210\uFF1A\u5171 " + total + " \u4E2A\u6587\u4EF6" + partial + "\u3002" : "\u5B8C\u6210\uFF1A" + busyOk + " \u6210\u529F / " + failed + " \u5931\u8D25\uFF08\u5171 " + total + " \u4E2A\u6587\u4EF6\uFF09" + partial + "\u3002",
+      failed > 0,
+      busyPartial ? "warn" : void 0
     );
     busyTotal = 0;
     busyDone = 0;
     busyOk = 0;
     busyFailed = 0;
+    busyPartial = 0;
   }
   async function handleFiles(files) {
     const list = Array.from(files || []);
@@ -8310,7 +8468,7 @@ ${p.text}
     try {
       for (const file of list) {
         const r = await processOne(file);
-        noteBusyResult(r && r.error);
+        noteBusyResult(r);
         if (r && !r.error) {
           saved.push({ fileName: file.name, text: r.markdown });
         }

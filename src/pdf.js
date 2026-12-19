@@ -336,7 +336,7 @@ function needsOcr(text) {
 }
 
 /** ocr 表示是否采用识别结果。无可用文本时记录警告并返回 null。 */
-async function pageTextWithOcr(page, idx, pageCount, text, warnings) {
+async function pageTextWithOcr(page, idx, pageCount, text, { warnings, issues }) {
   let ocrText;
   try {
     ocrText = await ocrPageToText(page, idx, pageCount);
@@ -352,21 +352,23 @@ async function pageTextWithOcr(page, idx, pageCount, text, warnings) {
         ? `第 ${idx} 页 OCR 结果未优于文本层，已保留原文本层（未采用 OCR 输出）`
         : `第 ${idx} 页 OCR 不可用，已保留原文本层（结果可能不可读）`
     );
+    if (!ocrText) issues.push({ code: 'pdf.textOnly', page: idx, message: warnings.at(-1) });
     return { text, ocr: false };
   }
   warnings.push(`第 ${idx} 页无文本层且 OCR 不可用，已跳过该页`);
+  issues.push({ code: 'pdf.skipped', page: idx, message: warnings.at(-1) });
   return null;
 }
 
 /** 返回本页是否采用 OCR，以便只检查最终采用的识别文本。 */
-async function collectPage(page, idx, pageCount, pages, warnings, monoFonts) {
+async function collectPage(page, idx, pageCount, pages, diagnostics, monoFonts) {
   const text = await pageText(page, monoFonts);
   if (!needsOcr(text)) {
     pages.push({ idx, text, hasTextLayer: true });
     setStatus(`转换中：第 ${idx}/${pageCount} 页`);
     return false;
   }
-  const r = await pageTextWithOcr(page, idx, pageCount, text, warnings);
+  const r = await pageTextWithOcr(page, idx, pageCount, text, diagnostics);
   if (!r) return false;
   pages.push({ idx, text: r.text });
   return r.ocr;
@@ -425,7 +427,7 @@ function applyPageLayout(layouts, pages, warnings) {
 }
 
 /** 版面信息与页码一一对应，扫描页即使没有文本层也要占一个位置。 */
-async function collectDocumentPages(doc, pages, warnings) {
+async function collectDocumentPages(doc, pages, diagnostics) {
   const count = doc.numPages;
   const monoFonts = await documentMonospaceFonts(doc, count);
   const layouts = [];
@@ -433,7 +435,7 @@ async function collectDocumentPages(doc, pages, warnings) {
   for (let i = 1; i <= count; i++) {
     const page = await doc.getPage(i);
     try {
-      const usedOcr = await collectPage(page, i, count, pages, warnings, monoFonts);
+      const usedOcr = await collectPage(page, i, count, pages, diagnostics, monoFonts);
       const entry = pages.at(-1);
       if (usedOcr) ocrTexts.push(entry.text);
       let layout = { lines: [], height: 0, decision: { kind: 'single' } };
@@ -449,7 +451,7 @@ async function collectDocumentPages(doc, pages, warnings) {
       page.cleanup();
     }
   }
-  applyPageLayout(layouts, pages, warnings);
+  applyPageLayout(layouts, pages, diagnostics.warnings);
   return ocrTexts;
 }
 
@@ -466,15 +468,19 @@ export async function pdfConvert(file, buf) {
   const pageCount = doc.numPages;
   const pages = [];
   const warnings = [];
+  const issues = [];
   let ocrTexts;
   try {
-    ocrTexts = await collectDocumentPages(doc, pages, warnings);
+    ocrTexts = await collectDocumentPages(doc, pages, { warnings, issues });
   } finally {
     await doc.destroy();
+  }
+  if (pageCount > 0 && !pages.length) {
+    throw new Error('PDF 共 ' + pageCount + ' 页均无文本层且 OCR 不可用，已全部跳过，未能提取正文');
   }
   const ocrCount = ocrTexts.length;
   if (ocrCount > 0) warnings.push(`书中有 ${ocrCount} 页无有效文本层，已用 OCR 识别（结果可能有误差）`);
   let out = '';
   for (const p of pages) out += `<!-- page ${p.idx}/${pageCount} -->\n\n${p.text}\n\n`;
-  return { markdown: out.replace(/\n{3,}/g, '\n\n').trim(), warnings, ocrTexts, backend: ocrCount > 0 ? 'tesseract' : 'pdfjs' };
+  return { markdown: out.replace(/\n{3,}/g, '\n\n').trim(), warnings, issues, ocrTexts, backend: ocrCount > 0 ? 'tesseract' : 'pdfjs' };
 }

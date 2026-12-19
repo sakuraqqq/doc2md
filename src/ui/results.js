@@ -122,6 +122,14 @@ function syncOrionStage(hasResults) {
   clearTimeout(sextantIgniteTimer);
   stage.classList.remove('is-igniting');
 }
+// 结果页在处理结束后隐藏普通状态栏，页头需持续显示当前列表的降级件数。
+function resultSummary() {
+  const total = '已完成 ' + resultRows.length + ' 个文件';
+  const partial = resultRows.filter(row => row.result.meta.integrity?.status === 'partial').length;
+  if (!partial) return total;
+  const failed = resultRows.filter(row => !row.success).length;
+  return total + ' · ' + partial + ' 个部分成功' + (failed ? ' · ' + failed + ' 个失败' : '');
+}
 export function updateResultsChrome() {
   uiState.paintSearchButton(uiState.filesEls());
   const hasResults = resultRows.length > 0;
@@ -133,7 +141,7 @@ export function updateResultsChrome() {
   paintSearchChrome();
   if (pickerTitle) pickerTitle.textContent = hasResults ? '继续添加文档' : '选择文档';
   if (pickBtn) pickBtn.textContent = hasResults ? '继续添加文档' : '选择文件';
-  resultsCount.textContent = '已完成 ' + resultRows.length + ' 个文件';
+  resultsCount.textContent = resultSummary();
   syncSelectAll();
   syncBatchBar();
 }
@@ -458,6 +466,21 @@ function makeRowHead(row) {
   head.append(checkbox, name, subline);
   return head;
 }
+function appendResultNotices(body, { integrity, warnings }) {
+  let parent = body;
+  if (integrity?.status === 'partial') {
+    body.appendChild(makeEl('div', 'partial-notice', '转换完成，但部分内容未能呈现/导出'));
+    const details = makeEl('details', 'integrity-details');
+    details.appendChild(makeEl('summary', '', '查看降级详情'));
+    const shown = new Set(warnings);
+    for (const { message } of integrity.issues) {
+      if (!shown.has(message)) details.appendChild(makeEl('div', 'issue', message));
+    }
+    body.appendChild(details);
+    parent = details;
+  }
+  if (warnings?.length) appendRowNotice(parent, 'warnings', warnings.join('；'));
+}
 function makeRowBody(row) {
   const body = makeEl('div', 'card-body result-row-body');
   if (row.success) {
@@ -471,9 +494,7 @@ function makeRowBody(row) {
   } else {
     appendRowNotice(body, 'warnings row-error', row.result.error);
   }
-  if (row.result.meta.warnings && row.result.meta.warnings.length) {
-    appendRowNotice(body, 'warnings', row.result.meta.warnings.join('；'));
-  }
+  appendResultNotices(body, row.result.meta);
   return body;
 }
 function wireResultRow(row, card, head) {
@@ -490,7 +511,7 @@ function wireResultRow(row, card, head) {
   row.menuBtn = menuBtn;
   if (!row.success) return;
   card.addEventListener('click', (e) => {
-    if (e.target.closest('button,input,textarea')) return;
+    if (e.target.closest('button,input,textarea,details')) return;
     openMarkdownViewer({ fileName: row.file.name, text: row.text, entry: 'convert' }, card);
   });
 }

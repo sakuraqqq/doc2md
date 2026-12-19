@@ -38,6 +38,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 | `cjk.js` | 中文文本后处理 | collapseCjkSpaces（OCR 词间空格合并：CJK↔CJK/中文标点/数字；CJK↔拉丁保留、不跨行；零依赖纯函数，可 Node 单跑） |
 | `xlsx.js` | XLSX 转换器 | zipEntry（中央目录 + DecompressionStream）、xlsxSheetNames（workbook.xml 自读）、表格格式化、截断口径 |
 | `docx.js` | DOCX 转换器 | fflate 解包/重打包、OMML→LaTeX（占位令牌法）、图片全量抽取（→ `meta.assets`，阈值 0，见契约组 I；2026-12-15 修订：废止旧阈值内嵌描述）、alt 口径 |
+| `integrity.js` | 完整性诊断 | 共享图片内嵌能力、mammoth 消息分类和完整性摘要 |
 | `convert.js` | 注册表/统一入口 | registry = { pdf, docx, xlsx, image, text }、convert()（护栏/嗅探调度/meta 同步） |
 | `preflight.js` | 解析前提示 | UI 直接注册提示钩子，避免反向导入转换器。原入口 `convert.js` 继续导出 `setPreflightHook` |
 | `ui/index.js` | UI | 重导出 setStatus/fmtSize/renderResult/downloadMd/downloadZip 等，导入 `ui/shell.js` 初始化界面 |
@@ -83,7 +84,7 @@ async function convert(file /* File */) -> Promise<{
 
 成功时 `meta.integrity = { status: 'complete' | 'partial', issues: Issue[] }`。转换器可额外返回 `issues`，由 convert 统一汇总。complete 表示没有检测到已知降级，issues 为空。partial 表示有结果但存在以下已知降级。失败沿用非空 error、空 Markdown 和空 warnings，不附 integrity。仅当 PDF 页数大于零且全部跳过时将该空结果转为失败。原有 warnings（含非损失信息）、truncated、scan、assets 和截断首行注释保持原义。
 
-每项含稳定的 `code` 和中文 `message`，按实际情况附 `count`（精确数）、`page`（从 1 起）、`sheet`、`format`、`kept`（保留行数）、`atLeast`（未读行数下界）。按来源直接记录，界面和导出不解析中文。部分成功计入可用件数，另报降级件数。诊断不推断未知损失。
+每项含稳定的 `code` 和中文 `message`，按实际情况附 `count`（精确数）、`page`（从 1 起）、`sheet`（工作表名）、`sheets`（未读工作表名列表）、`format`、`kept`（保留行数）、`atLeast`（未读行数下界）。按来源直接记录，界面和导出不解析中文。部分成功计入可用件数，另报降级件数。诊断不推断未知损失。
 
 | 来源 | 计入 partial 的类别与理由 | 只保留普通提示的情况与理由 |
 |---|---|---|
@@ -128,7 +129,7 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 - 文本层：`pdfjs-dist@3.11.174`（Apache-2.0，**legacy UMD** 同源分文件 `vendor/pdfjs.pdf.min.js`，全局 `pdfjsLib`）；
   worker 同源文件 `./vendor/pdfjs.pdf.worker.min.js` 赋 `GlobalWorkerOptions.workerSrc`（T9′，零外发；file:// 下 pdf.js 自动回退主线程 fake worker）。
 - 逐页门（审查报告 §2.3 逐页判断 + t27/t8 质量门槛）：页文本量 <10 字符 **或** 有效占比 <40% → 该页 OCR 降级；质量判类（t8）仅私用区（E000-F8FF/F0000-10FFFF）/替换符 FFFD/控制符记 garbage，字母/数字/符号/全角/emoji 等不误杀（纯符号文本层、西里尔/阿拉伯/泰文页不再误触发 OCR）；OCR = tesseract.js LSTM（见 §4.5 资源说明），逐页 render（scale 2）→ canvas → PNG → 识别。
-- 单页 OCR 兜底（t8）：`ocrPageToText` 失败（file:// worker/WASM 受限、引擎初始化失败）→ 有文本层页保留原文本层 + warning「第 N 页 OCR 不可用，已保留原文本层」；无文本层页跳过 + warning——单页失败不拖垮整篇。
+- 单页 OCR 兜底（t8）：`ocrPageToText` 失败（file:// worker/WASM 受限、引擎初始化失败）→ 有文本层页保留原文本层 + warning「第 N 页 OCR 不可用，已保留原文本层」；无文本层页跳过并提示。若所有页均被跳过，则报告整件失败。
 - 输出：`<!-- page N/M -->` 分页注释 + 正文；`backend='pdfjs'`（文本层）或 `'tesseract'`（OCR 降级）。
 - 错误处理：损坏 PDF（getDocument reject）→ `convert()` 捕获 → `转换失败：<原因>`。
 

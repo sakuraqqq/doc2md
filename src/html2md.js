@@ -285,7 +285,9 @@ function quoteElToMd(quoteEl, ctx) {
 // 同一份文档只提示一次合并单元格的限制。
 function warnMerged(ctx) {
   const w = '表格含合并单元格（rowspan/colspan），已按普通单元格展平（v1 不支持合并单元格结构）';
-  if (!ctx.warnings.includes(w)) ctx.warnings.push(w);
+  if (ctx.warnings.includes(w)) return;
+  ctx.warnings.push(w);
+  ctx.issues?.push({ code: 'table.flattened', message: w });
 }
 
 // 限制跨度，避免异常属性触发大量补空。

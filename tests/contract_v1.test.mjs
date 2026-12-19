@@ -15414,6 +15414,19 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     failed(await convert('sample.txt'));
     await open();
   });
+  await t.test('B142-A1 EMF 同样按资产能力提示，读取缺失独立报告', async () => {
+    const { buildZip } = await import('./lib/zipio.mjs');
+    const parts = readZip(fs.readFileSync(file('sample-image-alt.docx')));
+    const types = parts.find(p => p.name === '[Content_Types].xml');
+    types.data = Buffer.from(types.data.toString().replace('image/png', 'image/x-emf'));
+    const first = parts.find(p => p.name === 'word/media/image1.png');
+    first.data = Buffer.alloc(0);
+    const r = await convert('declared.docx', buildZip(parts));
+    assert.equal(issue(r, 'image.missing').count, 1);
+    assert.equal(issue(r, 'image.unsupported').format, 'EMF');
+    assert.equal(r.meta.assets.length, 1);
+    assert.match(r.markdown, /!\[fallback-name\]/);
+  });
   await t.test('B142-A3 mammoth 样式、未知消息和确认丢失分别归类', async () => {
     const { mammothIssueCode } = await import('../src/integrity.js');
     assert.equal(mammothIssueCode("Unrecognised paragraph style: 'Custom' (Style ID: S)"), null);
@@ -15437,7 +15450,9 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     assert.equal(rows.atLeast, 1);
     assert.equal(rows.count, undefined);
     assert.match(rows.message, /已保留 1000 行，至少另有 1 行未读取/);
-    assert.equal(issue(await convert('real-multisheet.xlsx'), 'xlsx.sheets').count, 1);
+    const skipped = issue(await convert('real-multisheet.xlsx'), 'xlsx.sheets');
+    assert.equal(skipped.count, 1);
+    assert.deepEqual(skipped.sheets, ['Sheet6']);
     const { buildZip } = await import('./lib/zipio.mjs');
     const parts = g8Parts({ dim:'A1:C2', cellXfs:false });
     const narrow = await convert('narrow.xlsx', buildZip(Object.entries(parts).map(([name,s]) => ({ name, data:Buffer.from(s) }))));
@@ -15473,6 +15488,8 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
       const box = await text.boundingBox();
       assert.ok(box.y >= 0 && box.y + box.height <= 800 && box.x >= 0 && box.x + box.width <= 360);
       assert.match(await page.locator('#status').textContent(), /1 个部分成功/);
+      assert.ok(await page.locator('#resultsCount').isVisible());
+      assert.match(await page.locator('#resultsCount').innerText(), /1 个部分成功/);
       assert.equal(await row.locator('details').getAttribute('open'), null);
       await row.locator('summary').click();
       assert.match(await row.locator('details').innerText(), detail);
@@ -15484,6 +15501,7 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     const rows = await upload(['sample.txt', mixed, 'sample-all-skipped.pdf']);
     assert.equal(await rows.locator('.row-error').count(), 1);
     assert.equal(await rows.locator('details').count(), 1);
+    assert.match(await page.locator('#resultsCount').innerText(), /1 个部分成功.*1 个失败/);
     const status = await page.locator('#status').textContent();
     assert.match(status, /2 成功 \/ 1 失败/);
     assert.match(status, /1 个部分成功/);
@@ -15495,6 +15513,8 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     ]);
     assert.match(download.suggestedFilename(), /\.zip$/);
     assert.match(await page.locator('#status').innerText(), /WMF.*zip/i);
+    assert.ok(await page.locator('#toast').isVisible());
+    assert.match(await page.locator('#toast').innerText(), /WMF.*zip/i);
     const zip = readZip(fs.readFileSync(await download.path()));
     const md = zip.find(p => p.name.endsWith('.md')).data.toString();
     assert.equal(md, doc.markdown);

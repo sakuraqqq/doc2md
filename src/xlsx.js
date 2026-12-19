@@ -617,6 +617,28 @@ function truncationMessage(readCount, totalRows, skipped) {
   return msg + '）';
 }
 
+function rowLoss(sheet, count) {
+  const kept = XLSX_ROW_LIMIT;
+  const detail = count === undefined ? { atLeast: 1 } : { count };
+  const amount = count === undefined ? '至少另有 1' : '另有 ' + count;
+  const message = '工作表「' + sheet + '」已保留 ' + kept + ' 行，' + amount + ' 行未读取';
+  return { code: 'xlsx.rows', sheet, kept, ...detail, message };
+}
+
+// 两条路径共用截断提示。流式只探测上限外第一行，不能推算余下总数。
+function finishSheets(parts, warnings, issues, readCount, totalRows, names) {
+  const skipped = names.length - readCount;
+  if (skipped > 0) {
+    const message = `另有 ${skipped} 个 sheet 未读取（v1 上限 ${XLSX_SHEET_LIMIT} 个）`;
+    parts.push('> ' + message);
+    const sheets = names.slice(readCount);
+    issues.push({ code: 'xlsx.sheets', count: skipped, sheets, message: message + '：' + sheets.join('、') });
+  }
+  const truncated = skipped > 0 || issues.some(item => item.code === 'xlsx.rows');
+  if (truncated) warnings.push(truncationMessage(readCount, totalRows, skipped));
+  return { markdown: parts.join('\n\n').trim(), warnings, issues, truncated };
+}
+
 // 逐表流式解析，任一工作表解析失败时由外层尝试回退到随附库。
 async function xlsxSelfParse(buf, readMap, names, date1904) {
   // 样式表缺失或解压返回 null 时，日期序列号按普通数值处理。
@@ -625,7 +647,7 @@ async function xlsxSelfParse(buf, readMap, names, date1904) {
   const dateStyles = stylesEntry ? parseStylesDateFormats(new TextDecoder().decode(stylesEntry.data)) : null;
   const parts = [];
   const warnings = [];
-  let truncated = false;
+  const issues = [];
   let totalRows = 0;
   let scanBytes = 0;
   for (let i = 0; i < readMap.length; i++) {
@@ -633,20 +655,11 @@ async function xlsxSelfParse(buf, readMap, names, date1904) {
     const sheet = await xlsxParseSheetStream(buf, s.target, XLSX_ROW_LIMIT, dateStyles, date1904);
     totalRows += sheet.scanned;
     scanBytes += sheet.bytes;
-    if (sheet.truncated) truncated = true;
+    if (sheet.truncated) issues.push(rowLoss(s.name ?? 'Sheet1'));
     parts.push(`### Sheet: ${s.name === null ? 'Sheet1' : s.name}\n\n${xlsxRowsToMd(sheet.rows)}`);
   }
-  const skipped = names.length - readMap.length;
-  if (skipped > 0) {
-    parts.push(`> 另有 ${skipped} 个 sheet 未读取（v1 上限 ${XLSX_SHEET_LIMIT} 个）`);
-    truncated = true;
-  }
-  if (truncated) warnings.push(truncationMessage(readMap.length, totalRows, skipped));
-  // 解析量供测试和性能诊断使用，不写进导出的 Markdown。
   return {
-    markdown: parts.join('\n\n').trim(),
-    warnings,
-    truncated,
+    ...finishSheets(parts, warnings, issues, readMap.length, totalRows, names),
     backend: 'xlsx-self',
     scan: { bytes: scanBytes, rows: totalRows },
   };
@@ -766,13 +779,19 @@ async function probeSheetArea(buf, target, rowLimit) {
 }
 
 /* 确认少了行或列才提示。 */
-function areaLossWarning(name, probe) {
+function areaLossWarning(name, probe, issues) {
   if (!probe || !probe.declared) return null;
   const d = probe.declared;
   const lostCols = Math.max(0, probe.cols - d.cols);
   const lostRows = Math.max(0, probe.rows - d.rows);
   if (lostCols === 0 && lostRows === 0) return null;
-  const head = '工作表「' + (name === null ? 'Sheet1' : name) + '」：文件声明的';
+  const sheet = name ?? 'Sheet1';
+  const head = '工作表「' + sheet + '」：文件声明的';
+  if (lostCols) issues.push({ code: 'xlsx.columnsLost', sheet, count: lostCols, message: head + '表宽不足，右侧 ' + lostCols + ' 列已被丢弃' });
+  if (lostRows) issues.push({ code: 'xlsx.rowsLost', sheet, count: lostRows, message: head + '表高不足，下方 ' + lostRows + ' 行已被丢弃' });
+  return describeAreaLoss(head, probe, d, lostCols, lostRows);
+}
+function describeAreaLoss(head, probe, d, lostCols, lostRows) {
   if (lostCols > 0 && lostRows > 0) {
     return head + `区域（${d.cols} 列 × ${d.rows} 行）小于实际数据（${probe.cols} 列 × ${probe.rows} 行）`
       + `—— 通用解析按声明区域输出，右侧 ${lostCols} 列、下方 ${lostRows} 行已被丢弃`;
@@ -796,6 +815,7 @@ async function stylesDateRisk(buf) {
 
 async function xlsxDegradeWarnings(buf, sheets) {
   const out = [];
+  const issues = [];
   const noStream = typeof DecompressionStream === 'undefined';
   if (noStream) {
     out.push('当前浏览器不支持流式解析（缺少 DecompressionStream）：已回退通用解析，大文件会明显更慢、占用内存更多');
@@ -806,11 +826,11 @@ async function xlsxDegradeWarnings(buf, sheets) {
   if (!noStream) {
     for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
       if (!s.target) continue;
-      const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT));
+      const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT), issues);
       if (w) out.push(w);
     }
   }
-  return out;
+  return { warnings: out, issues };
 }
 
 // 回退时先列出解析风险，再追加截断提示。
@@ -820,23 +840,16 @@ async function xlsxByLib(file, buf, readNames, names, degrade) {
   const readXlsx = typeof RX === 'function' ? RX : (RX.default || RX);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const parts = [];
-  const warnings = Array.isArray(degrade) ? degrade.slice() : [];
-  let truncated = false;
+  const { warnings, issues } = degrade;
   let totalRows = 0;
   for (const name of readNames) {
     const rows = await readSheetSafely(readXlsx, ab, name);
     totalRows += rows.length;
     const kept = rows.slice(0, XLSX_ROW_LIMIT);
-    if (kept.length < rows.length) truncated = true;
+    if (kept.length < rows.length) issues.push(rowLoss(name ?? 'Sheet1', rows.length - kept.length));
     parts.push(`### Sheet: ${name === null ? 'Sheet1' : name}\n\n${xlsxRowsToMd(kept)}`);
   }
-  const skipped = names.length - readNames.length;
-  if (skipped > 0) {
-    parts.push(`> 另有 ${skipped} 个 sheet 未读取（v1 上限 ${XLSX_SHEET_LIMIT} 个）`);
-    truncated = true;
-  }
-  if (truncated) warnings.push(truncationMessage(readNames.length, totalRows, skipped));
-  return { markdown: parts.join('\n\n').trim(), warnings, truncated, backend: 'read-excel-file' };
+  return { ...finishSheets(parts, warnings, issues, readNames.length, totalRows, names), backend: 'read-excel-file' };
 }
 
 export async function xlsxConvert(file, buf) {
