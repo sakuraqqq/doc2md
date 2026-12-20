@@ -156,13 +156,13 @@ function runContent(run) {
   const items = Array.from(run.children).filter(el => el.namespaceURI !== W_NS || el.localName !== 'rPr');
   return items.length === 1 && items[0].namespaceURI === W_NS ? items[0] : null;
 }
-// mammoth 会把 pict 放在段末。绝对定位图先在副本中恢复源锚点，
-// 只有独立的右侧浮图才能移到紧邻文字后，其余绝对定位图保持原序。
+// mammoth 会把 pict 放在段末。正文、表格单元格和文本框内都先在副本中恢复绝对定位图的源锚点。
+// 只有独立的右侧浮图才能移到同段紧邻文字后，其余绝对定位图保持原序。
 function placeFloat(shape, style) {
   const wrapper = shape.parentElement;
   const run = wrapper.parentElement;
   if (!isWordRun(run) || run.parentElement?.localName !== 'p') return;
-  if (wrapper.getElementsByTagNameNS(VML_NS, 'shape').length !== 1 || run.closest('tbl, txbxContent')) return;
+  if (wrapper.getElementsByTagNameNS(VML_NS, 'shape').length !== 1) return;
   const standalone = runContent(run) === wrapper;
   if (wrapper.localName === 'pict') {
     const object = run.ownerDocument.createElementNS(W_NS, 'w:object');

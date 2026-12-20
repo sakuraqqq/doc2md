@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-20T02:23:21.814Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-20T05:34:40.694Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -98,7 +98,6 @@
 | tools/audit-delivery.mjs | main | 232 | 8 | 8 |
 | src/convert.js | convert | 116 | 8 | 7 |
 | src/convert.js | runConverter | 253 | 8 | 7 |
-| src/docx.js | placeFloat | 161 | 8 | 7 |
 | src/history-store.js | relTime | 140 | 8 | 7 |
 | src/history-store.js | buildRecord | 358 | 8 | 7 |
 | src/history-store.js | checkNative | 476 | 8 | 7 |
@@ -151,6 +150,7 @@
 | src/convert.js | ocrOnce | 57 | 7 | 6 |
 | src/convert.js | unsupportedError | 188 | 7 | 6 |
 | src/docx.js | ommlParts | 93 | 7 | 6 |
+| src/docx.js | placeFloat | 161 | 7 | 6 |
 | src/history-store.js | fmtSize | 158 | 7 | 6 |
 | src/history-store.js | nativeSupport | 219 | 7 | 6 |
 | src/history-store.js | nativeLoad | 228 | 7 | 6 |

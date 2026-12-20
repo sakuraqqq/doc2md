@@ -2722,7 +2722,7 @@
     const wrapper = shape.parentElement;
     const run = wrapper.parentElement;
     if (!isWordRun(run) || run.parentElement?.localName !== "p") return;
-    if (wrapper.getElementsByTagNameNS(VML_NS, "shape").length !== 1 || run.closest("tbl, txbxContent")) return;
+    if (wrapper.getElementsByTagNameNS(VML_NS, "shape").length !== 1) return;
     const standalone = runContent(run) === wrapper;
     if (wrapper.localName === "pict") {
       const object = run.ownerDocument.createElementNS(W_NS, "w:object");
