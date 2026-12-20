@@ -1,3 +1,4 @@
+import { isEmbeddableAsset } from '../integrity.js';
 import { buildDiagLog, diag } from './diag.js';
 import { anchorDownload, fmtSize } from './fmt.js';
 import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, NATIVE_SAVED, baseName, isNativeRuntime, nativeBinaryPlugin, nativeSavePlugin, saveErrorMessage, triggerHaptic } from './native.js';
@@ -67,25 +68,8 @@ export function downloadMd(text, fileName) {
 export function downloadMarkdown(text, fileName, row) {
   return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
 }
-// 批量保存优先导出完整的单文件。图片不适合内嵌、超限或内嵌失败时改用 ZIP。
+// 批量保存和单件保真下载共用这套内嵌可行性检查。图片不适合内嵌、超限或内嵌失败时改用 ZIP。
 // 缺图或原生端不支持写 ZIP 时按该件失败处理，不留下缺图的文件，也不更新已保存内容。
-const WEB_IMAGE_MIMES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/jpg',
-  'image/gif',
-  'image/webp',
-  'image/bmp',
-  'image/svg+xml',
-  'image/avif',
-]);
-const NON_EMBED_EXT_RE = /\.(?:wmf|emf|tiff?|eps|pict|pct)$/i;
-function isEmbeddableAsset(asset) {
-  if (!asset || !asset.blob) return false;
-  const type = String(asset.type || asset.blob.type || '').toLowerCase().split(';')[0].trim();
-  if (!WEB_IMAGE_MIMES.has(type)) return false;
-  return !NON_EMBED_EXT_RE.test(String(asset.name || ''));
-}
 function canEmbedAssets(assets) {
   return assetsTotalBytes(assets) <= embedMaxBytes && assets.every(isEmbeddableAsset);
 }
@@ -100,7 +84,7 @@ async function tryBuildEmbeddedMd(text, assets) {
   }
 }
 async function persistBatchWithAssets(item, assets) {
-  const embedded = await tryBuildEmbeddedMd(item.text, assets);
+  const embedded = unsupportedFormat(item.row) ? null : await tryBuildEmbeddedMd(item.text, assets);
   if (embedded !== null) {
     const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row);
     return how === 'blocked' ? 'failed' : 'embedded';
@@ -147,12 +131,7 @@ export async function saveAllArtifacts(items) {
   if (isNativeRuntime()) showToast(msg, counts.failed > 0);
   return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
 }
-// 单件导出可跳过坏图。内嵌失败的图片在 Markdown 中仍是相对引用。
-// 内嵌导出先报缺图，随后的原生保存提示会覆盖状态栏消息。ZIP 在写出后才报缺图。
-const ASSET_FAIL_TEXT = {
-  zip: { verb: '打包', tail: '其余图片已照常打包' },
-  embed: { verb: '内嵌', tail: '未内嵌的图在 .md 里仍是相对引用（单文件不自包含）' },
-};
+
 /** 仅供旧式卡片内的按钮使用。同一卡片复用已有的 [data-asset-fail]。
  * 有操作行时将提示插在 .card-actions 前，否则追加到正文或卡片末尾。 */
 function assetFailSlot(card) {
@@ -167,17 +146,16 @@ function assetFailSlot(card) {
   else (body || card).appendChild(el);
   return el;
 }
-/** 按钮仍在 .card 内时才会更新或移除卡片提示。
- * 当前行外菜单在回调前已移除按钮，缺图时只能尝试更新状态栏。 */
-function reportAssetFailures(btn, failed, mode) {
+/** 显式下载 ZIP 允许跳过坏图并提示缺图。自动回落使用严格模式，读图失败则不写出。
+ * 按钮仍在 .card 内时才更新或移除卡片提示。行外菜单在回调前已移除按钮，缺图时只更新状态栏。 */
+function reportAssetFailures(btn, failed) {
   const card = btn && btn.closest ? btn.closest('.card') : null;
   const slot = card && card.querySelector('[data-asset-fail]');
   if (!failed.length) {
     if (slot) slot.remove();
     return;
   }
-  const t = ASSET_FAIL_TEXT[mode] || ASSET_FAIL_TEXT.zip;
-  const msg = t.verb + '缺 ' + failed.length + ' 张图：' + failed.join('、') + '；' + t.tail;
+  const msg = '打包缺 ' + failed.length + ' 张图：' + failed.join('、') + '；其余图片已照常打包';
   setStatus(msg, true);
   if (card) renderNotice(assetFailSlot(card), msg, 'warn');
 }
@@ -225,10 +203,15 @@ async function writeZipOutput(nativePlugin, out, haptic) {
   anchorDownload(new Blob([out.z], { type: 'application/zip' }), out.name);
   return 'anchor';
 }
-/** 批量保存回退到 zip 时开启 strictAssets，缺图就不写出这个包。 */
+/** 自动回落到 ZIP 时开启 strictAssets，读图失败就不写出这个包。 */
 async function persistZip(text, fileName, assets, opts = {}) {
   const nativePlugin = isNativeRuntime() ? nativeBinaryPlugin() : null;
   if (isNativeRuntime() && !nativePlugin) return { how: 'blocked-zip', failedAssets: [] };
+  if (opts.fallbackReason) {
+    const msg = opts.fallbackReason + '，已自动改用 zip 下载（.md + 图片）';
+    setStatus(msg, false, 'warn');
+    showToast(msg, false, 'warn');
+  }
   const failedAssets = [];
   const out = await buildZipBytes(text, fileName, assets, failedAssets);
   if (opts.strictAssets && failedAssets.length) return { how: 'failed', failedAssets };
@@ -262,6 +245,7 @@ export async function downloadZip(text, fileName, assets, btn) {
     out = await buildZipBytes(text, fileName, assets, failed);
   } catch {
     flashButtonFail(btn, '❌ 打包失败');
+    setStatus('打包失败，未保存 zip', true);
     return; // 整包失败时不再单独报缺图
   }
   try {
@@ -270,7 +254,7 @@ export async function downloadZip(text, fileName, assets, btn) {
     reportSaveError(e);
     return;
   }
-  reportAssetFailures(btn, failed, 'zip');
+  reportAssetFailures(btn, failed);
 }
 // 单文件导出时才把图片换成 data URL。先按原图总量判断是否改用 ZIP，避免超限后才丢弃整份 Base64。
 const EMBED_MAX_BYTES = 20 * 1024 * 1024;
@@ -320,22 +304,29 @@ function embedImagesIntoMd(md, map) {
 export async function downloadMdEmbedded(text, fileName, assets, btn) {
   return downloadEmbeddedMarkdown(text, fileName, assets, btn);
 }
-export async function downloadEmbeddedMarkdown(text, fileName, assets, btn, row) {
+function unsupportedFormat(row) {
+  return row?.result?.meta?.integrity?.issues.find(item => item.code === 'image.unsupported')?.format;
+}
+async function fallbackZip(text, fileName, assets, reason) {
+  try {
+    const { how } = await persistZip(text, fileName, assets, { strictAssets: true, fallbackReason: reason });
+    if (how === 'blocked-zip') nativeNotice(reason + '，保存失败：本机未提供 zip 写入能力，请使用支持 ZIP 的版本重试', true);
+    else if (how === 'failed') nativeNotice('图片读取失败，未保存 zip', true);
+    else if (how === 'native') nativeNotice(reason + '，已改用 zip 保存');
+  } catch (e) {
+    reportSaveError(e);
+  }
+}
+export async function downloadEmbeddedMarkdown(text, fileName, assets, _btn, row) {
+  const format = unsupportedFormat(row);
+  if (format || !assets.every(isEmbeddableAsset)) {
+    return fallbackZip(text, fileName, assets, (format || '部分') + ' 图片无法内嵌');
+  }
   const total = assetsTotalBytes(assets);
   if (total > embedMaxBytes) {
-    setStatus('图片共 ' + fmtSize(total) + '，超过内嵌上限 ' + fmtSize(embedMaxBytes) + '，已自动改用 zip 下载（.md + 图片）');
-    await downloadZip(text, fileName, assets, btn);
-    return;
+    return fallbackZip(text, fileName, assets, '图片共 ' + fmtSize(total) + '，超过内嵌上限 ' + fmtSize(embedMaxBytes));
   }
-  const failed = [];
-  let md;
-  try {
-    md = embedImagesIntoMd(text, await buildEmbedMap(assets, failed));
-  } catch {
-    flashButtonFail(btn, '❌ 内嵌失败');
-    return;
-  }
-  // 先报缺图再保存。#status 只能显示一条消息，不能让缺图提示盖掉保存失败。
-  reportAssetFailures(btn, failed, 'embed');
+  const md = await tryBuildEmbeddedMd(text, assets);
+  if (md === null) return fallbackZip(text, fileName, assets, '图片内嵌失败');
   await downloadMarkdown(md, fileName, row);
 }

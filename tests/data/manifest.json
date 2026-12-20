@@ -206,6 +206,18 @@
     "sample-rph-ruby.xlsx": {
       "bytes": 2031,
       "sha256": "44af71d30439f2b8b217ba342aa9bf1f505117c5115d9cd34099d1cbac9cc4de"
+    },
+    "sample-mixed-vml.docx": {
+      "bytes": 15743,
+      "sha256": "b90384eceb24a41660f1cb8a473316cdd9e8056e6eba46e89d6e1a451f93e007"
+    },
+    "sample-skip.pdf": {
+      "bytes": 995,
+      "sha256": "0d803c96822cc1a2424db7509973d03634226e29f6086bef5c9a8fbe5169901d"
+    },
+    "sample-all-skipped.pdf": {
+      "bytes": 938,
+      "sha256": "f137a1e81fa03a67ef74db42432dc084c0abc44958002968fcf3f3746fdd366f"
     }
   }
 }

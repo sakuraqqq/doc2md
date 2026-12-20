@@ -1,5 +1,6 @@
 // 先解析 word/document.xml，处理双删除线、图片元数据和公式占位；
 // 支持的 OMML 结构转为 LaTeX，其他结构尽量保留原文。mammoth 生成 HTML 后由 htmlToMarkdown 转为 Markdown。
+import { mammothIssueCode, unsupportedImages } from './integrity.js';
 import { htmlToMarkdown } from './html2md.js';
 
 // 这些 URI 是 XML 命名空间标识，不发起请求。分段书写以免静态扫描误报。
@@ -54,42 +55,38 @@ function ommlChild(el, local) {
 function ommlChildren(el, parts, df) {
   for (const c of Array.from(el.children)) ommlParts(c, parts, df);
 }
-function ommlFracTex(el) {
-  const num = ommlChild(el, 'num'), den = ommlChild(el, 'den');
-  return '\\frac{' + (num ? ommlConcat(num) : '') + '}{' + (den ? ommlConcat(den) : '') + '}';
+function ommlFracTex(el, df) {
+  const num = ommlConcat(ommlChild(el, 'num'), df);
+  const den = ommlConcat(ommlChild(el, 'den'), df);
+  return '\\frac{' + num + '}{' + den + '}';
 }
 // 上下标只取 m:e 作为底数，缺失时留空。遍历整个元素会把上下标重复输出。
-function ommlScript(el, parts, subName, supName) {
-  const base = ommlChild(el, 'e');
-  const sub = subName ? ommlChild(el, subName) : null;
-  const sup = supName ? ommlChild(el, supName) : null;
-  let out = base ? ommlConcat(base) : '';
-  if (subName) out += '_{' + (sub ? ommlConcat(sub) : '') + '}';
-  if (supName) out += '^{' + (sup ? ommlConcat(sup) : '') + '}';
+function ommlScript(el, parts, df, subName, supName) {
+  let out = ommlConcat(ommlChild(el, 'e'), df);
+  if (subName) out += '_{' + ommlConcat(ommlChild(el, subName), df) + '}';
+  if (supName) out += '^{' + ommlConcat(ommlChild(el, supName), df) + '}';
   parts.push(out);
 }
-function ommlRad(el, parts) {
-  const deg = ommlChild(el, 'deg'), e = ommlChild(el, 'e');
-  const d = deg ? ommlConcat(deg) : '';
-  const baseT = e ? ommlConcat(e) : '';
+function ommlRad(el, parts, df) {
+  const d = ommlConcat(ommlChild(el, 'deg'), df);
+  const baseT = ommlConcat(ommlChild(el, 'e'), df);
   parts.push(d !== '' ? '\\sqrt[' + d + ']{' + baseT + '}' : '\\sqrt{' + baseT + '}');
 }
 // 定界符只渲染 m:e 中的内容，直接取整段文字会丢失嵌套分式的结构。
 function ommlDelim(el, parts, df) {
   const lc = el.getAttribute('m:begChr') || el.getAttribute('begChr') || '(';
   const rc = el.getAttribute('m:endChr') || el.getAttribute('endChr') || ')';
-  const inner = ommlChild(el, 'e');
-  parts.push(lc + (inner ? ommlConcat(inner, df) : '') + rc);
+  parts.push(lc + ommlConcat(ommlChild(el, 'e'), df) + rc);
 }
 const OMML_HANDLERS = new Map([
   ['t', (el, parts) => parts.push(texText(el.textContent))],
   ['r', ommlChildren],
   ['oMath', ommlChildren],
   ['oMathPara', ommlChildren],
-  ['f', (el, parts) => parts.push(ommlFracTex(el))],
-  ['sSup', (el, parts) => ommlScript(el, parts, null, 'sup')],
-  ['sSub', (el, parts) => ommlScript(el, parts, 'sub', null)],
-  ['sSubSup', (el, parts) => ommlScript(el, parts, 'sub', 'sup')],
+  ['f', (el, parts, df) => parts.push(ommlFracTex(el, df))],
+  ['sSup', (el, parts, df) => ommlScript(el, parts, df, null, 'sup')],
+  ['sSub', (el, parts, df) => ommlScript(el, parts, df, 'sub', null)],
+  ['sSubSup', (el, parts, df) => ommlScript(el, parts, df, 'sub', 'sup')],
   ['rad', ommlRad],
   ['d', ommlDelim],
 ]);
@@ -97,15 +94,14 @@ function ommlParts(el, parts, df) {
   const isOmml = el && el.nodeType === 1 && el.namespaceURI === OMML_NS;
   const handler = isOmml ? OMML_HANDLERS.get(el.localName) : undefined;
   if (handler) { handler(el, parts, df); return; }
-  // 未识别的结构有文本时保留文本，收到 df 才能向外层标记降级。
+  // 同一 oMath 的各层共享标志，多个子结构退回纯文本也只算一个公式。
   const raw = texText(el.textContent || '').replace(/\s+/g, ' ').trim();
-  if (raw !== '') { parts.push(raw); if (df) { df.degraded = true; } return; }
-  for (const c of Array.from(el.children)) ommlParts(c, parts, df);
+  if (raw !== '') { parts.push(raw); df.degraded = true; return; }
+  ommlChildren(el, parts, df);
 }
 function ommlConcat(node, df) {
   const parts = [];
-  // 定界符会传入 df，分式、根式和上下标不会。后几种结构内的公式退回纯文本时可能没有告警。
-  for (const c of Array.from(node.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df || null);
+  if (node) ommlChildren(node, parts, df);
   return parts.join('');
 }
 /* document.xml 解析失败时抛错，避免把错误页当文档处理。 */
@@ -116,13 +112,79 @@ function docxParseDoc(docXml) {
   }
   return doc;
 }
-// 按文档顺序读取 pic:cNvPr 的名称和描述，与后续读图回调一一对应。
-function docxImageNames(doc) {
-  const out = [];
-  for (const c of Array.from(doc.getElementsByTagNameNS(PIC_NS, 'cNvPr'))) {
-    out.push({ name: c.getAttribute('name') || '', descr: c.getAttribute('descr') || '' });
+const WP_NS = _OOXML_SCHEMA + 'drawingml/2006/wordprocessingDrawing';
+const VML_NS = 'urn:schemas-microsoft-com:vml';
+
+// mammoth 从当前 wp:docPr 读取 altText。在送入 mammoth 的副本中逐引用绑定，
+// 关系复用、跳过 Choice 或把 pict 移到段末都不会消耗其他图片的描述。
+function bindDrawingAlt(doc) {
+  for (const pic of Array.from(doc.getElementsByTagNameNS(PIC_NS, 'pic'))) {
+    const props = pic.getElementsByTagNameNS(PIC_NS, 'cNvPr')[0];
+    const frame = pic.parentElement?.parentElement?.parentElement;
+    if (!props || frame?.namespaceURI !== WP_NS) continue;
+    let target = frame.getElementsByTagNameNS(WP_NS, 'docPr')[0];
+    if (!target) {
+      target = doc.createElementNS(WP_NS, 'wp:docPr');
+      frame.insertBefore(target, frame.firstChild);
+    }
+    target.setAttribute('descr', docxAltFromName({ name: props.getAttribute('name'), descr: props.getAttribute('descr') }));
+    target.removeAttribute('title');
   }
-  return out;
+}
+
+function floatStyle(shape) {
+  const style = new Map();
+  for (const field of (shape.getAttribute('style') || '').toLowerCase().split(';')) {
+    const [key, value] = field.split(':');
+    if (value) style.set(key.trim(), value.trim());
+  }
+  return style;
+}
+function isRightFloat(style) {
+  const align = style.get('mso-position-horizontal');
+  if (align && align !== 'absolute') return align === 'right';
+  const offset = style.get('margin-left') || style.get('left') || '';
+  return /^\+?\d+(?:\.\d+)?(?:pt|px|cm|mm|in)$/.test(offset) && parseFloat(offset) > 0;
+}
+
+// 只移动内容单一的 run，不跨换行、字段、公式或其他图。
+function isWordRun(run) {
+  return run?.namespaceURI === W_NS && run.localName === 'r';
+}
+function runContent(run) {
+  if (!isWordRun(run)) return null;
+  const items = Array.from(run.children).filter(el => el.namespaceURI !== W_NS || el.localName !== 'rPr');
+  return items.length === 1 && items[0].namespaceURI === W_NS ? items[0] : null;
+}
+// mammoth 会把 pict 放在段末。正文、表格单元格和文本框内都先在副本中恢复绝对定位图的源锚点。
+// 只有独立的右侧浮图才能移到同段紧邻文字后，其余绝对定位图保持原序。
+function placeFloat(shape, style) {
+  const wrapper = shape.parentElement;
+  const run = wrapper.parentElement;
+  if (!isWordRun(run) || run.parentElement?.localName !== 'p') return;
+  if (wrapper.getElementsByTagNameNS(VML_NS, 'shape').length !== 1) return;
+  const standalone = runContent(run) === wrapper;
+  if (wrapper.localName === 'pict') {
+    const object = run.ownerDocument.createElementNS(W_NS, 'w:object');
+    object.append(...Array.from(wrapper.childNodes));
+    run.replaceChild(object, wrapper);
+  }
+  if (standalone && isRightFloat(style)) moveAfterLead(run);
+}
+function moveAfterLead(run) {
+  const lead = run.nextElementSibling;
+  const text = runContent(lead);
+  if (text?.localName === 't' && text.textContent.trim()) lead.after(run);
+}
+function positionFloats(doc) {
+  for (const shape of Array.from(doc.getElementsByTagNameNS(VML_NS, 'shape'))) {
+    if (shape.parentElement?.namespaceURI !== W_NS) continue;
+    if (!['object', 'pict'].includes(shape.parentElement.localName)) continue;
+    if (shape.getElementsByTagNameNS(VML_NS, 'imagedata').length !== 1) continue;
+    if (shape.getElementsByTagNameNS(VML_NS, 'textbox').length) continue;
+    const style = floatStyle(shape);
+    if (style.get('position') === 'absolute') placeFloat(shape, style);
+  }
 }
 function ommlEnclosingPara(om) {
   for (let p = om.parentNode; p && p.nodeType === 1; p = p.parentNode) {
@@ -133,9 +195,7 @@ function ommlEnclosingPara(om) {
 }
 function ommlMathEntry(o) {
   const df = { degraded: false };
-  const parts = [];
-  for (const c of Array.from(o.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df);
-  const latex = parts.join('').trim();
+  const latex = ommlConcat(o, df).trim();
   const rawText = texText(o.textContent || '').replace(/\s+/g, ' ').trim();
   return { latex, rawText, degraded: df.degraded || (latex === '' && rawText !== '') };
 }
@@ -201,9 +261,10 @@ export function normalizeDstrikeXml(xml) {
   DSTRIKE_TAG.lastIndex = 0;
   return s.replace(DSTRIKE_TAG, dstrikeReplace);
 }
-function docxParseForMd(docXml, warnings) {
+function docxParseForMd(docXml, { warnings, issues }) {
   const doc = docxParseDoc(normalizeDstrikeXml(docXml));
-  const imgNames = docxImageNames(doc);
+  bindDrawingAlt(doc);
+  positionFloats(doc);
   const maths = [];
   let degradedCount = 0;
   for (const om of Array.from(doc.getElementsByTagNameNS(OMML_NS, 'oMath'))) {
@@ -215,11 +276,11 @@ function docxParseForMd(docXml, warnings) {
     if (para) para.parentNode.replaceChild(built.frag, para);
     else om.parentNode.replaceChild(built.frag, om);
   }
-  // 只汇总外层识别到降级的公式。
   if (degradedCount > 0) {
     warnings.push(degradedCount + ' 个复杂公式（积分/矩阵/求和等）已按纯文本保留（LaTeX 支持范围见 README）');
+    issues.push({ code: 'docx.math', count: degradedCount, message: warnings.at(-1) });
   }
-  return { imgNames, maths, xml: new XMLSerializer().serializeToString(doc) };
+  return { maths, xml: new XMLSerializer().serializeToString(doc) };
 }
 // 有 LaTeX 就替换占位符，只有在缺少 LaTeX 时才用原文。
 function docxInjectLatex(md, maths) {
@@ -234,28 +295,42 @@ function docxInjectLatex(md, maths) {
   return out;
 }
 
-// 读图失败也要前移 pic:cNvPr 索引，否则后续图片会用错描述。附件序号只在成功时递增。
-async function docxImageElement(image, state, docBase, imgNames, assets) {
+async function docxImageElement(image, state) {
   const ct = image.contentType || 'image/png';
-  const metaEntry = imgNames[state.idx] || {};
-  state.idx++;
-  const alt = docxAltFromName(metaEntry);
-  const ab = await image.readAsArrayBuffer().catch(() => null);
-  const bytes = ab ? new Uint8Array(ab) : null;
-  if (!bytes || bytes.length === 0) return { src: '', alt: '' };
-  // 抽取时统一写 assets/ 相对路径，到单文件导出时再按需内嵌。
-  state.seq++;
-  const name = 'assets/' + docBase + '-' + state.seq + '.' + extForContentType(ct);
-  assets.push({ name, blob: new Blob([bytes], { type: ct }), size: bytes.length, type: ct });
-  return { src: name, alt };
-}
-/* 先统计 mammoth 的非图片提示，再报告抽取的图片数。 */
-function docxCollectWarnings(result, assets, warnings) {
-  if (result.messages && result.messages.length > 0) {
-    // 过滤图片相关消息，其余消息只保留条数。
-    const nonImg = result.messages.filter((m) => !String(m.type || '').includes('image') && !String(m.message || '').includes('image'));
-    if (nonImg.length > 0) warnings.push('转换器提示 ' + nonImg.length + ' 条消息（样式近似渲染）');
+  let ab;
+  try { ab = await image.readAsArrayBuffer(); } catch { ab = null; }
+  if (!ab?.byteLength) {
+    state.missing++;
+    return { src: '', alt: '' };
   }
+  const name = 'assets/' + state.base + '-' + (state.assets.length + 1) + '.' + extForContentType(ct);
+  state.assets.push({ name, blob: new Blob([ab], { type: ct }), size: ab.byteLength, type: ct });
+  return { src: name, alt: image.altText || '' };
+}
+
+function collectMammoth(messages, state) {
+  let style = 0, other = 0, symbols = 0;
+  for (const entry of messages) {
+    const msg = String(entry.message || '');
+    const code = mammothIssueCode(msg);
+    if (code === 'image.missing') state.missing++;
+    else if (code === 'docx.symbol') symbols++;
+    else if (/^Image of type .* is unlikely to display in web browsers$/.test(msg)) continue;
+    else if (/^(Unrecognised .* style:|.* style with ID |Unsupported break type:)/.test(msg)) style++;
+    else other++;
+  }
+  if (style) state.warnings.push('转换器提示 ' + style + ' 条消息（样式近似渲染）');
+  if (other) state.warnings.push('转换器另有 ' + other + ' 条提示，请对照原文核对');
+  if (symbols) state.issues.push({ code: 'docx.symbol', count: symbols, message: symbols + ' 条不支持的符号提示，相关字符已忽略' });
+}
+
+function docxCollectWarnings(result, state) {
+  const { assets, warnings, issues } = state;
+  const start = issues.length;
+  collectMammoth(result.messages || [], state);
+  if (state.missing) issues.push({ code: 'image.missing', count: state.missing, message: state.missing + ' 张图片无法读取，未能提取原件' });
+  issues.push(...unsupportedImages(assets));
+  for (const issue of issues.slice(start)) warnings.push(issue.message);
   if (assets.length > 0) warnings.push(assets.length + ' 张图片已抽取为附件，下载时随 zip 一并取出');
 }
 
@@ -271,18 +346,18 @@ export async function docxConvert(file, buf) {
   if (!docEntry) throw new Error('文件已损坏或不是有效的 Office 文档（缺 word/document.xml）');
   let docXml = new TextDecoder('utf-8').decode(docEntry);
   if (docXml.charCodeAt(0) === 0xFEFF) docXml = docXml.slice(1);
-  const parsed = docxParseForMd(docXml, warnings);
+  const issues = [];
+  const state = { base: docxSafeBase(file.name), missing: 0, assets, warnings, issues };
+  const parsed = docxParseForMd(docXml, state);
   // 把带占位符的文档交给 mammoth，等 Markdown 生成后再插入公式，避免转义公式语法。
   entries['word/document.xml'] = new TextEncoder().encode(parsed.xml);
   const repacked = F.zipSync(entries);
   const arrayBuffer = repacked.buffer.slice(repacked.byteOffset, repacked.byteOffset + repacked.byteLength);
-  const state = { idx: 0, seq: 0 };
-  const docBase = docxSafeBase(file.name);
-  const convertImage = (image) => docxImageElement(image, state, docBase, parsed.imgNames, assets);
+  const convertImage = (image) => docxImageElement(image, state);
   const result = await window.mammoth.convertToHtml({ arrayBuffer }, { convertImage: window.mammoth.images.imgElement(convertImage) });
-  docxCollectWarnings(result, assets, warnings);
+  docxCollectWarnings(result, state);
   // 由 htmlToMarkdown 解析 HTML 实体、转换表格并收集结构告警。
-  const md0 = htmlToMarkdown(result.value || '', { warnings });
+  const md0 = htmlToMarkdown(result.value || '', { warnings, issues });
   const md = docxInjectLatex(md0, parsed.maths);
-  return { markdown: md, warnings, assets, backend: 'mammoth' };
+  return { markdown: md, warnings, issues, assets, backend: 'mammoth' };
 }

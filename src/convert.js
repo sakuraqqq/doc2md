@@ -1,5 +1,6 @@
 /* convert(file) 统一返回 { markdown, meta, error? }。
  * 入口把转换异常转成单个文件的错误。转换成功后设置 meta.truncated，仅在有附件时写入 meta.assets。 */
+import { integrityOf } from './integrity.js';
 import { recognizeByo } from './ocr-byo.js';
 import { sniff, decodeText } from './sniff.js';
 import { htmlToMarkdown } from './html2md.js';
@@ -48,7 +49,9 @@ async function tesseractConvert(file, buf) {
     if (ocrScore(retry) > ocrScore(best)) best = retry;
   }
   // 直接传图和 PDF 扫描页都可能被识别成逐字空格，PDF 文本层的排版空格则要保留。
-  return { markdown: best.text, warnings: ocrWarnings(best.text, best.conf), backend: 'tesseract' };
+  const warnings = ocrWarnings(best.text, best.conf);
+  if (!best.text) throw new Error(warnings[0]);
+  return { markdown: best.text, warnings, backend: 'tesseract' };
 }
 
 async function ocrOnce(worker, blob) {
@@ -95,8 +98,9 @@ async function textConvert(file, buf) {
     /<(!doctype|html|body|div|p|h[1-6]|table|ul|ol|section|article)\b/i.test(probe);
   if (looksHtml) {
     const warnings = [];
-    const md = htmlToMarkdown(text, { warnings });
-    return { markdown: md, warnings, backend: 'builtin-html' };
+    const issues = [];
+    const md = htmlToMarkdown(text, { warnings, issues });
+    return { markdown: md, warnings, issues, backend: 'builtin-html' };
   }
   return { markdown: text.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim(), backend: 'builtin' };
 }
@@ -251,6 +255,7 @@ async function runConverter(type, file, buf, meta, t0) {
   meta.backend = res.backend || null;
   if (res.byoFailed) meta.byoFailed = true;
   meta.warnings = conversionWarnings(type, res);
+  meta.integrity = integrityOf(res.issues);
   meta.truncated = !!res.truncated;
   if (Array.isArray(res.assets) && res.assets.length > 0) meta.assets = res.assets;
   // 解析量供测试和性能诊断使用，不写进导出的 Markdown。

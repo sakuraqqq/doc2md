@@ -18,6 +18,7 @@ let busyTotal = 0;
 let busyDone = 0;
 let busyOk = 0;
 let busyFailed = 0;
+let busyPartial = 0;
 
 function beginBusy(list) {
   busyDepth += 1;
@@ -26,10 +27,13 @@ function beginBusy(list) {
   setStatus('正在处理 ' + Math.max(1, busyTotal - busyDone) + ' 个文件…');
 }
 
-function noteBusyResult(error) {
+function noteBusyResult(result) {
   busyDone += 1;
-  if (error) busyFailed += 1;
-  else busyOk += 1;
+  if (result.error) busyFailed += 1;
+  else {
+    busyOk += 1;
+    if (result.meta.integrity?.status === 'partial') busyPartial += 1;
+  }
   if (busyDone < busyTotal) {
     setStatus('正在处理 ' + Math.max(1, busyTotal - busyDone) + ' 个文件…');
   }
@@ -44,16 +48,18 @@ function endBusy() {
   document.body.classList.remove('is-busy');
   const failed = busyFailed;
   const total = busyTotal;
+  const partial = busyPartial ? '（' + busyPartial + ' 个部分成功）' : '';
   setStatus(
     failed === 0
-      ? '完成：共 ' + total + ' 个文件。'
-      : '完成：' + busyOk + ' 成功 / ' + failed + ' 失败（共 ' + total + ' 个文件）。',
-    failed > 0
+      ? '完成：共 ' + total + ' 个文件' + partial + '。'
+      : '完成：' + busyOk + ' 成功 / ' + failed + ' 失败（共 ' + total + ' 个文件）' + partial + '。',
+    failed > 0, busyPartial ? 'warn' : undefined
   );
   busyTotal = 0;
   busyDone = 0;
   busyOk = 0;
   busyFailed = 0;
+  busyPartial = 0;
 }
 
 export async function handleFiles(files) {
@@ -65,7 +71,7 @@ export async function handleFiles(files) {
   try {
     for (const file of list) {
       const r = await processOne(file);
-      noteBusyResult(r && r.error);
+      noteBusyResult(r);
       if (r && !r.error) {
         saved.push({ fileName: file.name, text: r.markdown });
       }

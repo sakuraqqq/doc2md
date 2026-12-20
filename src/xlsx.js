@@ -124,14 +124,14 @@ function parseSheetTags(wbText) {
   if (sheets.length === 0) throw new Error('workbook.xml 无 sheet 定义，回退库解析');
   return sheets;
 }
-function parseRelsMap(relText) {
+function parseRelsMap(relText, allowSingleQuotes = false) {
   const map = new Map();
   const relRe = /<Relationship\s[^>]*>/g;
   let rm;
   while ((rm = relRe.exec(relText))) {
     const tag = rm[0];
-    const idM = /Id\s*=\s*"([^"]*)"/.exec(tag);
-    const tgM = /Target\s*=\s*"([^"]*)"/.exec(tag);
+    const idM = /Id\s*=\s*"([^"]*)"/.exec(tag) || (allowSingleQuotes && /Id\s*=\s*'([^']*)'/.exec(tag));
+    const tgM = /Target\s*=\s*"([^"]*)"/.exec(tag) || (allowSingleQuotes && /Target\s*=\s*'([^']*)'/.exec(tag));
     if (idM && tgM) map.set(idM[1], tgM[1]);
   }
   return map;
@@ -603,8 +603,7 @@ async function xlsxParseSheetStream(buf, target, rowLimit, dateStyles, date1904)
   let strings = [];
   let strBytes = 0;
   if (maxS >= 0) {
-    const sMeta = zipEntryMeta(buf, 'xl/sharedStrings.xml');
-    const sStream = sMeta && entryStream(buf, sMeta);
+    const sStream = fallbackStream(buf, 'xl/sharedStrings.xml');
     if (sStream) ({ list: strings, bytes: strBytes } = await parseSharedStringsStream(sStream, maxS));
   }
   const rows = rawRows.map((cells) => rowToTexts(cells, strings, styles, date1904));
@@ -617,15 +616,37 @@ function truncationMessage(readCount, totalRows, skipped) {
   return msg + '）';
 }
 
+function rowLoss(sheet, count) {
+  const kept = XLSX_ROW_LIMIT;
+  const detail = count === undefined ? { atLeast: 1 } : { count };
+  const amount = count === undefined ? '至少另有 1' : '另有 ' + count;
+  const message = '工作表「' + sheet + '」已保留 ' + kept + ' 行，' + amount + ' 行未读取';
+  return { code: 'xlsx.rows', sheet, kept, ...detail, message };
+}
+
+// 两条路径共用截断提示。流式只探测上限外第一行，不能推算余下总数。
+function finishSheets(parts, warnings, issues, readCount, totalRows, names) {
+  const skipped = names.length - readCount;
+  if (skipped > 0) {
+    const message = `另有 ${skipped} 个 sheet 未读取（v1 上限 ${XLSX_SHEET_LIMIT} 个）`;
+    parts.push('> ' + message);
+    const sheets = names.slice(readCount);
+    issues.push({ code: 'xlsx.sheets', count: skipped, sheets, message: message + '：' + sheets.join('、') });
+  }
+  const truncated = skipped > 0 || issues.some(item => item.code === 'xlsx.rows');
+  if (truncated) warnings.push(truncationMessage(readCount, totalRows, skipped));
+  return { markdown: parts.join('\n\n').trim(), warnings, issues, truncated };
+}
+
 // 逐表流式解析，任一工作表解析失败时由外层尝试回退到随附库。
 async function xlsxSelfParse(buf, readMap, names, date1904) {
   // 样式表缺失或解压返回 null 时，日期序列号按普通数值处理。
   // 解析样式表时，缺少 cellXfs 起始或结束标记才会抛错并触发回退。畸形的 xf 可能被跳过，导致日期未被识别。
-  const stylesEntry = await zipEntry(buf, 'xl/styles.xml');
-  const dateStyles = stylesEntry ? parseStylesDateFormats(new TextDecoder().decode(stylesEntry.data)) : null;
+  const stylesXml = await fallbackXml(buf, 'xl/styles.xml');
+  const dateStyles = stylesXml === null ? null : parseStylesDateFormats(stylesXml);
   const parts = [];
   const warnings = [];
-  let truncated = false;
+  const issues = [];
   let totalRows = 0;
   let scanBytes = 0;
   for (let i = 0; i < readMap.length; i++) {
@@ -633,20 +654,11 @@ async function xlsxSelfParse(buf, readMap, names, date1904) {
     const sheet = await xlsxParseSheetStream(buf, s.target, XLSX_ROW_LIMIT, dateStyles, date1904);
     totalRows += sheet.scanned;
     scanBytes += sheet.bytes;
-    if (sheet.truncated) truncated = true;
+    if (sheet.truncated) issues.push(rowLoss(s.name ?? 'Sheet1'));
     parts.push(`### Sheet: ${s.name === null ? 'Sheet1' : s.name}\n\n${xlsxRowsToMd(sheet.rows)}`);
   }
-  const skipped = names.length - readMap.length;
-  if (skipped > 0) {
-    parts.push(`> 另有 ${skipped} 个 sheet 未读取（v1 上限 ${XLSX_SHEET_LIMIT} 个）`);
-    truncated = true;
-  }
-  if (truncated) warnings.push(truncationMessage(readMap.length, totalRows, skipped));
-  // 解析量供测试和性能诊断使用，不写进导出的 Markdown。
   return {
-    markdown: parts.join('\n\n').trim(),
-    warnings,
-    truncated,
+    ...finishSheets(parts, warnings, issues, readMap.length, totalRows, names),
     backend: 'xlsx-self',
     scan: { bytes: scanBytes, rows: totalRows },
   };
@@ -664,7 +676,7 @@ async function readSheetSafely(readXlsx, ab, name) {
 // 库按 dimension 声明的范围建表，超出范围的单元格可能丢失。
 // 仅在回退前探测表名、行列损失和日期风险。未探测到的项可能缺少提示，读流异常会向上抛出，阻断库调用。
 
-const SHEET_NAME_RE = /name\s*=\s*["']([^"']*)["']/;
+const SHEET_NAME_RE = /\sname\s*=\s*(["'])(.*?)\1/;
 const SHEET_RID_RE = /r:id\s*=\s*["']([^"']*)["']/;
 
 /* 回退时尽量读出 name 和 r:id，缺 r:id 也保留表名。主路径仍只认双引号，
@@ -677,18 +689,49 @@ function parseSheetTagsLoose(wbText) {
     const nm = SHEET_NAME_RE.exec(m[0]);
     if (!nm) continue;
     const rid = SHEET_RID_RE.exec(m[0]);
-    out.push({ name: decodeXml(nm[1]), rid: rid ? rid[1] : '' });
+    out.push({ name: decodeXml(nm[2]), rid: rid ? rid[1] : '' });
   }
   return out;
 }
 
+// 混合压缩时，工作表本身可直读，引用的共享字符串和样式却可能需要解压。
+// 与库回退的诊断共用按需解压，读满行数或取到最后一个所需字符串即可取消。
+function fallbackStream(buf, name) {
+  const meta = zipEntryMeta(buf, name);
+  if (meta?.method !== 8 || typeof DecompressionStream !== 'undefined') return entryStream(buf, meta);
+  let pos = meta.start;
+  const end = pos + meta.compSize;
+  let inflater;
+  return new ReadableStream({
+    start(controller) {
+      inflater = new window.fflate.Inflate(chunk => controller.enqueue(chunk));
+    },
+    pull(controller) {
+      const next = Math.min(pos + 4096, end);
+      inflater.push(buf.subarray(pos, next), next === end);
+      pos = next;
+      if (pos === end) controller.close();
+    },
+  }, { highWaterMark: 0 });
+}
+
+// 仅工作簿、关系和样式按小条目读完。有原生解压能力时沿用原读取路径。
+async function fallbackXml(buf, name) {
+  if (typeof DecompressionStream !== 'undefined') {
+    const entry = await zipEntry(buf, name);
+    return entry ? new TextDecoder().decode(entry.data) : null;
+  }
+  const stream = fallbackStream(buf, name);
+  return stream ? new Response(stream).text() : null;
+}
+
 async function xlsxFallbackSheets(buf) {
-  const wb = await zipEntry(buf, 'xl/workbook.xml');
+  const wb = await fallbackXml(buf, 'xl/workbook.xml');
   if (!wb) return [];
-  const sheets = parseSheetTagsLoose(new TextDecoder().decode(wb.data));
+  const sheets = parseSheetTagsLoose(wb);
   if (sheets.length === 0) return [];
-  const rels = await zipEntry(buf, 'xl/_rels/workbook.xml.rels');
-  const ridToTarget = rels ? parseRelsMap(new TextDecoder().decode(rels.data)) : new Map();
+  const rels = await fallbackXml(buf, 'xl/_rels/workbook.xml.rels');
+  const ridToTarget = rels ? parseRelsMap(rels, true) : new Map();
   return sheets.map((s) => ({ name: s.name, target: normalizeSheetTarget(ridToTarget.get(s.rid)) }));
 }
 
@@ -711,17 +754,18 @@ function parseDimensionRef(ref) {
 // 单元格可能跳列或缺少列标。行宽取单元格数量和最右有效列号（从 1 起）中的较大值。
 function rowColCount(body) {
   if (!body) return 0;
-  const { cells } = parseRowCells(body, -1);
-  let max = cells.length;
-  for (const c of cells) {
-    const col = colIndexOfRef(c.r || '');
-    if (col >= 0 && col + 1 > max) max = col + 1;
+  // 这里只需要坐标，无需解析单元格内容。回退库能读两种属性引号。
+  let count = 0, right = 0;
+  for (const [tag] of body.matchAll(/<c(?=[\s/>])[^>]*>/g)) {
+    count++;
+    const ref = /\sr\s*=\s*["']([^"']*)["']/.exec(tag);
+    if (ref) right = Math.max(right, colIndexOfRef(ref[1]) + 1);
   }
-  return max;
+  return Math.max(count, right);
 }
 
 function takeDimension(text, probe) {
-  const m = /<dimension\s[^>]*ref\s*=\s*"([^"]*)"/.exec(text);
+  const m = /<dimension\s[^>]*\bref\s*=\s*["']([^"']*)["']/.exec(text);
   if (!m) return false;
   probe.declared = parseDimensionRef(m[1]);
   return true;
@@ -731,9 +775,11 @@ function takeDimension(text, probe) {
 // 限制向前探测的字节数，避免缺失 sheetData 的文件被全部读入。
 const DIM_SCAN_BYTES = 256 * 1024;
 async function readDeclaredArea(p, probe) {
-  while (p.bytes < DIM_SCAN_BYTES) {
-    if (takeDimension(p.pending, probe) || p.pending.includes('<sheetData')) return;
-    if (!(await p.more())) return;
+  while (true) {
+    // 单个解压块可能超过探测上限，先检查已读到的表头，再决定是否拉下一块。
+    const head = p.pending.slice(0, DIM_SCAN_BYTES);
+    if (takeDimension(head, probe) || head.includes('<sheetData')) return;
+    if (p.bytes >= DIM_SCAN_BYTES || !(await p.more())) return;
   }
 }
 
@@ -748,8 +794,7 @@ async function pullRowUnit(p) {
 
 // 对比表头声明和已扫描行的实际范围，只检查本次导出可能涉及的行。
 async function probeSheetArea(buf, target, rowLimit) {
-  const meta = zipEntryMeta(buf, target);
-  const stream = meta && entryStream(buf, meta);
+  const stream = fallbackStream(buf, target);
   if (!stream) return null;
   const p = textPuller(stream);
   const probe = { declared: null, cols: 0, rows: 0 };
@@ -766,13 +811,19 @@ async function probeSheetArea(buf, target, rowLimit) {
 }
 
 /* 确认少了行或列才提示。 */
-function areaLossWarning(name, probe) {
+function areaLossWarning(name, probe, issues) {
   if (!probe || !probe.declared) return null;
   const d = probe.declared;
   const lostCols = Math.max(0, probe.cols - d.cols);
   const lostRows = Math.max(0, probe.rows - d.rows);
   if (lostCols === 0 && lostRows === 0) return null;
-  const head = '工作表「' + (name === null ? 'Sheet1' : name) + '」：文件声明的';
+  const sheet = name ?? 'Sheet1';
+  const head = '工作表「' + sheet + '」：文件声明的';
+  if (lostCols) issues.push({ code: 'xlsx.columnsLost', sheet, count: lostCols, message: head + '表宽不足，右侧 ' + lostCols + ' 列已被丢弃' });
+  if (lostRows) issues.push({ code: 'xlsx.rowsLost', sheet, count: lostRows, message: head + '表高不足，下方 ' + lostRows + ' 行已被丢弃' });
+  return describeAreaLoss(head, probe, d, lostCols, lostRows);
+}
+function describeAreaLoss(head, probe, d, lostCols, lostRows) {
   if (lostCols > 0 && lostRows > 0) {
     return head + `区域（${d.cols} 列 × ${d.rows} 行）小于实际数据（${probe.cols} 列 × ${probe.rows} 行）`
       + `—— 通用解析按声明区域输出，右侧 ${lostCols} 列、下方 ${lostRows} 行已被丢弃`;
@@ -788,29 +839,26 @@ function areaLossWarning(name, probe) {
 // styles.xml 存在但 cellXfs 的起始或结束标记缺少任意一个时，日期可能按序列号输出。
 // 检查结果用于生成日期风险提示。
 async function stylesDateRisk(buf) {
-  const st = await zipEntry(buf, 'xl/styles.xml');
-  if (!st) return false;
-  const xml = new TextDecoder().decode(st.data);
+  const xml = await fallbackXml(buf, 'xl/styles.xml');
+  if (xml === null) return false;
   return !(xml.includes('<cellXfs') && xml.includes('</cellXfs>'));
 }
 
 async function xlsxDegradeWarnings(buf, sheets) {
   const out = [];
-  const noStream = typeof DecompressionStream === 'undefined';
-  if (noStream) {
+  const issues = [];
+  if (typeof DecompressionStream === 'undefined') {
     out.push('当前浏览器不支持流式解析（缺少 DecompressionStream）：已回退通用解析，大文件会明显更慢、占用内存更多');
   }
   if (await stylesDateRisk(buf)) {
     out.push('该文件的样式表（xl/styles.xml）缺 <cellXfs>：日期单元格可能按序列号显示（如 45678 而不是日期）');
   }
-  if (!noStream) {
-    for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
-      if (!s.target) continue;
-      const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT));
-      if (w) out.push(w);
-    }
+  for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
+    if (!s.target) continue;
+    const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT), issues);
+    if (w) out.push(w);
   }
-  return out;
+  return { warnings: out, issues };
 }
 
 // 回退时先列出解析风险，再追加截断提示。
@@ -820,23 +868,16 @@ async function xlsxByLib(file, buf, readNames, names, degrade) {
   const readXlsx = typeof RX === 'function' ? RX : (RX.default || RX);
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const parts = [];
-  const warnings = Array.isArray(degrade) ? degrade.slice() : [];
-  let truncated = false;
+  const { warnings, issues } = degrade;
   let totalRows = 0;
   for (const name of readNames) {
     const rows = await readSheetSafely(readXlsx, ab, name);
     totalRows += rows.length;
     const kept = rows.slice(0, XLSX_ROW_LIMIT);
-    if (kept.length < rows.length) truncated = true;
+    if (kept.length < rows.length) issues.push(rowLoss(name ?? 'Sheet1', rows.length - kept.length));
     parts.push(`### Sheet: ${name === null ? 'Sheet1' : name}\n\n${xlsxRowsToMd(kept)}`);
   }
-  const skipped = names.length - readNames.length;
-  if (skipped > 0) {
-    parts.push(`> 另有 ${skipped} 个 sheet 未读取（v1 上限 ${XLSX_SHEET_LIMIT} 个）`);
-    truncated = true;
-  }
-  if (truncated) warnings.push(truncationMessage(readNames.length, totalRows, skipped));
-  return { markdown: parts.join('\n\n').trim(), warnings, truncated, backend: 'read-excel-file' };
+  return { ...finishSheets(parts, warnings, issues, readNames.length, totalRows, names), backend: 'read-excel-file' };
 }
 
 export async function xlsxConvert(file, buf) {

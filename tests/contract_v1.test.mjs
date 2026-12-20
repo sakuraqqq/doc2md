@@ -14081,7 +14081,7 @@ test('卡 103：OCR 疑似哈希与校验值提示', async (t) => {
     assert.equal(result.error, undefined, name);
     assert.equal(result.meta.truncated, false);
     assert.equal(calls, queue.length, name + ' OCR 调用次数');
-    const keys = ['backend', 'elapsedMs', 'name', 'size', 'truncated', 'type', 'warnings'];
+    const keys = ['backend', 'elapsedMs', 'integrity', 'name', 'size', 'truncated', 'type', 'warnings'];
     if (name.endsWith('.xlsx')) keys.push('scan');
     assert.deepEqual(Object.keys(result.meta).sort(), keys.sort());
     return result;
@@ -15321,4 +15321,506 @@ test('卡 108 高频交互收口（B145/B146/B105）', async (t) => {
   } finally {
     try { await browser?.close(); } finally { await server.close(); }
   }
+});
+
+test('卡 114 转换完整性与 DOCX 图文保真', async t => {
+  const server = await startServer(ROOT);
+  t.after(() => server.close());
+  const browser = await launchBrowser(await loadPlaywright());
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
+  const open = async () => {
+    await page.goto(server.base);
+    await page.evaluate(() => { window.Tesseract = undefined; });
+  };
+  await open();
+  const mixed = 'sample-mixed-vml.docx';
+  const file = name => nodePath.join(DATA, name);
+  const convert = (name, bytes = fs.readFileSync(file(name))) => page.evaluate(async ({name, bytes}) => {
+    const r = await window.__doc2md.convert(new File([bytes], name));
+    for (const a of r.meta.assets || []) a.bytes = Array.from(new Uint8Array(await a.blob.arrayBuffer()));
+    return r;
+  }, {name, bytes: new Uint8Array(bytes)});
+  const issue = (r, code) => {
+    assert.equal(r.error, undefined);
+    assert.equal(r.meta.integrity?.status, 'partial', JSON.stringify(r.meta.warnings));
+    const item = r.meta.integrity.issues.find(i => i.code === code);
+    assert.ok(item?.message, JSON.stringify(r.meta.integrity));
+    return item;
+  };
+  const complete = r => {
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.meta.integrity, { status: 'complete', issues: [] });
+  };
+  const failed = r => {
+    assert.ok(r.error);
+    assert.equal(r.markdown, '');
+    assert.deepEqual(r.meta.warnings, []);
+    assert.equal(r.meta.integrity, undefined);
+  };
+  await t.test('B142-A1 合成样例字节锁', () => {
+    for (const n of [mixed, 'sample-skip.pdf', 'sample-all-skipped.pdf']) {
+      assert.deepEqual(readManifest().files[n], { bytes: fs.statSync(file(n)).size, sha256: sha256(file(n)) });
+    }
+  });
+  const doc = await convert(mixed);
+  assert.equal(doc.error, undefined);
+  const refs = [...doc.markdown.matchAll(/!\[([^\]]*)\]\((assets\/[^)]+)\)/g)];
+  const source = readZip(fs.readFileSync(file(mixed)));
+  const expected = i => source.find(p => p.name === 'word/media/' + (i === 2 ? 'image2.png' : [0,3].includes(i) ? 'image1.png' : 'shape.wmf')).data;
+  await t.test('B022 混排图片描述与重复关系按引用独立绑定', async () => {
+    assert.deepEqual(refs.slice(0,4).map(m => m[1]), ['首图', '', 'second', '复用']);
+    assert.equal(refs.length, 10);
+    assert.deepEqual(refs.map(m => m[2]), doc.meta.assets.map(a => a.name));
+    doc.meta.assets.forEach((a,i) => assert.deepEqual(Buffer.from(a.bytes), expected(i)));
+    const alt = await convert('sample-image-alt.docx');
+    assert.match(alt.markdown, /!\[ALT-FROM-DESCR-2026\].*!\[fallback-name\]/s);
+  });
+  const order = doc.markdown.replace(/!\[[^\]]*\]\(assets\/[^)]+-(\d+)\.\w+\)/g, '<$1>').replace(/\s+/g, '');
+  await t.test('B144 object 同段两处归位', () => assert.match(order, /解：<5>（三）<6>尾甲/));
+  await t.test('B144 pict 不沉到段尾', () => assert.match(order, /例：<7>尾乙/));
+  await t.test('B144 负偏移、定位不明、隔行与行内图不调整', () => {
+    assert.match(order, /<1><2><3><4>/);
+    assert.match(order, /<8>负偏移<9>未知尾丙<10>隔行/);
+  });
+  const { buildZip } = await import('./lib/zipio.mjs');
+  const withBody = (parts, body) => buildZip(parts.map(p => {
+    if (p.name !== 'word/document.xml') return p;
+    const xml = p.data.toString().replace(/<w:body>[\s\S]*?<\/w:body>/, '<w:body>' + body + '</w:body>');
+    return { name: p.name, data: Buffer.from(xml) };
+  }));
+  const anchorCases = [
+    ['未知', 'width:24pt'], ['负偏移', 'margin-left:-1pt'], ['零偏移', 'margin-left:0pt'],
+    ['居中', 'mso-position-horizontal:center;margin-left:60pt'], ['百分比', 'margin-left:60%'],
+    ['靠左', 'mso-position-horizontal:left;margin-left:60pt'], ['隔行', 'margin-left:60pt', '<w:r><w:br/></w:r>'],
+    ['右侧', 'mso-position-horizontal:right', '', true], ['正偏移', 'margin-left:60pt', '', true],
+  ];
+  const anchorOrder = anchorCases.map(([label,,, move]) => (move ? label + '[图]' : '[图]' + label) + '尾');
+  const anchorMarkdown = async body => {
+    const r = await convert('anchors.docx', withBody(source, body));
+    assert.equal(issue(r, 'image.unsupported').count, anchorCases.length);
+    assert.equal(r.meta.assets.length, anchorCases.length);
+    r.meta.assets.forEach(a => assert.deepEqual(Buffer.from(a.bytes), expected(1)));
+    return r.markdown.trim().replace(/!\[[^\]]*\]\(assets\/[^)]+\)/g, '[图]');
+  };
+  for (const tag of ['pict', 'object']) {
+    const paras = anchorCases.map(([label, style, gap = ''], i) =>
+      '<w:p><w:r><w:' + tag + '><v:shape id="s' + i + '" style="position:absolute;' + style + '">' +
+      '<v:imagedata r:id="rId9"/></v:shape></w:' + tag + '></w:r>' + gap +
+      '<w:r><w:t>' + label + '</w:t></w:r><w:r><w:t>尾</w:t></w:r></w:p>');
+    const checkParagraphs = async body => {
+      const md = await anchorMarkdown(body);
+      assert.deepEqual(md.split(/\n{2,}/).map(p => p.replace(/\s+/g, '')), anchorOrder);
+    };
+    await t.test('B144 逐段核对绝对定位 w:' + tag + ' 的源锚点与前导文字', () => checkParagraphs(paras.join('')));
+    await t.test('B144 表格单元格内 w:' + tag + ' 逐段归位且不跨列', async () => {
+      const rows = paras.map((p, i) => '<w:tr><w:tc>' + p + '</w:tc><w:tc><w:p><w:r><w:t>邻列' +
+        i + '</w:t></w:r></w:p></w:tc></w:tr>');
+      const md = await anchorMarkdown('<w:tbl>' + rows.join('') + '</w:tbl>');
+      const wanted = anchorOrder.map((p, i) => '|' + p + '|邻列' + i + '|');
+      wanted.splice(1, 0, '|---|---|');
+      assert.deepEqual(md.split('\n').map(row => row.replace(/\s+/g, '')), wanted);
+    });
+    await t.test('B144 文本框内 w:' + tag + ' 逐段归位且不拆段', () => checkParagraphs(
+      '<w:p><w:r><w:pict><v:shape id="box" style="position:absolute;margin-left:60pt"><v:textbox>' +
+      '<w:txbxContent>' + paras.join('') + '</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>'));
+  }
+  await t.test('B142-A1 不兼容附件按格式计数，普通抽取不计入', async () => {
+    const image = issue(doc, 'image.unsupported');
+    assert.equal(image.count, 7);
+    assert.equal(image.format, 'WMF');
+    assert.match(image.message, /原.*zip/i);
+    assert.equal(doc.meta.integrity.issues.length, 1);
+    complete(await convert('sample-image-alt.docx'));
+  });
+  await t.test('B142-A3 正常五类、仅性能回退、错误与 throw', async () => {
+    for (const n of ['sample.txt','sample.pdf','sample.docx','sample.xlsx']) complete(await convert(n));
+    complete(await convert('plain.html', Buffer.from('<p>text</p>')));
+    const normal = await page.evaluate(async bytes => {
+      window.Tesseract = { createWorker: async () => ({
+        setParameters: async () => {}, recognize: async () => ({ data: { text: 'plain', confidence: 98 } }),
+      }) };
+      return window.__doc2md.convert(new File([bytes], 'test.png'));
+    }, new Uint8Array(fs.readFileSync(file('sample.png'))));
+    complete(normal);
+    await open();
+    await page.evaluate(() => { window.DecompressionStream = undefined; });
+    const slow = await convert('sample.xlsx');
+    assert.match(slow.meta.warnings.join(), /回退通用解析/);
+    complete(slow);
+    await open();
+    failed(await convert('sample-corrupt-xlsx.xlsx'));
+    failed(await convert('sample-legacy-doc.doc'));
+    failed(await page.evaluate(() => window.__doc2md.convert({ name:'big.txt', size: 51*1024*1024 })));
+    await page.evaluate(() => { window.__doc2md.registry.text = () => { throw Error('test'); }; });
+    failed(await convert('sample.txt'));
+    await open();
+  });
+  for (const byo of [false, true]) {
+    await t.test('B142-A3/A7 ' + (byo ? 'BYO 失败回退本地' : '本地 OCR') + ' 重试后仍无文字须失败', async () => {
+      await open();
+      try {
+        await page.evaluate(byo => {
+          window.ocrCalls = 0;
+          window.Tesseract = { createWorker: async () => ({
+            setParameters: async () => {},
+            recognize: async () => {
+              window.ocrCalls++;
+              return { data: window.ocrResult || { text: ' \n ', confidence: 95 } };
+            },
+          }) };
+          if (byo) {
+            window.confirm = () => true;
+            const fetchLocal = window.fetch;
+            window.fetch = (url, opts) => new URL(url, location.href).origin === location.origin
+              ? fetchLocal(url, opts) : Promise.resolve(new Response('', { status: 429 }));
+            document.getElementById('byoBase').value = 'http://127.0.0.1:9876/v1';
+            document.getElementById('byoModel').value = 'vision';
+            document.getElementById('byoSave').click();
+            document.getElementById('byoSwitch').click();
+          }
+        }, byo);
+        const r = await convert('sample.png');
+        assert.equal(await page.evaluate(() => window.ocrCalls), 2);
+        failed(r);
+        assert.match(r.error, /OCR 未识别到文字/);
+        if (byo) assert.match(r.error, /BYO 失败.*429.*Tesseract/);
+        assert.doesNotMatch(r.error, /已回退/);
+        // 保留可用文字时，低置信度、方向、哈希和 BYO 回退提示仍是普通警告。
+        await page.evaluate(() => {
+          window.ocrResult = { text: '测试'.repeat(12) + 'abcdef01'.repeat(8), confidence: 40 };
+        });
+        const usable = await convert('sample.png');
+        complete(usable);
+        assert.equal(usable.markdown, '测试'.repeat(12) + 'abcdef01'.repeat(8));
+        assert.equal(await page.evaluate(() => window.ocrCalls), 4);
+        const risk = usable.meta.warnings.join();
+        assert.match(risk, /置信度较低/);
+        assert.match(risk, /方向问题/);
+        assert.match(risk, /疑似哈希/);
+        if (byo) assert.match(risk, /BYO 失败.*429.*已回退至本地 Tesseract/);
+      } finally {
+        await page.evaluate(() => localStorage.removeItem('doc2md-byo'));
+        await open();
+      }
+    });
+  }
+  await t.test('B142-A1 EMF 同样按资产能力提示，读取缺失独立报告', async () => {
+    const { buildZip } = await import('./lib/zipio.mjs');
+    const parts = readZip(fs.readFileSync(file('sample-image-alt.docx')));
+    const types = parts.find(p => p.name === '[Content_Types].xml');
+    types.data = Buffer.from(types.data.toString().replace('image/png', 'image/x-emf'));
+    const first = parts.find(p => p.name === 'word/media/image1.png');
+    first.data = Buffer.alloc(0);
+    const r = await convert('declared.docx', buildZip(parts));
+    assert.equal(issue(r, 'image.missing').count, 1);
+    assert.equal(issue(r, 'image.unsupported').format, 'EMF');
+    assert.equal(r.meta.assets.length, 1);
+    assert.match(r.markdown, /!\[fallback-name\]/);
+  });
+  await t.test('B142-A3 mammoth 样式、未知消息和确认丢失分别归类', async () => {
+    const { mammothIssueCode } = await import('../src/integrity.js');
+    assert.equal(mammothIssueCode("Unrecognised paragraph style: 'Custom' (Style ID: S)"), null);
+    assert.equal(mammothIssueCode('An unrecognised element was ignored: w:unknown'), null);
+    assert.equal(mammothIssueCode('A w:sym element with an unsupported character was ignored: char F000 in font X'), 'docx.symbol');
+    assert.equal(mammothIssueCode('Could not find image file for a:blip element'), 'image.missing');
+  });
+  await t.test('B142-A1 合并结构与复杂公式', async () => {
+    issue(await convert('table.html', Buffer.from('<table><tr><td colspan="2">A</td></tr></table>')), 'table.flattened');
+    const { buildZip } = await import('./lib/zipio.mjs');
+    const parts = readZip(fs.readFileSync(file('sample-math.docx')));
+    const xml = parts.find(p => p.name === 'word/document.xml');
+    xml.data = Buffer.from(xml.data.toString().replace('<m:oMath>', '<m:oMath><m:nary><m:t>sum</m:t></m:nary>'));
+    assert.equal(issue(await convert('math.docx', buildZip(parts)), 'docx.math').count, 1);
+  });
+  await t.test('B142-A1 嵌套公式退化逐式计数，LaTeX 与受支持的嵌套不变', async () => {
+    const parts = readZip(fs.readFileSync(file('sample-math.docx')));
+    const a = '<m:r><m:t>a</m:t></m:r>';
+    const bad = '<m:nary><m:t>sum</m:t></m:nary>';
+    const frac = (x, y) => '<m:f><m:num>' + x + '</m:num><m:den>' + y + '</m:den></m:f>';
+    const rad = (d, x) => '<m:rad><m:deg>' + d + '</m:deg><m:e>' + x + '</m:e></m:rad>';
+    const script = (x, sub, sup) => {
+      const tag = sub && sup ? 'sSubSup' : sub ? 'sSub' : 'sSup';
+      return '<m:' + tag + '><m:e>' + x + '</m:e>' + (sub ? '<m:sub>' + sub + '</m:sub>' : '') +
+        (sup ? '<m:sup>' + sup + '</m:sup>' : '') + '</m:' + tag + '>';
+    };
+    const math = items => convert('nested.docx', withBody(parts, items.map(x => '<w:p><m:oMath>' + x + '</m:oMath></w:p>').join('')));
+    const good = frac(rad(a, a), script(a, a, a));
+    const ok = await math([good]);
+    complete(ok);
+    assert.ok(ok.markdown.includes('$\\frac{\\sqrt[a]{a}}{a_{a}^{a}}$'));
+    const affected = [
+      frac(bad + a, a), frac(a, bad), rad(bad, a), rad(a, bad),
+      script(a, bad), script(a, null, bad), script(bad, a, a), script(a, bad, a), script(a, a, bad),
+      frac(rad(a, bad), script(a, bad, bad)),
+    ];
+    const r = await math([...affected, good]);
+    assert.ok(r.markdown.includes('$\\frac{suma}{a}$'));
+    assert.ok(r.markdown.includes('$\\frac{\\sqrt[a]{sum}}{a_{sum}^{sum}}$'));
+    assert.equal(issue(r, 'docx.math').count, affected.length);
+    assert.equal(r.meta.integrity.issues.length, 1);
+    assert.match(r.meta.warnings.join(), /10 个复杂公式/);
+  });
+  await t.test('B142-A2 XLSX 流式下界与准确丢弃数', async () => {
+    const big = await convert('real-big.xlsx');
+    assert.match(big.markdown, /^<!-- doc2md: 内容已截断/);
+    const rows = issue(big, 'xlsx.rows');
+    assert.equal(rows.kept, 1000);
+    assert.equal(rows.atLeast, 1);
+    assert.equal(rows.count, undefined);
+    assert.match(rows.message, /已保留 1000 行，至少另有 1 行未读取/);
+    const skipped = issue(await convert('real-multisheet.xlsx'), 'xlsx.sheets');
+    assert.equal(skipped.count, 1);
+    assert.deepEqual(skipped.sheets, ['Sheet6']);
+    const { buildZip } = await import('./lib/zipio.mjs');
+    const parts = g8Parts({ dim:'A1:C2', cellXfs:false });
+    const narrow = await convert('narrow.xlsx', buildZip(Object.entries(parts).map(([name,s]) => ({ name, data:Buffer.from(s) }))));
+    assert.equal(issue(narrow,'xlsx.columnsLost').count, 3);
+    assert.equal(issue(narrow,'xlsx.rowsLost').count, 1);
+    assert.equal(issue(narrow,'xlsx.rowsLost').sheet, 'S1');
+  });
+  const zipSheet = parts => buildZip(Object.entries(parts).map(([name, xml]) => ({ name, data: Buffer.from(xml) })));
+  const makeSheet = (dim, cellXfs) => zipSheet(g8Parts({ dim, cellXfs }));
+  const noStream = async fn => {
+    await page.evaluate(() => { window.DecompressionStream = undefined; });
+    try { await fn(); } finally { await open(); }
+  };
+  // 只压缩指定条目。若工作簿或工作表也被压缩，就会走库回退，测不到自解析漏读。
+  for (const [name, compressed] of [
+    ['sample.xlsx', ['xl/sharedStrings.xml']],
+    ['sample-numfmt-date.xlsx', ['xl/styles.xml']],
+    ['sample-numfmt-date.xlsx', ['xl/sharedStrings.xml', 'xl/styles.xml']],
+  ]) {
+    await t.test('B142 混合压缩无原生解压，自解析保留 ' + compressed.join(' + '), async () => {
+      const { zipEntryMeta } = await import('../src/xlsx.js');
+      const bytes = await page.evaluate(({ input, compressed }) => {
+        const F = window.fflate;
+        const parts = Object.entries(F.unzipSync(input)).map(([n, data]) =>
+          [n, [data, { level: compressed.includes(n) ? 6 : 0 }]]);
+        return F.zipSync(Object.fromEntries(parts));
+      }, { input: new Uint8Array(fs.readFileSync(file(name))), compressed });
+      for (const { name: entry } of readZip(Buffer.from(bytes))) {
+        assert.equal(zipEntryMeta(bytes, entry).method, compressed.includes(entry) ? 8 : 0, entry);
+      }
+      const reference = await convert(name, bytes);
+      complete(reference);
+      assert.equal(reference.meta.backend, 'xlsx-self');
+      assert.match(reference.markdown, name === 'sample.xlsx' ? /华东区[\s\S]*DOC2MD-XLSX-OK-2026/ : /2023-07-16[\s\S]*2024-01-01/);
+      await noStream(async () => {
+        const r = await convert(name, bytes);
+        complete(r);
+        assert.equal(r.meta.backend, 'xlsx-self');
+        assert.equal(r.markdown, reference.markdown);
+        assert.equal(r.meta.truncated, false);
+        assert.equal(r.meta.scan.rows, reference.meta.scan.rows);
+        assert.deepEqual(r.meta.warnings, []);
+      });
+    });
+  }
+  for (const cellXfs of [true, false]) {
+    await t.test('B142-A1/A8 无流式回退仍报告实际丢列，cellXfs ' + (cellXfs ? '正常' : '缺失'), () => noStream(async () => {
+      const r = await convert('narrow.xlsx', makeSheet('A1:C3', cellXfs));
+      assert.equal(r.meta.backend, 'read-excel-file');
+      assert.equal(r.meta.truncated, false);
+      assert.deepEqual(r.markdown.match(/\b\d{2}\b/g), ['11','12','13','21','22','23','31','32','33']);
+      const lost = issue(r, 'xlsx.columnsLost');
+      assert.equal(lost.count, 3);
+      assert.equal(lost.sheet, 'S1');
+      assert.equal(r.meta.integrity.issues.length, 1);
+      assert.match(r.markdown, /^### Sheet: S1\b/);
+      const warnings = r.meta.warnings.join();
+      assert.match(warnings, /回退通用解析/);
+      assert.match(warnings, /S1.*表宽.*3 列.*6 列.*右侧 3 列已被丢弃/);
+      assert.equal(warnings.includes('cellXfs'), !cellXfs);
+    }));
+  }
+  await t.test('B142-A1 无流式探测接受 XML 单引号，表名内的撇号不截断', () => noStream(async () => {
+    const sheet = 'xl/worksheets/sheet1.xml';
+    const rels = 'xl/_rels/workbook.xml.rels';
+    const variants = [];
+    for (const key of ['dimension', 'rels', 'cells', 'name']) {
+      const parts = g8Parts({ dim: 'A1:C3', cellXfs: true });
+      if (key === 'dimension') parts[sheet] = parts[sheet].replace('ref="A1:C3"', "ref='A1:C3'");
+      if (key === 'rels') parts[rels] = parts[rels].replaceAll('"', "'");
+      if (key === 'cells') {
+        // 每行只剩 A–C 和 F，必须根据单元格坐标测量表宽。
+        parts[sheet] = parts[sheet].replace(/<c r="[DE]\d+">.*?<\/c>/g, '').replace(/<c r="(\w+)"/g, "<c r='$1'");
+      }
+      if (key === 'name') parts['xl/workbook.xml'] = parts['xl/workbook.xml'].replace('name="S1"', 'name="Q1\'s"');
+      const r = await convert(key + '.xlsx', zipSheet(parts));
+      const lost = r.meta.integrity?.issues.find(i => i.code === 'xlsx.columnsLost');
+      variants.push([key, r.error, r.meta.integrity?.status, lost?.sheet, lost?.count]);
+    }
+    assert.deepEqual(variants, ['dimension', 'rels', 'cells', 'name'].map(key =>
+      [key, undefined, 'partial', key === 'name' ? "Q1's" : 'S1', 3]));
+  }));
+  await t.test('B142-A1 无流式回退探测表高，不误报完整或无声明的表', () => noStream(async () => {
+    for (const dim of ['A1:F3', null]) {
+      const r = await convert('wide.xlsx', makeSheet(dim, true));
+      complete(r);
+      assert.equal(r.markdown.match(/\b\d{2}\b/g)?.length, 18);
+      assert.equal(r.meta.warnings.length, 1);
+      assert.match(r.meta.warnings[0], /不支持流式解析.*回退通用解析/);
+      assert.doesNotMatch(r.meta.warnings.join(), /表宽|表高|丢弃/);
+    }
+    const short = await convert('short.xlsx', makeSheet('A1:F2', true));
+    assert.equal(issue(short, 'xlsx.rowsLost').count, 1);
+    assert.match(short.meta.warnings.join(), /表高.*下方 1 行已被丢弃/);
+  }));
+  await t.test('B142-A2/A8 无流式回退按原表名和顺序读取前五表并报告未读表', () => noStream(async () => {
+    const r = await convert('real-multisheet.xlsx');
+    assert.equal(r.meta.backend, 'read-excel-file');
+    assert.deepEqual(r.markdown.match(/^### Sheet: .+$/gm), [1,2,3,4,5].map(i => '### Sheet: Sheet' + i));
+    const skipped = issue(r, 'xlsx.sheets');
+    assert.equal(skipped.count, 1);
+    assert.deepEqual(skipped.sheets, ['Sheet6']);
+    assert.equal(r.meta.truncated, true);
+    assert.match(r.markdown, /^<!-- doc2md: 内容已截断.*另有 1 个 sheet 未读取/);
+    assert.match(r.meta.warnings.join(), /另有 1 个 sheet 未读取/);
+    assert.equal(r.markdown.match(/DOC2MD-XLSX-MULTI-2026/g)?.length, 5);
+    const ordered = await convert('sample-shuffle-sheets.xlsx');
+    complete(ordered);
+    assert.match(ordered.markdown, /### Sheet: First[\s\S]*BBB[\s\S]*### Sheet: Second[\s\S]*AAA/);
+  }));
+  await t.test('B142-A2 无流式丢列时结果卡、批次和展开详情均可见', () => noStream(async () => {
+    await page.setInputFiles('#fileInput', { name: 'narrow.xlsx', mimeType: 'application/octet-stream',
+      buffer: makeSheet('A1:C3', true) });
+    const row = page.locator('#results .result-row');
+    await row.waitFor();
+    await page.waitForFunction(() => !document.body.classList.contains('is-busy'));
+    assert.ok(await row.getByText('转换完成，但部分内容未能呈现/导出', { exact: true }).isVisible());
+    assert.match(await page.locator('#resultsCount').innerText(), /1 个部分成功/);
+    await row.locator('summary').click();
+    assert.match(await row.locator('details').innerText(), /S1.*右侧 3 列已被丢弃/);
+  }));
+  await t.test('B142-A2 PDF 跳页与保留文本层', async () => {
+    await open();
+    const partial = await convert('sample-skip.pdf');
+    assert.match(partial.markdown, /Text layer kept/);
+    assert.equal(issue(partial, 'pdf.skipped').page, 2);
+    assert.equal(issue(await convert('sample-lowtext.pdf'), 'pdf.textOnly').page, 1);
+  });
+  await t.test('B142-A3 PDF 全部跳页必须失败', async () => {
+    const r = await convert('sample-all-skipped.pdf');
+    failed(r);
+    assert.match(r.error, /2 页/);
+  });
+  const upload = async names => {
+    await open();
+    await page.setInputFiles('#fileInput', names.map(file));
+    await page.waitForFunction(n => document.querySelectorAll('#results .result-row').length === n &&
+      !document.body.classList.contains('is-busy'), names.length);
+    return page.locator('#results .result-row');
+  };
+  await t.test('B142-A2 手机单件默认可见，详情不触发预览', async () => {
+    for (const [name, detail] of [[mixed,/7 张.*WMF.*zip/i], ['real-multisheet.xlsx',/1 个.*未读取/], ['sample-skip.pdf',/第 2 页.*跳过/]]) {
+      const row = await upload([name]);
+      await row.scrollIntoViewIfNeeded();
+      const text = row.getByText('转换完成，但部分内容未能呈现/导出', {exact:true});
+      assert.ok(await text.isVisible(), name);
+      const box = await text.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= 800 && box.x >= 0 && box.x + box.width <= 360);
+      assert.match(await page.locator('#status').textContent(), /1 个部分成功/);
+      assert.ok(await page.locator('#resultsCount').isVisible());
+      assert.match(await page.locator('#resultsCount').innerText(), /1 个部分成功/);
+      assert.equal(await row.locator('details').getAttribute('open'), null);
+      await row.locator('summary').click();
+      assert.match(await row.locator('details').innerText(), detail);
+      await row.locator('.row-select').check();
+      assert.ok(await row.locator('.row-preview').isVisible());
+    }
+  });
+  await t.test('B142-A2 混合批次成功、降级、失败分别计数', async () => {
+    const rows = await upload(['sample.txt', mixed, 'sample-all-skipped.pdf']);
+    assert.equal(await rows.locator('.row-error').count(), 1);
+    assert.equal(await rows.locator('details').count(), 1);
+    assert.match(await page.locator('#resultsCount').innerText(), /1 个部分成功.*1 个失败/);
+    const status = await page.locator('#status').textContent();
+    assert.match(status, /2 成功 \/ 1 失败/);
+    assert.match(status, /1 个部分成功/);
+  });
+  const downloadInViewer = async (name, entry, limit) => {
+    const row = await upload([name]);
+    if (limit) await page.evaluate(n => { window.__doc2md.embedMaxBytes = n; }, limit);
+    if (entry === 'menu') await clickRowMenuAction(page, row, '查看 Markdown');
+    else await row.locator(entry).click();
+    await page.locator('#mdViewer:not([hidden])').waitFor();
+    if (entry === '.name') await page.click('#mdViewerRaw');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#mdViewerDownload')]);
+    return { name: dl.suggestedFilename(), data: fs.readFileSync(await dl.path()) };
+  };
+  await t.test('B142-A4 预览按钮进入后下载 WMF，原件与引用对应', async () => {
+    const dl = await downloadInViewer(mixed, '.row-preview');
+    assert.match(dl.name, /\.zip$/);
+    assert.match(await page.locator('#mdViewerStatus').innerText(), /WMF.*zip/i);
+    const zip = readZip(dl.data);
+    assert.equal(zip.find(p => p.name.endsWith('.md')).data.toString(), doc.markdown);
+    assert.equal(zip.length, refs.length + 1);
+    refs.forEach((m,i) => assert.deepEqual(zip.find(p => p.name === m[2]).data, expected(i)));
+  });
+  await t.test('B142-A4 点击结果行再切原文，普通 PNG 下载自包含 Markdown', async () => {
+    const dl = await downloadInViewer('sample-image-alt.docx', '.name');
+    assert.match(dl.name, /\.md$/);
+    const md = dl.data.toString();
+    assert.doesNotMatch(md, /\]\(assets\//);
+    const embedded = [...md.matchAll(/data:image\/png;base64,([^)]+)/g)];
+    assert.equal(embedded.length, 2);
+    embedded.forEach(m => assert.deepEqual(Buffer.from(m[1], 'base64'), expected(0)));
+  });
+  await t.test('B142-A4 菜单进入预览，超限下载 ZIP，无图仍下载原文', async () => {
+    const dl = await downloadInViewer('sample-image-alt.docx', 'menu', 1);
+    assert.match(dl.name, /\.zip$/);
+    assert.match(await page.locator('#mdViewerStatus').innerText(), /超过内嵌上限/);
+    assert.equal(readZip(dl.data).filter(p => p.name.endsWith('.png')).length, 2);
+    const plain = await downloadInViewer('sample.txt', 'menu');
+    assert.equal(plain.name, 'sample.md');
+    assert.equal(plain.data.toString(), (await convert('sample.txt')).markdown);
+  });
+  for (const viewer of [false, true]) {
+    await t.test('B142-A4/A6 ' + (viewer ? '预览' : '菜单') + ' 原生缺 ZIP 写入能力时不写裸文件、不建议重试内嵌', async () => {
+      const row = await upload([mixed]);
+      await page.evaluate(() => {
+        window.writes = [];
+        window.Capacitor = { getPlatform: () => 'android', Plugins: { Doc2mdNative: {
+          saveText: async () => { window.writes.push('saveText'); },
+        } } };
+        document.addEventListener('click', e => {
+          if (e.target.closest('a[download]')) window.writes.push('download');
+        }, true);
+      });
+      if (viewer) {
+        await row.locator('.row-preview').click();
+        await page.click('#mdViewerDownload');
+      } else {
+        await clickRowMenuAction(page, row, '图片内嵌');
+      }
+      const status = page.locator(viewer ? '#mdViewerStatus.error' : '#status.error');
+      await status.waitFor({ timeout: 5000 });
+      const msg = await status.innerText();
+      assert.deepEqual(await page.evaluate(() => window.writes), []);
+      assert.equal(await page.locator('#toast').innerText(), msg);
+      assert.match(msg, /WMF.*保存失败.*zip.*写入能力/i);
+      assert.doesNotMatch(msg, /改用.*内嵌|已自动改用|已保存/);
+      assert.match(msg, /支持.*zip.*版本|浏览器/i);
+    });
+  }
+  await t.test('B142-A4 单件内嵌前提示并自动改用 ZIP，原字节无断链', async () => {
+    const row = await upload([mixed]);
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), clickRowMenuAction(page, row, '图片内嵌'),
+    ]);
+    assert.match(download.suggestedFilename(), /\.zip$/);
+    assert.match(await page.locator('#status').innerText(), /WMF.*zip/i);
+    assert.ok(await page.locator('#toast').isVisible());
+    assert.match(await page.locator('#toast').innerText(), /WMF.*zip/i);
+    const zip = readZip(fs.readFileSync(await download.path()));
+    const md = zip.find(p => p.name.endsWith('.md')).data.toString();
+    assert.equal(md, doc.markdown);
+    assert.equal(zip.length, 1 + refs.length);
+    refs.forEach((m,i) => {
+      const bytes = zip.find(p => p.name === m[2]).data;
+      assert.deepEqual(bytes, expected(i));
+      assert.deepEqual(bytes, Buffer.from(doc.meta.assets[i].bytes));
+    });
+  });
 });
