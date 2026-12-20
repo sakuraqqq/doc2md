@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-19T20:49:23.123Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-20T00:13:33.379Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：56；函数总数：1524；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：56；函数总数：1533；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1524 个，超限 0 个。
+重构后当前：函数 1533 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -25,13 +25,12 @@
 
 | 文件 | 函数 | 行 | 圈复杂度 | 认知复杂度 |
 |---|---|---|---|---|
-| src/docx.js | collectMammoth | 310 | 10 | 14 |
+| src/docx.js | collectMammoth | 311 | 10 | 14 |
 | src/pdf-layout.js | readingOrder | 77 | 10 | 14 |
 | tools/metrics.mjs | loadIgnoreFilter | 72 | 10 | 13 |
 | src/pdf-layout.js | repeatedMargins | 103 | 10 | 12 |
 | tools/deploy-smoke.mjs | checkManifest | 112 | 10 | 12 |
 | src/ui/tabs.js | onNavKey | 229 | 10 | 11 |
-| src/docx.js | isRightFloat | 140 | 10 | 10 |
 | src/ui/viewer.js | copyExternalOriginalNative | 237 | 10 | 10 |
 | src/xlsx.js | sigDigitsOf | 504 | 10 | 10 |
 | tools/measure-xlsx-peak.mjs | main | 276 | 10 | 10 |
@@ -56,7 +55,6 @@
 | src/ui/save.js | saveAllArtifacts | 110 | 9 | 10 |
 | src/ui/tabs.js | swipeAxisFor | 383 | 9 | 10 |
 | tools/race-059.mjs | c3FirstDownload | 250 | 9 | 10 |
-| src/docx.js | ommlParts | 97 | 9 | 9 |
 | src/ocr-byo.js | setPanelOpen | 130 | 9 | 9 |
 | src/ocr-byo.js | parseVision | 301 | 9 | 9 |
 | src/pdf-layout.js | detectColumns | 32 | 9 | 9 |
@@ -78,7 +76,7 @@
 | tools/privacy-gate.mjs | ignoreSigningPassword | 94 | 9 | 8 |
 | tools/css-guard.mjs | collect | 52 | 8 | 15 |
 | src/xlsx.js | parseRowCells | 231 | 8 | 14 |
-| src/ui/save.js | buildEmbedMap | 278 | 8 | 13 |
+| src/ui/save.js | buildEmbedMap | 283 | 8 | 13 |
 | tools/privacy-gate.mjs | loadAllowlist | 216 | 8 | 12 |
 | src/ui/results.js | buildRowMenuItems | 325 | 8 | 11 |
 | src/html2md.js | joinFrags | 12 | 8 | 10 |
@@ -86,21 +84,21 @@
 | tools/baseline-check.mjs | checkContract | 186 | 8 | 10 |
 | tools/baseline-check.mjs | runSelftest | 440 | 8 | 10 |
 | tools/measure-xlsx-peak.mjs | (anonymous) | 179 | 8 | 10 |
-| src/docx.js | ommlScript | 63 | 8 | 9 |
 | src/history-store.js | uuidV4 | 40 | 8 | 9 |
 | src/xlsx.js | cellToString | 549 | 8 | 9 |
-| src/xlsx.js | xlsxByLib | 837 | 8 | 9 |
+| src/xlsx.js | xlsxByLib | 862 | 8 | 9 |
 | tools/measure-xlsx-peak.mjs | measureTier | 234 | 8 | 9 |
 | tools/metrics.mjs | checkSpawnResult | 294 | 8 | 9 |
 | src/ui/files.js | openMdRecord | 466 | 8 | 8 |
 | src/ui/results.js | onSheetTouchMove | 393 | 8 | 8 |
 | src/ui/tabs.js | syncTabButtons | 180 | 8 | 8 |
 | src/ui/theme.js | refreshNativeTheme | 31 | 8 | 8 |
+| src/xlsx.js | parseRelsMap | 127 | 8 | 8 |
 | tools/apk-version-check.mjs | runCli | 205 | 8 | 8 |
 | tools/audit-delivery.mjs | main | 232 | 8 | 8 |
 | src/convert.js | convert | 116 | 8 | 7 |
 | src/convert.js | runConverter | 253 | 8 | 7 |
-| src/docx.js | placeFloat | 159 | 8 | 7 |
+| src/docx.js | placeFloat | 161 | 8 | 7 |
 | src/history-store.js | relTime | 140 | 8 | 7 |
 | src/history-store.js | buildRecord | 358 | 8 | 7 |
 | src/history-store.js | checkNative | 476 | 8 | 7 |
@@ -114,17 +112,16 @@
 | src/ui/viewer.js | presentExternal | 197 | 8 | 7 |
 | src/xlsx.js | takeT | 334 | 8 | 7 |
 | src/xlsx.js | isBuiltinDateId | 477 | 8 | 7 |
-| src/xlsx.js | areaLossWarning | 782 | 8 | 7 |
+| src/xlsx.js | areaLossWarning | 811 | 8 | 7 |
 | tools/android-permission-audit.mjs | checkAndroidPermissions | 59 | 8 | 7 |
 | tools/apk-version-check.mjs | checkApkVersion | 149 | 8 | 7 |
 | tools/metrics.mjs | resolveDuplicationOpts | 325 | 8 | 7 |
 | tools/metrics.mjs | resolveMetricsOpts | 467 | 8 | 7 |
 | tools/race-060.mjs | checkStoreRecords | 131 | 8 | 7 |
-| src/docx.js | positionFloats | 176 | 7 | 15 |
+| src/docx.js | positionFloats | 179 | 7 | 15 |
 | tools/privacy-gate.mjs | scanText | 354 | 7 | 15 |
 | src/html2md.js | blockifyContainer | 116 | 7 | 13 |
 | tools/css-guard.mjs | topRules | 31 | 7 | 13 |
-| src/xlsx.js | xlsxDegradeWarnings | 816 | 7 | 12 |
 | tools/check-pages-allowlist.mjs | parseArgs | 25 | 7 | 11 |
 | tools/privacy-gate.mjs | runPathSelftest | 641 | 7 | 11 |
 | tools/verify-release-online.mjs | parseArgs | 23 | 7 | 11 |
@@ -133,7 +130,7 @@
 | tools/baseline-check.mjs | reachabilityOf | 83 | 7 | 9 |
 | tools/deploy-smoke.mjs | checkSite | 135 | 7 | 9 |
 | tools/privacy-gate.mjs | selftestLegacyBaseline | 656 | 7 | 9 |
-| src/docx.js | ommlEnclosingPara | 185 | 7 | 8 |
+| src/docx.js | ommlEnclosingPara | 189 | 7 | 8 |
 | src/markdown-preview.js | consumeSegmentLine | 270 | 7 | 8 |
 | src/pdf-layout.js | mergeRuns | 6 | 7 | 8 |
 | src/pdf.js | pageTextWithOcr | 339 | 7 | 8 |
@@ -154,6 +151,7 @@
 | src/app.js | listenForAndroidBack | 176 | 7 | 6 |
 | src/convert.js | ocrOnce | 57 | 7 | 6 |
 | src/convert.js | unsupportedError | 188 | 7 | 6 |
+| src/docx.js | ommlParts | 93 | 7 | 6 |
 | src/history-store.js | fmtSize | 158 | 7 | 6 |
 | src/history-store.js | nativeSupport | 219 | 7 | 6 |
 | src/history-store.js | nativeLoad | 228 | 7 | 6 |
@@ -178,6 +176,7 @@
 | src/ui/files.js | sessionReasonOf | 591 | 7 | 6 |
 | src/ui/files.js | recordAppendResult | 597 | 7 | 6 |
 | src/ui/notice.js | showToast | 117 | 7 | 6 |
+| src/ui/save.js | persistZip | 207 | 7 | 6 |
 | src/ui/theme.js | resolveTheme | 47 | 7 | 6 |
 | src/xlsx.js | skipRPhBlock | 321 | 7 | 6 |
 | src/xlsx.js | formatNumericLiteral | 523 | 7 | 6 |
@@ -201,7 +200,7 @@
 | src/html2md.js | blockChildToLines | 211 | 6 | 10 |
 | src/pdf.js | linesToMarkdown | 243 | 6 | 10 |
 | src/sniff.js | gb18030Fallback | 91 | 6 | 10 |
-| src/docx.js | docxParseForMd | 262 | 6 | 9 |
+| src/docx.js | docxParseForMd | 264 | 6 | 9 |
 | src/html2md.js | listElToMd | 186 | 6 | 9 |
 | src/ocr.js | getOcrWorker | 31 | 6 | 9 |
 | src/pdf.js | stripMatchingMargins | 403 | 6 | 9 |
@@ -217,6 +216,7 @@
 | src/pdf.js | lineText | 176 | 6 | 8 |
 | src/pdf.js | textQualityRatio | 274 | 6 | 8 |
 | src/ui/results.js | toggleAllVisible | 158 | 6 | 8 |
+| src/xlsx.js | xlsxDegradeWarnings | 844 | 6 | 8 |
 | tools/audit-delivery.mjs | judged | 186 | 6 | 8 |
 | src/history-store.js | __setBackend | 272 | 6 | 7 |
 | src/markdown-preview.js | collectRefDefinitions | 311 | 6 | 7 |
@@ -225,20 +225,19 @@
 | src/pdf.js | monospaceFontsOf | 209 | 6 | 7 |
 | src/ui/notice.js | copyText | 192 | 6 | 7 |
 | src/xlsx.js | xlsxSelfParse | 643 | 6 | 7 |
+| src/xlsx.js | readDeclaredArea | 774 | 6 | 7 |
 | tools/apk-version-check.mjs | runMonotonicCli | 181 | 6 | 7 |
 | tools/baseline-check.mjs | compareDeliveryEntry | 266 | 6 | 7 |
 | tools/metrics.mjs | runSelftest | 621 | 6 | 7 |
 | src/app.js | handleFiles | 65 | 6 | 6 |
 | src/convert.js | runOrExplain | 152 | 6 | 6 |
-| src/docx.js | ommlMathEntry | 192 | 6 | 6 |
 | src/ocr.js | prepareOcrImage | 62 | 6 | 6 |
 | src/sniff.js | decodeText | 15 | 6 | 6 |
 | src/sniff.js | ctrlRatio | 222 | 6 | 6 |
 | src/ui/save.js | persistBatchWithAssets | 86 | 6 | 6 |
-| src/ui/save.js | assetsTotalBytes | 272 | 6 | 6 |
+| src/ui/save.js | assetsTotalBytes | 277 | 6 | 6 |
 | src/xlsx.js | findEocd | 11 | 6 | 6 |
 | src/xlsx.js | xlsxWorkbookMap | 147 | 6 | 6 |
-| src/xlsx.js | rowColCount | 725 | 6 | 6 |
 | tools/android-permission-audit.mjs | printDiff | 85 | 6 | 6 |
 | tools/audit-delivery.mjs | report | 217 | 6 | 6 |
 | tools/check-pages-allowlist.mjs | main | 69 | 6 | 6 |
@@ -247,10 +246,9 @@
 | tools/privacy-gate.mjs | patchLineKind | 425 | 6 | 6 |
 | src/app.js | nativeOpenPlugin | 201 | 6 | 5 |
 | src/convert.js | ocrWarnings | 81 | 6 | 5 |
-| src/docx.js | ommlDelim | 79 | 6 | 5 |
-| src/docx.js | runContent | 154 | 6 | 5 |
-| src/docx.js | dstrikeAttrPlan | 228 | 6 | 5 |
-| src/docx.js | docxConvert | 336 | 6 | 5 |
+| src/docx.js | isRightFloat | 143 | 6 | 5 |
+| src/docx.js | dstrikeAttrPlan | 230 | 6 | 5 |
+| src/docx.js | docxConvert | 337 | 6 | 5 |
 | src/history-store.js | safeParse | 79 | 6 | 5 |
 | src/history-store.js | parseState | 101 | 6 | 5 |
 | src/history-store.js | check | 490 | 6 | 5 |
@@ -276,9 +274,8 @@
 | src/ui/ripple.js | spawnRipple | 23 | 6 | 5 |
 | src/ui/ripple.js | onRipplePointerDown | 60 | 6 | 5 |
 | src/ui/ripple.js | watchRippleReducedMotion | 69 | 6 | 5 |
-| src/ui/save.js | persistZip | 207 | 6 | 5 |
-| src/ui/save.js | downloadZip | 231 | 6 | 5 |
-| src/ui/save.js | downloadEmbeddedMarkdown | 318 | 6 | 5 |
+| src/ui/save.js | downloadZip | 236 | 6 | 5 |
+| src/ui/save.js | downloadEmbeddedMarkdown | 320 | 6 | 5 |
 | src/ui/tabs.js | updateNavMarker | 52 | 6 | 5 |
 | src/ui/tabs.js | enterPanel | 89 | 6 | 5 |
 | src/ui/tabs.js | leavePanel | 112 | 6 | 5 |
@@ -313,17 +310,17 @@
 | src/xlsx.js | collectTTexts | 346 | 5 | 10 |
 | tools/ci-step-guard-check.mjs | collectSteps | 66 | 5 | 9 |
 | src/pdf.js | addFontStats | 193 | 5 | 8 |
-| src/docx.js | bindDrawingAlt | 125 | 5 | 7 |
+| src/docx.js | bindDrawingAlt | 120 | 5 | 7 |
 | src/pdf.js | goodCharCount | 285 | 5 | 7 |
 | src/pdf.js | textContentFallback | 294 | 5 | 7 |
 | src/sniff.js | charsetLabels | 48 | 5 | 7 |
 | src/sniff.js | ole2SubtypeOf | 130 | 5 | 7 |
 | src/ui/results.js | appendResultNotices | 478 | 5 | 7 |
 | src/xlsx.js | colIndexOfRef | 569 | 5 | 7 |
-| src/xlsx.js | pullRowUnit | 753 | 5 | 7 |
+| src/xlsx.js | pullRowUnit | 783 | 5 | 7 |
 | tools/gen-handoff-baseline.mjs | reportSelftest | 353 | 5 | 7 |
-| src/docx.js | docxMathFragment | 209 | 5 | 6 |
-| src/docx.js | insideQuotes | 237 | 5 | 6 |
+| src/docx.js | docxMathFragment | 211 | 5 | 6 |
+| src/docx.js | insideQuotes | 239 | 5 | 6 |
 | src/integrity.js | unsupportedImages | 24 | 5 | 6 |
 | src/markdown-preview.js | replaceImages | 84 | 5 | 6 |
 | src/markdown-preview.js | blockUnsafeImages | 145 | 5 | 6 |
@@ -331,9 +328,7 @@
 | src/ui/files.js | saveSummary | 567 | 5 | 6 |
 | src/ui/results.js | updateResultsChrome | 133 | 5 | 6 |
 | src/xlsx.js | findCentralEntry | 33 | 5 | 6 |
-| src/xlsx.js | readDeclaredArea | 746 | 5 | 6 |
-| src/xlsx.js | probeSheetArea | 763 | 5 | 6 |
-| src/xlsx.js | xlsxConvert | 855 | 5 | 6 |
+| src/xlsx.js | xlsxConvert | 880 | 5 | 6 |
 | tools/apk-artifact-check.mjs | checkNativeWhitelist | 71 | 5 | 6 |
 | tools/audit-delivery.mjs | deliveryVersions | 65 | 5 | 6 |
 | tools/baseline-check.mjs | parseTapSummary | 320 | 5 | 6 |
@@ -343,15 +338,15 @@
 | src/app.js | processOne | 86 | 5 | 5 |
 | src/app.js | safeHandleFiles | 112 | 5 | 5 |
 | src/convert.js | tesseractConvert | 39 | 5 | 5 |
-| src/docx.js | docxInjectLatex | 285 | 5 | 5 |
-| src/docx.js | (anonymous) | 287 | 5 | 5 |
+| src/docx.js | docxInjectLatex | 286 | 5 | 5 |
+| src/docx.js | (anonymous) | 288 | 5 | 5 |
 | src/markdown-preview.js | findSegmentEnd | 296 | 5 | 5 |
 | src/markdown-preview.js | advanceSegment | 425 | 5 | 5 |
 | src/ocr-byo.js | showPrivacy | 161 | 5 | 5 |
 | src/ui/notice.js | createSvgIcon | 12 | 5 | 5 |
 | src/ui/notice.js | toastBottomOffset | 90 | 5 | 5 |
 | src/ui/results.js | syncOrionStage | 113 | 5 | 5 |
-| src/ui/save.js | buildZipBytes | 217 | 5 | 5 |
+| src/ui/save.js | buildZipBytes | 222 | 5 | 5 |
 | src/ui/tabs.js | markerHitSide | 320 | 5 | 5 |
 | src/ui/tabs.js | clampMarkerEdge | 326 | 5 | 5 |
 | src/ui/theme.js | applyTheme | 57 | 5 | 5 |
@@ -363,8 +358,10 @@
 | src/convert.js | textConvert | 93 | 5 | 4 |
 | src/convert.js | xlsxPreflight | 137 | 5 | 4 |
 | src/convert.js | conversionWarnings | 244 | 5 | 4 |
-| src/docx.js | docxImageElement | 297 | 5 | 4 |
-| src/docx.js | docxCollectWarnings | 326 | 5 | 4 |
+| src/docx.js | ommlDelim | 76 | 5 | 4 |
+| src/docx.js | runContent | 154 | 5 | 4 |
+| src/docx.js | docxImageElement | 298 | 5 | 4 |
+| src/docx.js | docxCollectWarnings | 327 | 5 | 4 |
 | src/history-store.js | nativePlugin | 172 | 5 | 4 |
 | src/history-store.js | nativeSave | 237 | 5 | 4 |
 | src/html2md.js | liChildToLines | 241 | 5 | 4 |
@@ -403,7 +400,7 @@
 | src/ui/results.js | onSheetTouchStart | 378 | 5 | 4 |
 | src/ui/save.js | persistBatchItem | 96 | 5 | 4 |
 | src/ui/save.js | assetFailSlot | 137 | 5 | 4 |
-| src/ui/save.js | fallbackZip | 305 | 5 | 4 |
+| src/ui/save.js | fallbackZip | 310 | 5 | 4 |
 | src/ui/tabs.js | swipeManualScroll | 394 | 5 | 4 |
 | src/ui/tabs.js | suppressClickAfterSwipe | 515 | 5 | 4 |
 | src/ui/theme.js | onNativeThemeChanged | 84 | 5 | 4 |
@@ -419,8 +416,8 @@
 | src/xlsx.js | elemAt | 315 | 5 | 4 |
 | src/xlsx.js | serialDateOrRaw | 532 | 5 | 4 |
 | src/xlsx.js | refLetterValue | 564 | 5 | 4 |
-| src/xlsx.js | dimCorner | 708 | 5 | 4 |
-| src/xlsx.js | parseDimensionRef | 716 | 5 | 4 |
+| src/xlsx.js | dimCorner | 735 | 5 | 4 |
+| src/xlsx.js | parseDimensionRef | 743 | 5 | 4 |
 | tools/android-permission-audit.mjs | diffPermissions | 45 | 5 | 4 |
 | tools/apk-artifact-check.mjs | checkBinaryGates | 85 | 5 | 4 |
 | tools/apk-version-check.mjs | checkVersionMonotonic | 106 | 5 | 4 |
@@ -455,6 +452,7 @@
 | tools/metrics.mjs | analyzeTargets | 216 | 4 | 6 |
 | src/markdown-preview.js | scanSegment | 282 | 4 | 5 |
 | src/xlsx.js | findTagStartInfo | 202 | 4 | 5 |
+| src/xlsx.js | probeSheetArea | 793 | 4 | 5 |
 | tools/baseline-check.mjs | walkDir | 114 | 4 | 5 |
 | tools/ci-step-guard-check.mjs | findListIndent | 50 | 4 | 5 |
 | tools/measure-xlsx-peak.mjs | mirrorDir | 70 | 4 | 5 |
@@ -462,7 +460,7 @@
 | tools/metrics.mjs | walkFiles | 59 | 4 | 5 |
 | src/app.js | noteBusyResult | 30 | 4 | 4 |
 | src/convert.js | readAndSniff | 164 | 4 | 4 |
-| src/docx.js | ommlConcat | 106 | 4 | 4 |
+| src/docx.js | floatStyle | 135 | 4 | 4 |
 | src/history-store.js | collectRecords | 88 | 4 | 4 |
 | src/html2md.js | collectFrags | 24 | 4 | 4 |
 | src/html2md.js | (anonymous) | 25 | 4 | 4 |
@@ -477,8 +475,8 @@
 | src/ui/results.js | createResultRow | 584 | 4 | 4 |
 | src/ui/tabs.js | remainingLeaveDelay | 152 | 4 | 4 |
 | src/ui/viewer.js | renderViewerPreview | 24 | 4 | 4 |
-| src/xlsx.js | parseRelsMap | 127 | 4 | 4 |
 | src/xlsx.js | parseNumFmtCodes | 454 | 4 | 4 |
+| src/xlsx.js | rowColCount | 752 | 4 | 4 |
 | tools/apk-artifact-check.mjs | firstDiff | 46 | 4 | 4 |
 | tools/audit-delivery.mjs | itemsFromAuditJson | 158 | 4 | 4 |
 | tools/audit-delivery.mjs | itemsFromBulk | 167 | 4 | 4 |
@@ -497,7 +495,7 @@
 | src/docx.js | extForContentType | 19 | 4 | 3 |
 | src/docx.js | texText | 44 | 4 | 3 |
 | src/docx.js | ommlIs | 50 | 4 | 3 |
-| src/docx.js | ommlRad | 72 | 4 | 3 |
+| src/docx.js | ommlMathEntry | 196 | 4 | 3 |
 | src/history-store.js | supportOverrideOf | 262 | 4 | 3 |
 | src/history-store.js | pickBackend | 294 | 4 | 3 |
 | src/history-store.js | removeNow | 421 | 4 | 3 |
@@ -569,8 +567,9 @@
 | src/xlsx.js | rowToTexts | 584 | 4 | 3 |
 | src/xlsx.js | (anonymous) | 586 | 4 | 3 |
 | src/xlsx.js | finishSheets | 629 | 4 | 3 |
-| src/xlsx.js | xlsxFallbackSheets | 698 | 4 | 3 |
-| src/xlsx.js | describeAreaLoss | 794 | 4 | 3 |
+| src/xlsx.js | fallbackStream | 700 | 4 | 3 |
+| src/xlsx.js | xlsxFallbackSheets | 725 | 4 | 3 |
+| src/xlsx.js | describeAreaLoss | 823 | 4 | 3 |
 | tools/android-permission-audit.mjs | readRegistry | 32 | 4 | 3 |
 | tools/android-permission-audit.mjs | (anonymous) | 51 | 4 | 3 |
 | tools/android-permission-audit.mjs | printAutoMerged | 92 | 4 | 3 |
@@ -639,10 +638,11 @@
 | src/convert.js | guardError | 174 | 3 | 2 |
 | src/docx.js | docxSafeBase | 25 | 3 | 2 |
 | src/docx.js | docxAltFromName | 35 | 3 | 2 |
-| src/docx.js | ommlFracTex | 58 | 3 | 2 |
-| src/docx.js | docxParseDoc | 113 | 3 | 2 |
-| src/docx.js | dstrikeIsOff | 223 | 3 | 2 |
-| src/docx.js | dstrikeReplace | 249 | 3 | 2 |
+| src/docx.js | ommlScript | 64 | 3 | 2 |
+| src/docx.js | docxParseDoc | 108 | 3 | 2 |
+| src/docx.js | moveAfterLead | 174 | 3 | 2 |
+| src/docx.js | dstrikeIsOff | 225 | 3 | 2 |
+| src/docx.js | dstrikeReplace | 251 | 3 | 2 |
 | src/gfm-table.js | gfmTable | 2 | 3 | 2 |
 | src/history-store.js | asCount | 26 | 3 | 2 |
 | src/history-store.js | filterRecords | 134 | 3 | 2 |
@@ -703,7 +703,7 @@
 | src/ui/results.js | markRowEnter | 564 | 3 | 2 |
 | src/ui/ripple.js | beginRippleHost | 7 | 3 | 2 |
 | src/ui/ripple.js | endRippleHost | 14 | 3 | 2 |
-| src/ui/save.js | embedImagesIntoMd | 293 | 3 | 2 |
+| src/ui/save.js | embedImagesIntoMd | 298 | 3 | 2 |
 | src/ui/shell.js | initShell | 45 | 3 | 2 |
 | src/ui/tabs.js | onEnd | 29 | 3 | 2 |
 | src/ui/tabs.js | prepareMarkerTransition | 41 | 3 | 2 |
@@ -734,7 +734,7 @@
 | src/xlsx.js | boolCellText | 542 | 3 | 2 |
 | src/xlsx.js | rowLoss | 620 | 3 | 2 |
 | src/xlsx.js | readSheetSafely | 669 | 3 | 2 |
-| src/xlsx.js | stylesDateRisk | 809 | 3 | 2 |
+| src/xlsx.js | stylesDateRisk | 838 | 3 | 2 |
 | tools/android-permission-audit.mjs | readFlag | 79 | 3 | 2 |
 | tools/apk-version-check.mjs | parseManifestVersion | 58 | 3 | 2 |
 | tools/apk-version-check.mjs | readFlag | 206 | 3 | 2 |
@@ -793,8 +793,11 @@
 | src/convert.js | (anonymous) | 201 | 2 | 1 |
 | src/docx.js | docxCollapseWs | 30 | 2 | 1 |
 | src/docx.js | ommlChildren | 55 | 2 | 1 |
+| src/docx.js | ommlRad | 70 | 2 | 1 |
+| src/docx.js | ommlConcat | 102 | 2 | 1 |
+| src/docx.js | isWordRun | 151 | 2 | 1 |
 | src/docx.js | (anonymous) | 156 | 2 | 1 |
-| src/docx.js | normalizeDstrikeXml | 256 | 2 | 1 |
+| src/docx.js | normalizeDstrikeXml | 258 | 2 | 1 |
 | src/gfm-table.js | (anonymous) | 4 | 2 | 1 |
 | src/history-store.js | asString | 22 | 2 | 1 |
 | src/history-store.js | defaultMime | 30 | 2 | 1 |
@@ -898,9 +901,9 @@
 | src/ui/save.js | joinBatchNote | 107 | 2 | 1 |
 | src/ui/save.js | flashButtonFail | 192 | 2 | 1 |
 | src/ui/save.js | writeZipOutput | 198 | 2 | 1 |
-| src/ui/save.js | setEmbedMaxBytes | 258 | 2 | 1 |
-| src/ui/save.js | bytesToB64 | 259 | 2 | 1 |
-| src/ui/save.js | (anonymous) | 294 | 2 | 1 |
+| src/ui/save.js | setEmbedMaxBytes | 263 | 2 | 1 |
+| src/ui/save.js | bytesToB64 | 264 | 2 | 1 |
+| src/ui/save.js | (anonymous) | 299 | 2 | 1 |
 | src/ui/shell.js | (anonymous) | 20 | 2 | 1 |
 | src/ui/shell.js | back | 24 | 2 | 1 |
 | src/ui/shell.js | paintSaveLocation | 31 | 2 | 1 |
@@ -930,7 +933,9 @@
 | src/xlsx.js | inRange | 312 | 2 | 1 |
 | src/xlsx.js | isoDateOnly | 436 | 2 | 1 |
 | src/xlsx.js | truncationMessage | 614 | 2 | 1 |
-| src/xlsx.js | takeDimension | 736 | 2 | 1 |
+| src/xlsx.js | pull | 710 | 2 | 1 |
+| src/xlsx.js | fallbackXml | 720 | 2 | 1 |
+| src/xlsx.js | takeDimension | 764 | 2 | 1 |
 | tools/android-guard-selftest.mjs | ok | 30 | 2 | 1 |
 | tools/android-permission-audit.mjs | parseUsesPermissions | 23 | 2 | 1 |
 | tools/android-permission-audit.mjs | (anonymous) | 46 | 2 | 1 |
@@ -1012,13 +1017,14 @@
 | src/convert.js | (anonymous) | 219 | 1 | 0 |
 | src/convert.js | (anonymous) | 230 | 1 | 0 |
 | src/convert.js | (anonymous) | 232 | 1 | 0 |
+| src/docx.js | ommlFracTex | 58 | 1 | 0 |
+| src/docx.js | (anonymous) | 82 | 1 | 0 |
 | src/docx.js | (anonymous) | 86 | 1 | 0 |
-| src/docx.js | (anonymous) | 90 | 1 | 0 |
-| src/docx.js | (anonymous) | 91 | 1 | 0 |
-| src/docx.js | (anonymous) | 92 | 1 | 0 |
-| src/docx.js | (anonymous) | 93 | 1 | 0 |
-| src/docx.js | ommlPlaceholderRun | 200 | 1 | 0 |
-| src/docx.js | convertImage | 355 | 1 | 0 |
+| src/docx.js | (anonymous) | 87 | 1 | 0 |
+| src/docx.js | (anonymous) | 88 | 1 | 0 |
+| src/docx.js | (anonymous) | 89 | 1 | 0 |
+| src/docx.js | ommlPlaceholderRun | 202 | 1 | 0 |
+| src/docx.js | convertImage | 356 | 1 | 0 |
 | src/gfm-table.js | (anonymous) | 3 | 1 | 0 |
 | src/gfm-table.js | (anonymous) | 10 | 1 | 0 |
 | src/history-store.js | emptyState | 18 | 1 | 0 |
@@ -1269,11 +1275,11 @@
 | src/ui/save.js | downloadMarkdown | 68 | 1 | 0 |
 | src/ui/save.js | consumeRecordSkipNote | 102 | 1 | 0 |
 | src/ui/save.js | (anonymous) | 196 | 1 | 0 |
-| src/ui/save.js | getEmbedMaxBytes | 257 | 1 | 0 |
-| src/ui/save.js | escAssetName | 268 | 1 | 0 |
-| src/ui/save.js | downloadMdEmbedded | 299 | 1 | 0 |
-| src/ui/save.js | unsupportedFormat | 302 | 1 | 0 |
-| src/ui/save.js | (anonymous) | 303 | 1 | 0 |
+| src/ui/save.js | getEmbedMaxBytes | 262 | 1 | 0 |
+| src/ui/save.js | escAssetName | 273 | 1 | 0 |
+| src/ui/save.js | downloadMdEmbedded | 304 | 1 | 0 |
+| src/ui/save.js | unsupportedFormat | 307 | 1 | 0 |
+| src/ui/save.js | (anonymous) | 308 | 1 | 0 |
 | src/ui/shell.js | (anonymous) | 17 | 1 | 0 |
 | src/ui/shell.js | (anonymous) | 17 | 1 | 0 |
 | src/ui/shell.js | (anonymous) | 18 | 1 | 0 |
@@ -1336,12 +1342,15 @@
 | src/xlsx.js | isDateStyle | 498 | 1 | 0 |
 | src/xlsx.js | (anonymous) | 610 | 1 | 0 |
 | src/xlsx.js | (anonymous) | 637 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 705 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 857 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 861 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 867 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 869 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 869 | 1 | 0 |
+| src/xlsx.js | start | 707 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 708 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 722 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 732 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 882 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 886 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 892 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 894 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 894 | 1 | 0 |
 | tools/android-guard-selftest.mjs | mkApk | 38 | 1 | 0 |
 | tools/android-guard-selftest.mjs | manifestXml | 124 | 1 | 0 |
 | tools/android-guard-selftest.mjs | (anonymous) | 126 | 1 | 0 |

@@ -50,8 +50,8 @@ async function tesseractConvert(file, buf) {
   }
   // 直接传图和 PDF 扫描页都可能被识别成逐字空格，PDF 文本层的排版空格则要保留。
   const warnings = ocrWarnings(best.text, best.conf);
-  const issues = best.text ? [] : [{ code: 'ocr.empty', message: warnings[0] }];
-  return { markdown: best.text, warnings, issues, backend: 'tesseract' };
+  if (!best.text) throw new Error(warnings[0]);
+  return { markdown: best.text, warnings, backend: 'tesseract' };
 }
 
 async function ocrOnce(worker, blob) {

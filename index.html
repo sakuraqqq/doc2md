@@ -2620,40 +2620,36 @@
   function ommlChildren(el2, parts, df) {
     for (const c of Array.from(el2.children)) ommlParts(c, parts, df);
   }
-  function ommlFracTex(el2) {
-    const num = ommlChild(el2, "num"), den = ommlChild(el2, "den");
-    return "\\frac{" + (num ? ommlConcat(num) : "") + "}{" + (den ? ommlConcat(den) : "") + "}";
+  function ommlFracTex(el2, df) {
+    const num = ommlConcat(ommlChild(el2, "num"), df);
+    const den = ommlConcat(ommlChild(el2, "den"), df);
+    return "\\frac{" + num + "}{" + den + "}";
   }
-  function ommlScript(el2, parts, subName, supName) {
-    const base = ommlChild(el2, "e");
-    const sub = subName ? ommlChild(el2, subName) : null;
-    const sup = supName ? ommlChild(el2, supName) : null;
-    let out = base ? ommlConcat(base) : "";
-    if (subName) out += "_{" + (sub ? ommlConcat(sub) : "") + "}";
-    if (supName) out += "^{" + (sup ? ommlConcat(sup) : "") + "}";
+  function ommlScript(el2, parts, df, subName, supName) {
+    let out = ommlConcat(ommlChild(el2, "e"), df);
+    if (subName) out += "_{" + ommlConcat(ommlChild(el2, subName), df) + "}";
+    if (supName) out += "^{" + ommlConcat(ommlChild(el2, supName), df) + "}";
     parts.push(out);
   }
-  function ommlRad(el2, parts) {
-    const deg = ommlChild(el2, "deg"), e = ommlChild(el2, "e");
-    const d = deg ? ommlConcat(deg) : "";
-    const baseT = e ? ommlConcat(e) : "";
+  function ommlRad(el2, parts, df) {
+    const d = ommlConcat(ommlChild(el2, "deg"), df);
+    const baseT = ommlConcat(ommlChild(el2, "e"), df);
     parts.push(d !== "" ? "\\sqrt[" + d + "]{" + baseT + "}" : "\\sqrt{" + baseT + "}");
   }
   function ommlDelim(el2, parts, df) {
     const lc = el2.getAttribute("m:begChr") || el2.getAttribute("begChr") || "(";
     const rc = el2.getAttribute("m:endChr") || el2.getAttribute("endChr") || ")";
-    const inner = ommlChild(el2, "e");
-    parts.push(lc + (inner ? ommlConcat(inner, df) : "") + rc);
+    parts.push(lc + ommlConcat(ommlChild(el2, "e"), df) + rc);
   }
   var OMML_HANDLERS = /* @__PURE__ */ new Map([
     ["t", (el2, parts) => parts.push(texText(el2.textContent))],
     ["r", ommlChildren],
     ["oMath", ommlChildren],
     ["oMathPara", ommlChildren],
-    ["f", (el2, parts) => parts.push(ommlFracTex(el2))],
-    ["sSup", (el2, parts) => ommlScript(el2, parts, null, "sup")],
-    ["sSub", (el2, parts) => ommlScript(el2, parts, "sub", null)],
-    ["sSubSup", (el2, parts) => ommlScript(el2, parts, "sub", "sup")],
+    ["f", (el2, parts, df) => parts.push(ommlFracTex(el2, df))],
+    ["sSup", (el2, parts, df) => ommlScript(el2, parts, df, null, "sup")],
+    ["sSub", (el2, parts, df) => ommlScript(el2, parts, df, "sub", null)],
+    ["sSubSup", (el2, parts, df) => ommlScript(el2, parts, df, "sub", "sup")],
     ["rad", ommlRad],
     ["d", ommlDelim]
   ]);
@@ -2667,16 +2663,14 @@
     const raw = texText(el2.textContent || "").replace(/\s+/g, " ").trim();
     if (raw !== "") {
       parts.push(raw);
-      if (df) {
-        df.degraded = true;
-      }
+      df.degraded = true;
       return;
     }
-    for (const c of Array.from(el2.children)) ommlParts(c, parts, df);
+    ommlChildren(el2, parts, df);
   }
   function ommlConcat(node, df) {
     const parts = [];
-    for (const c of Array.from(node.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df || null);
+    if (node) ommlChildren(node, parts, df);
     return parts.join("");
   }
   function docxParseDoc(docXml) {
@@ -2702,38 +2696,45 @@
       target.removeAttribute("title");
     }
   }
-  function isRightFloat(shape) {
+  function floatStyle(shape) {
     const style = /* @__PURE__ */ new Map();
     for (const field of (shape.getAttribute("style") || "").toLowerCase().split(";")) {
       const [key, value] = field.split(":");
       if (value) style.set(key.trim(), value.trim());
     }
-    if (style.get("position") !== "absolute") return false;
+    return style;
+  }
+  function isRightFloat(style) {
     const align = style.get("mso-position-horizontal");
     if (align && align !== "absolute") return align === "right";
     const offset = style.get("margin-left") || style.get("left") || "";
     return /^\+?\d+(?:\.\d+)?(?:pt|px|cm|mm|in)$/.test(offset) && parseFloat(offset) > 0;
   }
+  function isWordRun(run) {
+    return run?.namespaceURI === W_NS && run.localName === "r";
+  }
   function runContent(run) {
-    if (run?.namespaceURI !== W_NS || run.localName !== "r") return null;
+    if (!isWordRun(run)) return null;
     const items = Array.from(run.children).filter((el2) => el2.namespaceURI !== W_NS || el2.localName !== "rPr");
     return items.length === 1 && items[0].namespaceURI === W_NS ? items[0] : null;
   }
-  function placeFloat(shape) {
+  function placeFloat(shape, style) {
     const wrapper = shape.parentElement;
     const run = wrapper.parentElement;
-    if (runContent(run) !== wrapper || run.parentElement?.localName !== "p") return;
-    if (wrapper.getElementsByTagNameNS(VML_NS, "shape").length !== 1) return;
-    if (run.closest("tbl, txbxContent")) return;
-    const lead = run.nextElementSibling;
-    const text = runContent(lead);
-    if (text?.localName !== "t" || !text.textContent.trim()) return;
+    if (!isWordRun(run) || run.parentElement?.localName !== "p") return;
+    if (wrapper.getElementsByTagNameNS(VML_NS, "shape").length !== 1 || run.closest("tbl, txbxContent")) return;
+    const standalone = runContent(run) === wrapper;
     if (wrapper.localName === "pict") {
       const object = run.ownerDocument.createElementNS(W_NS, "w:object");
       object.append(...Array.from(wrapper.childNodes));
       run.replaceChild(object, wrapper);
     }
-    lead.after(run);
+    if (standalone && isRightFloat(style)) moveAfterLead(run);
+  }
+  function moveAfterLead(run) {
+    const lead = run.nextElementSibling;
+    const text = runContent(lead);
+    if (text?.localName === "t" && text.textContent.trim()) lead.after(run);
   }
   function positionFloats(doc) {
     for (const shape of Array.from(doc.getElementsByTagNameNS(VML_NS, "shape"))) {
@@ -2741,7 +2742,8 @@
       if (!["object", "pict"].includes(shape.parentElement.localName)) continue;
       if (shape.getElementsByTagNameNS(VML_NS, "imagedata").length !== 1) continue;
       if (shape.getElementsByTagNameNS(VML_NS, "textbox").length) continue;
-      if (isRightFloat(shape)) placeFloat(shape);
+      const style = floatStyle(shape);
+      if (style.get("position") === "absolute") placeFloat(shape, style);
     }
   }
   function ommlEnclosingPara(om) {
@@ -2753,9 +2755,7 @@
   }
   function ommlMathEntry(o) {
     const df = { degraded: false };
-    const parts = [];
-    for (const c of Array.from(o.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df);
-    const latex = parts.join("").trim();
+    const latex = ommlConcat(o, df).trim();
     const rawText = texText(o.textContent || "").replace(/\s+/g, " ").trim();
     return { latex, rawText, degraded: df.degraded || latex === "" && rawText !== "" };
   }
@@ -3020,14 +3020,14 @@
     if (sheets.length === 0) throw new Error("workbook.xml \u65E0 sheet \u5B9A\u4E49\uFF0C\u56DE\u9000\u5E93\u89E3\u6790");
     return sheets;
   }
-  function parseRelsMap(relText) {
+  function parseRelsMap(relText, allowSingleQuotes = false) {
     const map = /* @__PURE__ */ new Map();
     const relRe = /<Relationship\s[^>]*>/g;
     let rm;
     while (rm = relRe.exec(relText)) {
       const tag = rm[0];
-      const idM = /Id\s*=\s*"([^"]*)"/.exec(tag);
-      const tgM = /Target\s*=\s*"([^"]*)"/.exec(tag);
+      const idM = /Id\s*=\s*"([^"]*)"/.exec(tag) || allowSingleQuotes && /Id\s*=\s*'([^']*)'/.exec(tag);
+      const tgM = /Target\s*=\s*"([^"]*)"/.exec(tag) || allowSingleQuotes && /Target\s*=\s*'([^']*)'/.exec(tag);
       if (idM && tgM) map.set(idM[1], tgM[1]);
     }
     return map;
@@ -3503,7 +3503,7 @@ ${xlsxRowsToMd(sheet.rows)}`);
       throw new Error("\u6587\u4EF6\u5DF2\u635F\u574F\u6216\u4E0D\u662F\u6709\u6548\u7684 Excel \u6587\u6863\uFF08zip/\u89E3\u6790\u5931\u8D25\uFF09\uFF0C\u8BF7\u7528 Excel/WPS \u53E6\u5B58\u540E\u91CD\u8BD5");
     }
   }
-  var SHEET_NAME_RE = /name\s*=\s*["']([^"']*)["']/;
+  var SHEET_NAME_RE = /\sname\s*=\s*(["'])(.*?)\1/;
   var SHEET_RID_RE = /r:id\s*=\s*["']([^"']*)["']/;
   function parseSheetTagsLoose(wbText) {
     const out = [];
@@ -3513,17 +3513,39 @@ ${xlsxRowsToMd(sheet.rows)}`);
       const nm = SHEET_NAME_RE.exec(m[0]);
       if (!nm) continue;
       const rid = SHEET_RID_RE.exec(m[0]);
-      out.push({ name: decodeXml(nm[1]), rid: rid ? rid[1] : "" });
+      out.push({ name: decodeXml(nm[2]), rid: rid ? rid[1] : "" });
     }
     return out;
   }
+  function fallbackStream(buf, name) {
+    const meta = zipEntryMeta(buf, name);
+    if (meta?.method !== 8 || typeof DecompressionStream !== "undefined") return entryStream(buf, meta);
+    let pos = meta.start;
+    const end = pos + meta.compSize;
+    let inflater;
+    return new ReadableStream({
+      start(controller) {
+        inflater = new window.fflate.Inflate((chunk) => controller.enqueue(chunk));
+      },
+      pull(controller) {
+        const next = Math.min(pos + 4096, end);
+        inflater.push(buf.subarray(pos, next), next === end);
+        pos = next;
+        if (pos === end) controller.close();
+      }
+    }, { highWaterMark: 0 });
+  }
+  async function fallbackXml(buf, name) {
+    const stream = fallbackStream(buf, name);
+    return stream ? new Response(stream).text().catch(() => null) : null;
+  }
   async function xlsxFallbackSheets(buf) {
-    const wb = await zipEntry(buf, "xl/workbook.xml");
+    const wb = await fallbackXml(buf, "xl/workbook.xml");
     if (!wb) return [];
-    const sheets = parseSheetTagsLoose(new TextDecoder().decode(wb.data));
+    const sheets = parseSheetTagsLoose(wb);
     if (sheets.length === 0) return [];
-    const rels = await zipEntry(buf, "xl/_rels/workbook.xml.rels");
-    const ridToTarget = rels ? parseRelsMap(new TextDecoder().decode(rels.data)) : /* @__PURE__ */ new Map();
+    const rels = await fallbackXml(buf, "xl/_rels/workbook.xml.rels");
+    const ridToTarget = rels ? parseRelsMap(rels, true) : /* @__PURE__ */ new Map();
     return sheets.map((s) => ({ name: s.name, target: normalizeSheetTarget(ridToTarget.get(s.rid)) }));
   }
   function dimCorner(text) {
@@ -3542,25 +3564,26 @@ ${xlsxRowsToMd(sheet.rows)}`);
   }
   function rowColCount(body) {
     if (!body) return 0;
-    const { cells } = parseRowCells(body, -1);
-    let max = cells.length;
-    for (const c of cells) {
-      const col = colIndexOfRef(c.r || "");
-      if (col >= 0 && col + 1 > max) max = col + 1;
+    let count = 0, right = 0;
+    for (const [tag] of body.matchAll(/<c(?=[\s/>])[^>]*>/g)) {
+      count++;
+      const ref = /\sr\s*=\s*["']([^"']*)["']/.exec(tag);
+      if (ref) right = Math.max(right, colIndexOfRef(ref[1]) + 1);
     }
-    return max;
+    return Math.max(count, right);
   }
   function takeDimension(text, probe) {
-    const m = /<dimension\s[^>]*ref\s*=\s*"([^"]*)"/.exec(text);
+    const m = /<dimension\s[^>]*\bref\s*=\s*["']([^"']*)["']/.exec(text);
     if (!m) return false;
     probe.declared = parseDimensionRef(m[1]);
     return true;
   }
   var DIM_SCAN_BYTES = 256 * 1024;
   async function readDeclaredArea(p, probe) {
-    while (p.bytes < DIM_SCAN_BYTES) {
-      if (takeDimension(p.pending, probe) || p.pending.includes("<sheetData")) return;
-      if (!await p.more()) return;
+    while (true) {
+      const head = p.pending.slice(0, DIM_SCAN_BYTES);
+      if (takeDimension(head, probe) || head.includes("<sheetData")) return;
+      if (p.bytes >= DIM_SCAN_BYTES || !await p.more()) return;
     }
   }
   async function pullRowUnit(p) {
@@ -3572,8 +3595,7 @@ ${xlsxRowsToMd(sheet.rows)}`);
     }
   }
   async function probeSheetArea(buf, target, rowLimit) {
-    const meta = zipEntryMeta(buf, target);
-    const stream = meta && entryStream(buf, meta);
+    const stream = fallbackStream(buf, target);
     if (!stream) return null;
     const p = textPuller(stream);
     const probe = { declared: null, cols: 0, rows: 0 };
@@ -3610,27 +3632,23 @@ ${xlsxRowsToMd(sheet.rows)}`);
     return head + `\u8868\u9AD8\uFF08${d.rows} \u884C\uFF09\u5C0F\u4E8E\u5B9E\u9645\u6570\u636E\uFF08${probe.rows} \u884C\uFF09\u2014\u2014 \u901A\u7528\u89E3\u6790\u6309\u58F0\u660E\u9AD8\u5EA6\u8F93\u51FA\uFF0C\u4E0B\u65B9 ${lostRows} \u884C\u5DF2\u88AB\u4E22\u5F03`;
   }
   async function stylesDateRisk(buf) {
-    const st = await zipEntry(buf, "xl/styles.xml");
-    if (!st) return false;
-    const xml = new TextDecoder().decode(st.data);
+    const xml = await fallbackXml(buf, "xl/styles.xml");
+    if (xml === null) return false;
     return !(xml.includes("<cellXfs") && xml.includes("</cellXfs>"));
   }
   async function xlsxDegradeWarnings(buf, sheets) {
     const out = [];
     const issues = [];
-    const noStream = typeof DecompressionStream === "undefined";
-    if (noStream) {
+    if (typeof DecompressionStream === "undefined") {
       out.push("\u5F53\u524D\u6D4F\u89C8\u5668\u4E0D\u652F\u6301\u6D41\u5F0F\u89E3\u6790\uFF08\u7F3A\u5C11 DecompressionStream\uFF09\uFF1A\u5DF2\u56DE\u9000\u901A\u7528\u89E3\u6790\uFF0C\u5927\u6587\u4EF6\u4F1A\u660E\u663E\u66F4\u6162\u3001\u5360\u7528\u5185\u5B58\u66F4\u591A");
     }
     if (await stylesDateRisk(buf)) {
       out.push("\u8BE5\u6587\u4EF6\u7684\u6837\u5F0F\u8868\uFF08xl/styles.xml\uFF09\u7F3A <cellXfs>\uFF1A\u65E5\u671F\u5355\u5143\u683C\u53EF\u80FD\u6309\u5E8F\u5217\u53F7\u663E\u793A\uFF08\u5982 45678 \u800C\u4E0D\u662F\u65E5\u671F\uFF09");
     }
-    if (!noStream) {
-      for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
-        if (!s.target) continue;
-        const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT), issues);
-        if (w) out.push(w);
-      }
+    for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
+      if (!s.target) continue;
+      const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT), issues);
+      if (w) out.push(w);
     }
     return { warnings: out, issues };
   }
@@ -4711,6 +4729,11 @@ ${xlsxRowsToMd(kept)}`);
   async function persistZip(text, fileName, assets, opts = {}) {
     const nativePlugin2 = isNativeRuntime() ? nativeBinaryPlugin() : null;
     if (isNativeRuntime() && !nativePlugin2) return { how: "blocked-zip", failedAssets: [] };
+    if (opts.fallbackReason) {
+      const msg = opts.fallbackReason + "\uFF0C\u5DF2\u81EA\u52A8\u6539\u7528 zip \u4E0B\u8F7D\uFF08.md + \u56FE\u7247\uFF09";
+      setStatus(msg, false, "warn");
+      showToast(msg, false, "warn");
+    }
     const failedAssets = [];
     const out = await buildZipBytes(text, fileName, assets, failedAssets);
     if (opts.strictAssets && failedAssets.length) return { how: "failed", failedAssets };
@@ -4810,12 +4833,9 @@ ${xlsxRowsToMd(kept)}`);
     return row?.result?.meta?.integrity?.issues.find((item) => item.code === "image.unsupported")?.format;
   }
   async function fallbackZip(text, fileName, assets, reason) {
-    const msg = reason + "\uFF0C\u5DF2\u81EA\u52A8\u6539\u7528 zip \u4E0B\u8F7D\uFF08.md + \u56FE\u7247\uFF09";
-    setStatus(msg, false, "warn");
-    showToast(msg, false, "warn");
     try {
-      const { how } = await persistZip(text, fileName, assets, { strictAssets: true });
-      if (how === "blocked-zip") nativeNotice(reason + "\uFF0C" + NATIVE_LIMIT.zip, true);
+      const { how } = await persistZip(text, fileName, assets, { strictAssets: true, fallbackReason: reason });
+      if (how === "blocked-zip") nativeNotice(reason + "\uFF0C\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u4F7F\u7528\u652F\u6301 ZIP \u7684\u7248\u672C\u91CD\u8BD5", true);
       else if (how === "failed") nativeNotice("\u56FE\u7247\u8BFB\u53D6\u5931\u8D25\uFF0C\u672A\u4FDD\u5B58 zip", true);
       else if (how === "native") nativeNotice(reason + "\uFF0C\u5DF2\u6539\u7528 zip \u4FDD\u5B58");
     } catch (e) {
@@ -8242,8 +8262,8 @@ ${p.text}
       if (ocrScore(retry) > ocrScore(best)) best = retry;
     }
     const warnings = ocrWarnings(best.text, best.conf);
-    const issues = best.text ? [] : [{ code: "ocr.empty", message: warnings[0] }];
-    return { markdown: best.text, warnings, issues, backend: "tesseract" };
+    if (!best.text) throw new Error(warnings[0]);
+    return { markdown: best.text, warnings, backend: "tesseract" };
   }
   async function ocrOnce(worker, blob) {
     const r = await worker.recognize(blob);

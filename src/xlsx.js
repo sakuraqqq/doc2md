@@ -124,14 +124,14 @@ function parseSheetTags(wbText) {
   if (sheets.length === 0) throw new Error('workbook.xml 无 sheet 定义，回退库解析');
   return sheets;
 }
-function parseRelsMap(relText) {
+function parseRelsMap(relText, allowSingleQuotes = false) {
   const map = new Map();
   const relRe = /<Relationship\s[^>]*>/g;
   let rm;
   while ((rm = relRe.exec(relText))) {
     const tag = rm[0];
-    const idM = /Id\s*=\s*"([^"]*)"/.exec(tag);
-    const tgM = /Target\s*=\s*"([^"]*)"/.exec(tag);
+    const idM = /Id\s*=\s*"([^"]*)"/.exec(tag) || (allowSingleQuotes && /Id\s*=\s*'([^']*)'/.exec(tag));
+    const tgM = /Target\s*=\s*"([^"]*)"/.exec(tag) || (allowSingleQuotes && /Target\s*=\s*'([^']*)'/.exec(tag));
     if (idM && tgM) map.set(idM[1], tgM[1]);
   }
   return map;
@@ -677,7 +677,7 @@ async function readSheetSafely(readXlsx, ab, name) {
 // 库按 dimension 声明的范围建表，超出范围的单元格可能丢失。
 // 仅在回退前探测表名、行列损失和日期风险。未探测到的项可能缺少提示，读流异常会向上抛出，阻断库调用。
 
-const SHEET_NAME_RE = /name\s*=\s*["']([^"']*)["']/;
+const SHEET_NAME_RE = /\sname\s*=\s*(["'])(.*?)\1/;
 const SHEET_RID_RE = /r:id\s*=\s*["']([^"']*)["']/;
 
 /* 回退时尽量读出 name 和 r:id，缺 r:id 也保留表名。主路径仍只认双引号，
@@ -690,18 +690,45 @@ function parseSheetTagsLoose(wbText) {
     const nm = SHEET_NAME_RE.exec(m[0]);
     if (!nm) continue;
     const rid = SHEET_RID_RE.exec(m[0]);
-    out.push({ name: decodeXml(nm[1]), rid: rid ? rid[1] : '' });
+    out.push({ name: decodeXml(nm[2]), rid: rid ? rid[1] : '' });
   }
   return out;
 }
 
+// 只给库回退补读 XML，不改变主解析器的选择。缺少原生解压时，按需向
+// fflate 喂入压缩块，探测读满行数即可取消，不再为诊断展开整张工作表。
+function fallbackStream(buf, name) {
+  const meta = zipEntryMeta(buf, name);
+  if (meta?.method !== 8 || typeof DecompressionStream !== 'undefined') return entryStream(buf, meta);
+  let pos = meta.start;
+  const end = pos + meta.compSize;
+  let inflater;
+  return new ReadableStream({
+    start(controller) {
+      inflater = new window.fflate.Inflate(chunk => controller.enqueue(chunk));
+    },
+    pull(controller) {
+      const next = Math.min(pos + 4096, end);
+      inflater.push(buf.subarray(pos, next), next === end);
+      pos = next;
+      if (pos === end) controller.close();
+    },
+  }, { highWaterMark: 0 });
+}
+
+// 只有工作簿、关系和样式按小条目读完，工作表交给 probeSheetArea 逐块读。
+async function fallbackXml(buf, name) {
+  const stream = fallbackStream(buf, name);
+  return stream ? new Response(stream).text().catch(() => null) : null;
+}
+
 async function xlsxFallbackSheets(buf) {
-  const wb = await zipEntry(buf, 'xl/workbook.xml');
+  const wb = await fallbackXml(buf, 'xl/workbook.xml');
   if (!wb) return [];
-  const sheets = parseSheetTagsLoose(new TextDecoder().decode(wb.data));
+  const sheets = parseSheetTagsLoose(wb);
   if (sheets.length === 0) return [];
-  const rels = await zipEntry(buf, 'xl/_rels/workbook.xml.rels');
-  const ridToTarget = rels ? parseRelsMap(new TextDecoder().decode(rels.data)) : new Map();
+  const rels = await fallbackXml(buf, 'xl/_rels/workbook.xml.rels');
+  const ridToTarget = rels ? parseRelsMap(rels, true) : new Map();
   return sheets.map((s) => ({ name: s.name, target: normalizeSheetTarget(ridToTarget.get(s.rid)) }));
 }
 
@@ -724,17 +751,18 @@ function parseDimensionRef(ref) {
 // 单元格可能跳列或缺少列标。行宽取单元格数量和最右有效列号（从 1 起）中的较大值。
 function rowColCount(body) {
   if (!body) return 0;
-  const { cells } = parseRowCells(body, -1);
-  let max = cells.length;
-  for (const c of cells) {
-    const col = colIndexOfRef(c.r || '');
-    if (col >= 0 && col + 1 > max) max = col + 1;
+  // 这里只需要坐标，无需解析单元格内容。回退库能读两种属性引号。
+  let count = 0, right = 0;
+  for (const [tag] of body.matchAll(/<c(?=[\s/>])[^>]*>/g)) {
+    count++;
+    const ref = /\sr\s*=\s*["']([^"']*)["']/.exec(tag);
+    if (ref) right = Math.max(right, colIndexOfRef(ref[1]) + 1);
   }
-  return max;
+  return Math.max(count, right);
 }
 
 function takeDimension(text, probe) {
-  const m = /<dimension\s[^>]*ref\s*=\s*"([^"]*)"/.exec(text);
+  const m = /<dimension\s[^>]*\bref\s*=\s*["']([^"']*)["']/.exec(text);
   if (!m) return false;
   probe.declared = parseDimensionRef(m[1]);
   return true;
@@ -744,9 +772,11 @@ function takeDimension(text, probe) {
 // 限制向前探测的字节数，避免缺失 sheetData 的文件被全部读入。
 const DIM_SCAN_BYTES = 256 * 1024;
 async function readDeclaredArea(p, probe) {
-  while (p.bytes < DIM_SCAN_BYTES) {
-    if (takeDimension(p.pending, probe) || p.pending.includes('<sheetData')) return;
-    if (!(await p.more())) return;
+  while (true) {
+    // 单个解压块可能超过探测上限，先检查已读到的表头，再决定是否拉下一块。
+    const head = p.pending.slice(0, DIM_SCAN_BYTES);
+    if (takeDimension(head, probe) || head.includes('<sheetData')) return;
+    if (p.bytes >= DIM_SCAN_BYTES || !(await p.more())) return;
   }
 }
 
@@ -761,8 +791,7 @@ async function pullRowUnit(p) {
 
 // 对比表头声明和已扫描行的实际范围，只检查本次导出可能涉及的行。
 async function probeSheetArea(buf, target, rowLimit) {
-  const meta = zipEntryMeta(buf, target);
-  const stream = meta && entryStream(buf, meta);
+  const stream = fallbackStream(buf, target);
   if (!stream) return null;
   const p = textPuller(stream);
   const probe = { declared: null, cols: 0, rows: 0 };
@@ -807,28 +836,24 @@ function describeAreaLoss(head, probe, d, lostCols, lostRows) {
 // styles.xml 存在但 cellXfs 的起始或结束标记缺少任意一个时，日期可能按序列号输出。
 // 检查结果用于生成日期风险提示。
 async function stylesDateRisk(buf) {
-  const st = await zipEntry(buf, 'xl/styles.xml');
-  if (!st) return false;
-  const xml = new TextDecoder().decode(st.data);
+  const xml = await fallbackXml(buf, 'xl/styles.xml');
+  if (xml === null) return false;
   return !(xml.includes('<cellXfs') && xml.includes('</cellXfs>'));
 }
 
 async function xlsxDegradeWarnings(buf, sheets) {
   const out = [];
   const issues = [];
-  const noStream = typeof DecompressionStream === 'undefined';
-  if (noStream) {
+  if (typeof DecompressionStream === 'undefined') {
     out.push('当前浏览器不支持流式解析（缺少 DecompressionStream）：已回退通用解析，大文件会明显更慢、占用内存更多');
   }
   if (await stylesDateRisk(buf)) {
     out.push('该文件的样式表（xl/styles.xml）缺 <cellXfs>：日期单元格可能按序列号显示（如 45678 而不是日期）');
   }
-  if (!noStream) {
-    for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
-      if (!s.target) continue;
-      const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT), issues);
-      if (w) out.push(w);
-    }
+  for (const s of sheets.slice(0, XLSX_SHEET_LIMIT)) {
+    if (!s.target) continue;
+    const w = areaLossWarning(s.name, await probeSheetArea(buf, s.target, XLSX_ROW_LIMIT), issues);
+    if (w) out.push(w);
   }
   return { warnings: out, issues };
 }

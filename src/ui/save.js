@@ -207,6 +207,11 @@ async function writeZipOutput(nativePlugin, out, haptic) {
 async function persistZip(text, fileName, assets, opts = {}) {
   const nativePlugin = isNativeRuntime() ? nativeBinaryPlugin() : null;
   if (isNativeRuntime() && !nativePlugin) return { how: 'blocked-zip', failedAssets: [] };
+  if (opts.fallbackReason) {
+    const msg = opts.fallbackReason + '，已自动改用 zip 下载（.md + 图片）';
+    setStatus(msg, false, 'warn');
+    showToast(msg, false, 'warn');
+  }
   const failedAssets = [];
   const out = await buildZipBytes(text, fileName, assets, failedAssets);
   if (opts.strictAssets && failedAssets.length) return { how: 'failed', failedAssets };
@@ -303,12 +308,9 @@ function unsupportedFormat(row) {
   return row?.result?.meta?.integrity?.issues.find(item => item.code === 'image.unsupported')?.format;
 }
 async function fallbackZip(text, fileName, assets, reason) {
-  const msg = reason + '，已自动改用 zip 下载（.md + 图片）';
-  setStatus(msg, false, 'warn');
-  showToast(msg, false, 'warn');
   try {
-    const { how } = await persistZip(text, fileName, assets, { strictAssets: true });
-    if (how === 'blocked-zip') nativeNotice(reason + '，' + NATIVE_LIMIT.zip, true);
+    const { how } = await persistZip(text, fileName, assets, { strictAssets: true, fallbackReason: reason });
+    if (how === 'blocked-zip') nativeNotice(reason + '，保存失败：本机未提供 zip 写入能力，请使用支持 ZIP 的版本重试', true);
     else if (how === 'failed') nativeNotice('图片读取失败，未保存 zip', true);
     else if (how === 'native') nativeNotice(reason + '，已改用 zip 保存');
   } catch (e) {

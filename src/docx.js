@@ -55,42 +55,38 @@ function ommlChild(el, local) {
 function ommlChildren(el, parts, df) {
   for (const c of Array.from(el.children)) ommlParts(c, parts, df);
 }
-function ommlFracTex(el) {
-  const num = ommlChild(el, 'num'), den = ommlChild(el, 'den');
-  return '\\frac{' + (num ? ommlConcat(num) : '') + '}{' + (den ? ommlConcat(den) : '') + '}';
+function ommlFracTex(el, df) {
+  const num = ommlConcat(ommlChild(el, 'num'), df);
+  const den = ommlConcat(ommlChild(el, 'den'), df);
+  return '\\frac{' + num + '}{' + den + '}';
 }
 // 上下标只取 m:e 作为底数，缺失时留空。遍历整个元素会把上下标重复输出。
-function ommlScript(el, parts, subName, supName) {
-  const base = ommlChild(el, 'e');
-  const sub = subName ? ommlChild(el, subName) : null;
-  const sup = supName ? ommlChild(el, supName) : null;
-  let out = base ? ommlConcat(base) : '';
-  if (subName) out += '_{' + (sub ? ommlConcat(sub) : '') + '}';
-  if (supName) out += '^{' + (sup ? ommlConcat(sup) : '') + '}';
+function ommlScript(el, parts, df, subName, supName) {
+  let out = ommlConcat(ommlChild(el, 'e'), df);
+  if (subName) out += '_{' + ommlConcat(ommlChild(el, subName), df) + '}';
+  if (supName) out += '^{' + ommlConcat(ommlChild(el, supName), df) + '}';
   parts.push(out);
 }
-function ommlRad(el, parts) {
-  const deg = ommlChild(el, 'deg'), e = ommlChild(el, 'e');
-  const d = deg ? ommlConcat(deg) : '';
-  const baseT = e ? ommlConcat(e) : '';
+function ommlRad(el, parts, df) {
+  const d = ommlConcat(ommlChild(el, 'deg'), df);
+  const baseT = ommlConcat(ommlChild(el, 'e'), df);
   parts.push(d !== '' ? '\\sqrt[' + d + ']{' + baseT + '}' : '\\sqrt{' + baseT + '}');
 }
 // 定界符只渲染 m:e 中的内容，直接取整段文字会丢失嵌套分式的结构。
 function ommlDelim(el, parts, df) {
   const lc = el.getAttribute('m:begChr') || el.getAttribute('begChr') || '(';
   const rc = el.getAttribute('m:endChr') || el.getAttribute('endChr') || ')';
-  const inner = ommlChild(el, 'e');
-  parts.push(lc + (inner ? ommlConcat(inner, df) : '') + rc);
+  parts.push(lc + ommlConcat(ommlChild(el, 'e'), df) + rc);
 }
 const OMML_HANDLERS = new Map([
   ['t', (el, parts) => parts.push(texText(el.textContent))],
   ['r', ommlChildren],
   ['oMath', ommlChildren],
   ['oMathPara', ommlChildren],
-  ['f', (el, parts) => parts.push(ommlFracTex(el))],
-  ['sSup', (el, parts) => ommlScript(el, parts, null, 'sup')],
-  ['sSub', (el, parts) => ommlScript(el, parts, 'sub', null)],
-  ['sSubSup', (el, parts) => ommlScript(el, parts, 'sub', 'sup')],
+  ['f', (el, parts, df) => parts.push(ommlFracTex(el, df))],
+  ['sSup', (el, parts, df) => ommlScript(el, parts, df, null, 'sup')],
+  ['sSub', (el, parts, df) => ommlScript(el, parts, df, 'sub', null)],
+  ['sSubSup', (el, parts, df) => ommlScript(el, parts, df, 'sub', 'sup')],
   ['rad', ommlRad],
   ['d', ommlDelim],
 ]);
@@ -98,15 +94,14 @@ function ommlParts(el, parts, df) {
   const isOmml = el && el.nodeType === 1 && el.namespaceURI === OMML_NS;
   const handler = isOmml ? OMML_HANDLERS.get(el.localName) : undefined;
   if (handler) { handler(el, parts, df); return; }
-  // 未识别的结构有文本时保留文本，收到 df 才能向外层标记降级。
+  // 同一 oMath 的各层共享标志，多个子结构退回纯文本也只算一个公式。
   const raw = texText(el.textContent || '').replace(/\s+/g, ' ').trim();
-  if (raw !== '') { parts.push(raw); if (df) { df.degraded = true; } return; }
-  for (const c of Array.from(el.children)) ommlParts(c, parts, df);
+  if (raw !== '') { parts.push(raw); df.degraded = true; return; }
+  ommlChildren(el, parts, df);
 }
 function ommlConcat(node, df) {
   const parts = [];
-  // 定界符会传入 df，分式、根式和上下标不会。后几种结构内的公式退回纯文本时可能没有告警。
-  for (const c of Array.from(node.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df || null);
+  if (node) ommlChildren(node, parts, df);
   return parts.join('');
 }
 /* document.xml 解析失败时抛错，避免把错误页当文档处理。 */
@@ -137,41 +132,49 @@ function bindDrawingAlt(doc) {
   }
 }
 
-function isRightFloat(shape) {
+function floatStyle(shape) {
   const style = new Map();
   for (const field of (shape.getAttribute('style') || '').toLowerCase().split(';')) {
     const [key, value] = field.split(':');
     if (value) style.set(key.trim(), value.trim());
   }
-  if (style.get('position') !== 'absolute') return false;
+  return style;
+}
+function isRightFloat(style) {
   const align = style.get('mso-position-horizontal');
   if (align && align !== 'absolute') return align === 'right';
   const offset = style.get('margin-left') || style.get('left') || '';
   return /^\+?\d+(?:\.\d+)?(?:pt|px|cm|mm|in)$/.test(offset) && parseFloat(offset) > 0;
 }
 
-// 仅处理段落直属、内容单一的 run，不跨换行、字段、公式或其他图。
+// 只移动内容单一的 run，不跨换行、字段、公式或其他图。
+function isWordRun(run) {
+  return run?.namespaceURI === W_NS && run.localName === 'r';
+}
 function runContent(run) {
-  if (run?.namespaceURI !== W_NS || run.localName !== 'r') return null;
+  if (!isWordRun(run)) return null;
   const items = Array.from(run.children).filter(el => el.namespaceURI !== W_NS || el.localName !== 'rPr');
   return items.length === 1 && items[0].namespaceURI === W_NS ? items[0] : null;
 }
-function placeFloat(shape) {
+// mammoth 会把 pict 放在段末。绝对定位图先在副本中恢复源锚点，
+// 只有独立的右侧浮图才能移到紧邻文字后，其余绝对定位图保持原序。
+function placeFloat(shape, style) {
   const wrapper = shape.parentElement;
   const run = wrapper.parentElement;
-  if (runContent(run) !== wrapper || run.parentElement?.localName !== 'p') return;
-  if (wrapper.getElementsByTagNameNS(VML_NS, 'shape').length !== 1) return;
-  if (run.closest('tbl, txbxContent')) return;
-  const lead = run.nextElementSibling;
-  const text = runContent(lead);
-  if (text?.localName !== 't' || !text.textContent.trim()) return;
-  // object 直接按锚点读。pict 会被收集到段末，故仅把命中的 pict 按 object 读取。
+  if (!isWordRun(run) || run.parentElement?.localName !== 'p') return;
+  if (wrapper.getElementsByTagNameNS(VML_NS, 'shape').length !== 1 || run.closest('tbl, txbxContent')) return;
+  const standalone = runContent(run) === wrapper;
   if (wrapper.localName === 'pict') {
     const object = run.ownerDocument.createElementNS(W_NS, 'w:object');
     object.append(...Array.from(wrapper.childNodes));
     run.replaceChild(object, wrapper);
   }
-  lead.after(run);
+  if (standalone && isRightFloat(style)) moveAfterLead(run);
+}
+function moveAfterLead(run) {
+  const lead = run.nextElementSibling;
+  const text = runContent(lead);
+  if (text?.localName === 't' && text.textContent.trim()) lead.after(run);
 }
 function positionFloats(doc) {
   for (const shape of Array.from(doc.getElementsByTagNameNS(VML_NS, 'shape'))) {
@@ -179,7 +182,8 @@ function positionFloats(doc) {
     if (!['object', 'pict'].includes(shape.parentElement.localName)) continue;
     if (shape.getElementsByTagNameNS(VML_NS, 'imagedata').length !== 1) continue;
     if (shape.getElementsByTagNameNS(VML_NS, 'textbox').length) continue;
-    if (isRightFloat(shape)) placeFloat(shape);
+    const style = floatStyle(shape);
+    if (style.get('position') === 'absolute') placeFloat(shape, style);
   }
 }
 function ommlEnclosingPara(om) {
@@ -191,9 +195,7 @@ function ommlEnclosingPara(om) {
 }
 function ommlMathEntry(o) {
   const df = { degraded: false };
-  const parts = [];
-  for (const c of Array.from(o.childNodes)) if (c.nodeType === 1) ommlParts(c, parts, df);
-  const latex = parts.join('').trim();
+  const latex = ommlConcat(o, df).trim();
   const rawText = texText(o.textContent || '').replace(/\s+/g, ' ').trim();
   return { latex, rawText, degraded: df.degraded || (latex === '' && rawText !== '') };
 }
@@ -274,7 +276,6 @@ function docxParseForMd(docXml, { warnings, issues }) {
     if (para) para.parentNode.replaceChild(built.frag, para);
     else om.parentNode.replaceChild(built.frag, om);
   }
-  // 只汇总外层识别到降级的公式。
   if (degradedCount > 0) {
     warnings.push(degradedCount + ' 个复杂公式（积分/矩阵/求和等）已按纯文本保留（LaTeX 支持范围见 README）');
     issues.push({ code: 'docx.math', count: degradedCount, message: warnings.at(-1) });
