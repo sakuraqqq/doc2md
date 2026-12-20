@@ -15549,8 +15549,8 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     assert.equal(issue(narrow,'xlsx.rowsLost').count, 1);
     assert.equal(issue(narrow,'xlsx.rowsLost').sheet, 'S1');
   });
-  const makeSheet = (dim, cellXfs) => buildZip(Object.entries(g8Parts({ dim, cellXfs }))
-    .map(([name, xml]) => ({ name, data: Buffer.from(xml) })));
+  const zipSheet = parts => buildZip(Object.entries(parts).map(([name, xml]) => ({ name, data: Buffer.from(xml) })));
+  const makeSheet = (dim, cellXfs) => zipSheet(g8Parts({ dim, cellXfs }));
   const noStream = async fn => {
     await page.evaluate(() => { window.DecompressionStream = undefined; });
     try { await fn(); } finally { await open(); }
@@ -15572,6 +15572,26 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
       assert.equal(warnings.includes('cellXfs'), !cellXfs);
     }));
   }
+  await t.test('B142-A1 无流式探测接受 XML 单引号，表名内的撇号不截断', () => noStream(async () => {
+    const sheet = 'xl/worksheets/sheet1.xml';
+    const rels = 'xl/_rels/workbook.xml.rels';
+    const variants = [];
+    for (const key of ['dimension', 'rels', 'cells', 'name']) {
+      const parts = g8Parts({ dim: 'A1:C3', cellXfs: true });
+      if (key === 'dimension') parts[sheet] = parts[sheet].replace('ref="A1:C3"', "ref='A1:C3'");
+      if (key === 'rels') parts[rels] = parts[rels].replaceAll('"', "'");
+      if (key === 'cells') {
+        // 每行只剩 A–C 和 F，必须根据单元格坐标测量表宽。
+        parts[sheet] = parts[sheet].replace(/<c r="[DE]\d+">.*?<\/c>/g, '').replace(/<c r="(\w+)"/g, "<c r='$1'");
+      }
+      if (key === 'name') parts['xl/workbook.xml'] = parts['xl/workbook.xml'].replace('name="S1"', 'name="Q1\'s"');
+      const r = await convert(key + '.xlsx', zipSheet(parts));
+      const lost = r.meta.integrity?.issues.find(i => i.code === 'xlsx.columnsLost');
+      variants.push([key, r.error, r.meta.integrity?.status, lost?.sheet, lost?.count]);
+    }
+    assert.deepEqual(variants, ['dimension', 'rels', 'cells', 'name'].map(key =>
+      [key, undefined, 'partial', key === 'name' ? "Q1's" : 'S1', 3]));
+  }));
   await t.test('B142-A1 无流式回退探测表高，不误报完整或无声明的表', () => noStream(async () => {
     for (const dim of ['A1:F3', null]) {
       const r = await convert('wide.xlsx', makeSheet(dim, true));
