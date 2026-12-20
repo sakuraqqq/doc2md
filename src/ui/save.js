@@ -68,7 +68,7 @@ export function downloadMd(text, fileName) {
 export function downloadMarkdown(text, fileName, row) {
   return saveSingleMarkdown(text, fileName, MARKDOWN_MIME, row).catch(reportSaveError);
 }
-// 批量保存优先导出完整的单文件。图片不适合内嵌、超限或内嵌失败时改用 ZIP。
+// 批量保存和单件保真下载共用这套内嵌可行性检查。图片不适合内嵌、超限或内嵌失败时改用 ZIP。
 // 缺图或原生端不支持写 ZIP 时按该件失败处理，不留下缺图的文件，也不更新已保存内容。
 function canEmbedAssets(assets) {
   return assetsTotalBytes(assets) <= embedMaxBytes && assets.every(isEmbeddableAsset);
@@ -131,7 +131,7 @@ export async function saveAllArtifacts(items) {
   if (isNativeRuntime()) showToast(msg, counts.failed > 0);
   return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
 }
-// 显式下载 ZIP 沿用原有的缺图提示。自动回落使用严格模式，读图失败则不写出。
+
 /** 仅供旧式卡片内的按钮使用。同一卡片复用已有的 [data-asset-fail]。
  * 有操作行时将提示插在 .card-actions 前，否则追加到正文或卡片末尾。 */
 function assetFailSlot(card) {
@@ -146,8 +146,8 @@ function assetFailSlot(card) {
   else (body || card).appendChild(el);
   return el;
 }
-/** 按钮仍在 .card 内时才会更新或移除卡片提示。
- * 当前行外菜单在回调前已移除按钮，缺图时只能尝试更新状态栏。 */
+/** 显式下载 ZIP 允许跳过坏图并提示缺图。自动回落使用严格模式，读图失败则不写出。
+ * 按钮仍在 .card 内时才更新或移除卡片提示。行外菜单在回调前已移除按钮，缺图时只更新状态栏。 */
 function reportAssetFailures(btn, failed) {
   const card = btn && btn.closest ? btn.closest('.card') : null;
   const slot = card && card.querySelector('[data-asset-fail]');
@@ -203,7 +203,7 @@ async function writeZipOutput(nativePlugin, out, haptic) {
   anchorDownload(new Blob([out.z], { type: 'application/zip' }), out.name);
   return 'anchor';
 }
-/** 批量保存回退到 zip 时开启 strictAssets，缺图就不写出这个包。 */
+/** 自动回落到 ZIP 时开启 strictAssets，读图失败就不写出这个包。 */
 async function persistZip(text, fileName, assets, opts = {}) {
   const nativePlugin = isNativeRuntime() ? nativeBinaryPlugin() : null;
   if (isNativeRuntime() && !nativePlugin) return { how: 'blocked-zip', failedAssets: [] };
