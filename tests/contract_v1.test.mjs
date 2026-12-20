@@ -15389,25 +15389,41 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     const xml = p.data.toString().replace(/<w:body>[\s\S]*?<\/w:body>/, '<w:body>' + body + '</w:body>');
     return { name: p.name, data: Buffer.from(xml) };
   }));
+  const anchorCases = [
+    ['未知', 'width:24pt'], ['负偏移', 'margin-left:-1pt'], ['零偏移', 'margin-left:0pt'],
+    ['居中', 'mso-position-horizontal:center;margin-left:60pt'], ['百分比', 'margin-left:60%'],
+    ['靠左', 'mso-position-horizontal:left;margin-left:60pt'], ['隔行', 'margin-left:60pt', '<w:r><w:br/></w:r>'],
+    ['右侧', 'mso-position-horizontal:right', '', true], ['正偏移', 'margin-left:60pt', '', true],
+  ];
+  const anchorOrder = anchorCases.map(([label,,, move]) => (move ? label + '[图]' : '[图]' + label) + '尾');
+  const anchorMarkdown = async body => {
+    const r = await convert('anchors.docx', withBody(source, body));
+    assert.equal(issue(r, 'image.unsupported').count, anchorCases.length);
+    assert.equal(r.meta.assets.length, anchorCases.length);
+    r.meta.assets.forEach(a => assert.deepEqual(Buffer.from(a.bytes), expected(1)));
+    return r.markdown.trim().replace(/!\[[^\]]*\]\(assets\/[^)]+\)/g, '[图]');
+  };
   for (const tag of ['pict', 'object']) {
-    await t.test('B144 逐段核对绝对定位 w:' + tag + ' 的源锚点与前导文字', async () => {
-      const cases = [
-        ['未知', 'width:24pt'], ['负偏移', 'margin-left:-1pt'], ['零偏移', 'margin-left:0pt'],
-        ['居中', 'mso-position-horizontal:center;margin-left:60pt'], ['百分比', 'margin-left:60%'],
-        ['靠左', 'mso-position-horizontal:left;margin-left:60pt'], ['隔行', 'margin-left:60pt', '<w:r><w:br/></w:r>'],
-        ['右侧', 'mso-position-horizontal:right', '', true], ['正偏移', 'margin-left:60pt', '', true],
-      ];
-      const body = cases.map(([label, style, gap = ''], i) =>
-        '<w:p><w:r><w:' + tag + '><v:shape id="s' + i + '" style="position:absolute;' + style + '">' +
-        '<v:imagedata r:id="rId9"/></v:shape></w:' + tag + '></w:r>' + gap +
-        '<w:r><w:t>' + label + '</w:t></w:r><w:r><w:t>尾</w:t></w:r></w:p>').join('');
-      const r = await convert('anchors.docx', withBody(source, body));
-      const paragraphs = r.markdown.trim().split(/\n{2,}/).map(p =>
-        p.replace(/!\[[^\]]*\]\(assets\/[^)]+\)/g, '[图]').replace(/\s+/g, ''));
-      assert.deepEqual(paragraphs, cases.map(([label,,, move]) => (move ? label + '[图]' : '[图]' + label) + '尾'));
-      assert.equal(issue(r, 'image.unsupported').count, cases.length);
-      r.meta.assets.forEach(a => assert.deepEqual(Buffer.from(a.bytes), expected(1)));
+    const paras = anchorCases.map(([label, style, gap = ''], i) =>
+      '<w:p><w:r><w:' + tag + '><v:shape id="s' + i + '" style="position:absolute;' + style + '">' +
+      '<v:imagedata r:id="rId9"/></v:shape></w:' + tag + '></w:r>' + gap +
+      '<w:r><w:t>' + label + '</w:t></w:r><w:r><w:t>尾</w:t></w:r></w:p>');
+    const checkParagraphs = async body => {
+      const md = await anchorMarkdown(body);
+      assert.deepEqual(md.split(/\n{2,}/).map(p => p.replace(/\s+/g, '')), anchorOrder);
+    };
+    await t.test('B144 逐段核对绝对定位 w:' + tag + ' 的源锚点与前导文字', () => checkParagraphs(paras.join('')));
+    await t.test('B144 表格单元格内 w:' + tag + ' 逐段归位且不跨列', async () => {
+      const rows = paras.map((p, i) => '<w:tr><w:tc>' + p + '</w:tc><w:tc><w:p><w:r><w:t>邻列' +
+        i + '</w:t></w:r></w:p></w:tc></w:tr>');
+      const md = await anchorMarkdown('<w:tbl>' + rows.join('') + '</w:tbl>');
+      const wanted = anchorOrder.map((p, i) => '|' + p + '|邻列' + i + '|');
+      wanted.splice(1, 0, '|---|---|');
+      assert.deepEqual(md.split('\n').map(row => row.replace(/\s+/g, '')), wanted);
     });
+    await t.test('B144 文本框内 w:' + tag + ' 逐段归位且不拆段', () => checkParagraphs(
+      '<w:p><w:r><w:pict><v:shape id="box" style="position:absolute;margin-left:60pt"><v:textbox>' +
+      '<w:txbxContent>' + paras.join('') + '</w:txbxContent></v:textbox></v:shape></w:pict></w:r></w:p>'));
   }
   await t.test('B142-A1 不兼容附件按格式计数，普通抽取不计入', async () => {
     const image = issue(doc, 'image.unsupported');
