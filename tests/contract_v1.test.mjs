@@ -15441,7 +15441,7 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     await open();
   });
   for (const byo of [false, true]) {
-    await t.test('B142-A3 ' + (byo ? 'BYO 失败回退本地' : '本地 OCR') + ' 重试后仍无文字须失败', async () => {
+    await t.test('B142-A3/A7 ' + (byo ? 'BYO 失败回退本地' : '本地 OCR') + ' 重试后仍无文字须失败', async () => {
       await open();
       try {
         await page.evaluate(byo => {
@@ -15450,7 +15450,7 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
             setParameters: async () => {},
             recognize: async () => {
               window.ocrCalls++;
-              return { data: { text: ' \n ', confidence: 95 } };
+              return { data: window.ocrResult || { text: ' \n ', confidence: 95 } };
             },
           }) };
           if (byo) {
@@ -15469,6 +15469,20 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
         failed(r);
         assert.match(r.error, /OCR 未识别到文字/);
         if (byo) assert.match(r.error, /BYO 失败.*429.*Tesseract/);
+        assert.doesNotMatch(r.error, /已回退/);
+        // 保留可用文字时，低置信度、方向、哈希和 BYO 回退提示仍是普通警告。
+        await page.evaluate(() => {
+          window.ocrResult = { text: '测试'.repeat(12) + 'abcdef01'.repeat(8), confidence: 40 };
+        });
+        const usable = await convert('sample.png');
+        complete(usable);
+        assert.equal(usable.markdown, '测试'.repeat(12) + 'abcdef01'.repeat(8));
+        assert.equal(await page.evaluate(() => window.ocrCalls), 4);
+        const risk = usable.meta.warnings.join();
+        assert.match(risk, /置信度较低/);
+        assert.match(risk, /方向问题/);
+        assert.match(risk, /疑似哈希/);
+        if (byo) assert.match(risk, /BYO 失败.*429.*已回退至本地 Tesseract/);
       } finally {
         await page.evaluate(() => localStorage.removeItem('doc2md-byo'));
         await open();
@@ -15555,8 +15569,40 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     await page.evaluate(() => { window.DecompressionStream = undefined; });
     try { await fn(); } finally { await open(); }
   };
+  // 只压缩指定条目。若工作簿或工作表也被压缩，就会走库回退，测不到自解析漏读。
+  for (const [name, compressed] of [
+    ['sample.xlsx', ['xl/sharedStrings.xml']],
+    ['sample-numfmt-date.xlsx', ['xl/styles.xml']],
+    ['sample-numfmt-date.xlsx', ['xl/sharedStrings.xml', 'xl/styles.xml']],
+  ]) {
+    await t.test('B142 混合压缩无原生解压，自解析保留 ' + compressed.join(' + '), async () => {
+      const { zipEntryMeta } = await import('../src/xlsx.js');
+      const bytes = await page.evaluate(({ input, compressed }) => {
+        const F = window.fflate;
+        const parts = Object.entries(F.unzipSync(input)).map(([n, data]) =>
+          [n, [data, { level: compressed.includes(n) ? 6 : 0 }]]);
+        return F.zipSync(Object.fromEntries(parts));
+      }, { input: new Uint8Array(fs.readFileSync(file(name))), compressed });
+      for (const { name: entry } of readZip(Buffer.from(bytes))) {
+        assert.equal(zipEntryMeta(bytes, entry).method, compressed.includes(entry) ? 8 : 0, entry);
+      }
+      const reference = await convert(name, bytes);
+      complete(reference);
+      assert.equal(reference.meta.backend, 'xlsx-self');
+      assert.match(reference.markdown, name === 'sample.xlsx' ? /华东区[\s\S]*DOC2MD-XLSX-OK-2026/ : /2023-07-16[\s\S]*2024-01-01/);
+      await noStream(async () => {
+        const r = await convert(name, bytes);
+        complete(r);
+        assert.equal(r.meta.backend, 'xlsx-self');
+        assert.equal(r.markdown, reference.markdown);
+        assert.equal(r.meta.truncated, false);
+        assert.equal(r.meta.scan.rows, reference.meta.scan.rows);
+        assert.deepEqual(r.meta.warnings, []);
+      });
+    });
+  }
   for (const cellXfs of [true, false]) {
-    await t.test('B142-A1 无流式回退仍报告实际丢列，cellXfs ' + (cellXfs ? '正常' : '缺失'), () => noStream(async () => {
+    await t.test('B142-A1/A8 无流式回退仍报告实际丢列，cellXfs ' + (cellXfs ? '正常' : '缺失'), () => noStream(async () => {
       const r = await convert('narrow.xlsx', makeSheet('A1:C3', cellXfs));
       assert.equal(r.meta.backend, 'read-excel-file');
       assert.equal(r.meta.truncated, false);
@@ -15597,13 +15643,15 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
       const r = await convert('wide.xlsx', makeSheet(dim, true));
       complete(r);
       assert.equal(r.markdown.match(/\b\d{2}\b/g)?.length, 18);
+      assert.equal(r.meta.warnings.length, 1);
+      assert.match(r.meta.warnings[0], /不支持流式解析.*回退通用解析/);
       assert.doesNotMatch(r.meta.warnings.join(), /表宽|表高|丢弃/);
     }
     const short = await convert('short.xlsx', makeSheet('A1:F2', true));
     assert.equal(issue(short, 'xlsx.rowsLost').count, 1);
     assert.match(short.meta.warnings.join(), /表高.*下方 1 行已被丢弃/);
   }));
-  await t.test('B142-A2 无流式回退按原表名和顺序读取前五表并报告未读表', () => noStream(async () => {
+  await t.test('B142-A2/A8 无流式回退按原表名和顺序读取前五表并报告未读表', () => noStream(async () => {
     const r = await convert('real-multisheet.xlsx');
     assert.equal(r.meta.backend, 'read-excel-file');
     assert.deepEqual(r.markdown.match(/^### Sheet: .+$/gm), [1,2,3,4,5].map(i => '### Sheet: Sheet' + i));
@@ -15612,6 +15660,8 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     assert.deepEqual(skipped.sheets, ['Sheet6']);
     assert.equal(r.meta.truncated, true);
     assert.match(r.markdown, /^<!-- doc2md: 内容已截断.*另有 1 个 sheet 未读取/);
+    assert.match(r.meta.warnings.join(), /另有 1 个 sheet 未读取/);
+    assert.equal(r.markdown.match(/DOC2MD-XLSX-MULTI-2026/g)?.length, 5);
     const ordered = await convert('sample-shuffle-sheets.xlsx');
     complete(ordered);
     assert.match(ordered.markdown, /### Sheet: First[\s\S]*BBB[\s\S]*### Sheet: Second[\s\S]*AAA/);
