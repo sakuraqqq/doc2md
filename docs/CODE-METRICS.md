@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-20T00:13:33.379Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-20T02:23:21.814Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：56；函数总数：1533；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：56；函数总数：1532；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1533 个，超限 0 个。
+重构后当前：函数 1532 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -86,7 +86,7 @@
 | tools/measure-xlsx-peak.mjs | (anonymous) | 179 | 8 | 10 |
 | src/history-store.js | uuidV4 | 40 | 8 | 9 |
 | src/xlsx.js | cellToString | 549 | 8 | 9 |
-| src/xlsx.js | xlsxByLib | 862 | 8 | 9 |
+| src/xlsx.js | xlsxByLib | 865 | 8 | 9 |
 | tools/measure-xlsx-peak.mjs | measureTier | 234 | 8 | 9 |
 | tools/metrics.mjs | checkSpawnResult | 294 | 8 | 9 |
 | src/ui/files.js | openMdRecord | 466 | 8 | 8 |
@@ -112,7 +112,7 @@
 | src/ui/viewer.js | presentExternal | 197 | 8 | 7 |
 | src/xlsx.js | takeT | 334 | 8 | 7 |
 | src/xlsx.js | isBuiltinDateId | 477 | 8 | 7 |
-| src/xlsx.js | areaLossWarning | 811 | 8 | 7 |
+| src/xlsx.js | areaLossWarning | 814 | 8 | 7 |
 | tools/android-permission-audit.mjs | checkAndroidPermissions | 59 | 8 | 7 |
 | tools/apk-version-check.mjs | checkApkVersion | 149 | 8 | 7 |
 | tools/metrics.mjs | resolveDuplicationOpts | 325 | 8 | 7 |
@@ -142,7 +142,6 @@
 | src/ui/fmt.js | renderHighlightedText | 17 | 7 | 7 |
 | src/ui/save.js | reportAssetFailures | 151 | 7 | 7 |
 | src/ui/viewer.js | (anonymous) | 243 | 7 | 7 |
-| src/xlsx.js | xlsxParseSheetStream | 596 | 7 | 7 |
 | tools/baseline-check.mjs | runCheck | 418 | 7 | 7 |
 | tools/deploy-smoke.mjs | checkOneRef | 86 | 7 | 7 |
 | tools/metrics.mjs | renderReport | 413 | 7 | 7 |
@@ -216,7 +215,7 @@
 | src/pdf.js | lineText | 176 | 6 | 8 |
 | src/pdf.js | textQualityRatio | 274 | 6 | 8 |
 | src/ui/results.js | toggleAllVisible | 158 | 6 | 8 |
-| src/xlsx.js | xlsxDegradeWarnings | 844 | 6 | 8 |
+| src/xlsx.js | xlsxDegradeWarnings | 847 | 6 | 8 |
 | tools/audit-delivery.mjs | judged | 186 | 6 | 8 |
 | src/history-store.js | __setBackend | 272 | 6 | 7 |
 | src/markdown-preview.js | collectRefDefinitions | 311 | 6 | 7 |
@@ -224,8 +223,8 @@
 | src/pdf.js | groupRunsIntoLines | 153 | 6 | 7 |
 | src/pdf.js | monospaceFontsOf | 209 | 6 | 7 |
 | src/ui/notice.js | copyText | 192 | 6 | 7 |
-| src/xlsx.js | xlsxSelfParse | 643 | 6 | 7 |
-| src/xlsx.js | readDeclaredArea | 774 | 6 | 7 |
+| src/xlsx.js | xlsxSelfParse | 642 | 6 | 7 |
+| src/xlsx.js | readDeclaredArea | 777 | 6 | 7 |
 | tools/apk-version-check.mjs | runMonotonicCli | 181 | 6 | 7 |
 | tools/baseline-check.mjs | compareDeliveryEntry | 266 | 6 | 7 |
 | tools/metrics.mjs | runSelftest | 621 | 6 | 7 |
@@ -238,6 +237,7 @@
 | src/ui/save.js | assetsTotalBytes | 277 | 6 | 6 |
 | src/xlsx.js | findEocd | 11 | 6 | 6 |
 | src/xlsx.js | xlsxWorkbookMap | 147 | 6 | 6 |
+| src/xlsx.js | xlsxParseSheetStream | 596 | 6 | 6 |
 | tools/android-permission-audit.mjs | printDiff | 85 | 6 | 6 |
 | tools/audit-delivery.mjs | report | 217 | 6 | 6 |
 | tools/check-pages-allowlist.mjs | main | 69 | 6 | 6 |
@@ -317,7 +317,7 @@
 | src/sniff.js | ole2SubtypeOf | 130 | 5 | 7 |
 | src/ui/results.js | appendResultNotices | 478 | 5 | 7 |
 | src/xlsx.js | colIndexOfRef | 569 | 5 | 7 |
-| src/xlsx.js | pullRowUnit | 783 | 5 | 7 |
+| src/xlsx.js | pullRowUnit | 786 | 5 | 7 |
 | tools/gen-handoff-baseline.mjs | reportSelftest | 353 | 5 | 7 |
 | src/docx.js | docxMathFragment | 211 | 5 | 6 |
 | src/docx.js | insideQuotes | 239 | 5 | 6 |
@@ -328,7 +328,7 @@
 | src/ui/files.js | saveSummary | 567 | 5 | 6 |
 | src/ui/results.js | updateResultsChrome | 133 | 5 | 6 |
 | src/xlsx.js | findCentralEntry | 33 | 5 | 6 |
-| src/xlsx.js | xlsxConvert | 880 | 5 | 6 |
+| src/xlsx.js | xlsxConvert | 883 | 5 | 6 |
 | tools/apk-artifact-check.mjs | checkNativeWhitelist | 71 | 5 | 6 |
 | tools/audit-delivery.mjs | deliveryVersions | 65 | 5 | 6 |
 | tools/baseline-check.mjs | parseTapSummary | 320 | 5 | 6 |
@@ -416,8 +416,8 @@
 | src/xlsx.js | elemAt | 315 | 5 | 4 |
 | src/xlsx.js | serialDateOrRaw | 532 | 5 | 4 |
 | src/xlsx.js | refLetterValue | 564 | 5 | 4 |
-| src/xlsx.js | dimCorner | 735 | 5 | 4 |
-| src/xlsx.js | parseDimensionRef | 743 | 5 | 4 |
+| src/xlsx.js | dimCorner | 738 | 5 | 4 |
+| src/xlsx.js | parseDimensionRef | 746 | 5 | 4 |
 | tools/android-permission-audit.mjs | diffPermissions | 45 | 5 | 4 |
 | tools/apk-artifact-check.mjs | checkBinaryGates | 85 | 5 | 4 |
 | tools/apk-version-check.mjs | checkVersionMonotonic | 106 | 5 | 4 |
@@ -447,12 +447,12 @@
 | src/xlsx.js | stripBracketed | 440 | 4 | 7 |
 | src/pdf.js | isCodeLine | 224 | 4 | 6 |
 | src/ui/results.js | syncResultEnterClock | 549 | 4 | 6 |
-| src/xlsx.js | parseSheetTagsLoose | 685 | 4 | 6 |
+| src/xlsx.js | parseSheetTagsLoose | 684 | 4 | 6 |
 | tools/gen-icons.mjs | (anonymous) | 114 | 4 | 6 |
 | tools/metrics.mjs | analyzeTargets | 216 | 4 | 6 |
 | src/markdown-preview.js | scanSegment | 282 | 4 | 5 |
 | src/xlsx.js | findTagStartInfo | 202 | 4 | 5 |
-| src/xlsx.js | probeSheetArea | 793 | 4 | 5 |
+| src/xlsx.js | probeSheetArea | 796 | 4 | 5 |
 | tools/baseline-check.mjs | walkDir | 114 | 4 | 5 |
 | tools/ci-step-guard-check.mjs | findListIndent | 50 | 4 | 5 |
 | tools/measure-xlsx-peak.mjs | mirrorDir | 70 | 4 | 5 |
@@ -476,7 +476,8 @@
 | src/ui/tabs.js | remainingLeaveDelay | 152 | 4 | 4 |
 | src/ui/viewer.js | renderViewerPreview | 24 | 4 | 4 |
 | src/xlsx.js | parseNumFmtCodes | 454 | 4 | 4 |
-| src/xlsx.js | rowColCount | 752 | 4 | 4 |
+| src/xlsx.js | fallbackXml | 719 | 4 | 4 |
+| src/xlsx.js | rowColCount | 755 | 4 | 4 |
 | tools/apk-artifact-check.mjs | firstDiff | 46 | 4 | 4 |
 | tools/audit-delivery.mjs | itemsFromAuditJson | 158 | 4 | 4 |
 | tools/audit-delivery.mjs | itemsFromBulk | 167 | 4 | 4 |
@@ -566,10 +567,10 @@
 | src/xlsx.js | parseStylesDateFormats | 487 | 4 | 3 |
 | src/xlsx.js | rowToTexts | 584 | 4 | 3 |
 | src/xlsx.js | (anonymous) | 586 | 4 | 3 |
-| src/xlsx.js | finishSheets | 629 | 4 | 3 |
-| src/xlsx.js | fallbackStream | 700 | 4 | 3 |
-| src/xlsx.js | xlsxFallbackSheets | 725 | 4 | 3 |
-| src/xlsx.js | describeAreaLoss | 823 | 4 | 3 |
+| src/xlsx.js | finishSheets | 628 | 4 | 3 |
+| src/xlsx.js | fallbackStream | 699 | 4 | 3 |
+| src/xlsx.js | xlsxFallbackSheets | 728 | 4 | 3 |
+| src/xlsx.js | describeAreaLoss | 826 | 4 | 3 |
 | tools/android-permission-audit.mjs | readRegistry | 32 | 4 | 3 |
 | tools/android-permission-audit.mjs | (anonymous) | 51 | 4 | 3 |
 | tools/android-permission-audit.mjs | printAutoMerged | 92 | 4 | 3 |
@@ -732,9 +733,9 @@
 | src/xlsx.js | (anonymous) | 255 | 3 | 2 |
 | src/xlsx.js | xlsxRowsToMd | 413 | 3 | 2 |
 | src/xlsx.js | boolCellText | 542 | 3 | 2 |
-| src/xlsx.js | rowLoss | 620 | 3 | 2 |
-| src/xlsx.js | readSheetSafely | 669 | 3 | 2 |
-| src/xlsx.js | stylesDateRisk | 838 | 3 | 2 |
+| src/xlsx.js | rowLoss | 619 | 3 | 2 |
+| src/xlsx.js | readSheetSafely | 668 | 3 | 2 |
+| src/xlsx.js | stylesDateRisk | 841 | 3 | 2 |
 | tools/android-permission-audit.mjs | readFlag | 79 | 3 | 2 |
 | tools/apk-version-check.mjs | parseManifestVersion | 58 | 3 | 2 |
 | tools/apk-version-check.mjs | readFlag | 206 | 3 | 2 |
@@ -932,10 +933,9 @@
 | src/xlsx.js | decodeXml | 188 | 2 | 1 |
 | src/xlsx.js | inRange | 312 | 2 | 1 |
 | src/xlsx.js | isoDateOnly | 436 | 2 | 1 |
-| src/xlsx.js | truncationMessage | 614 | 2 | 1 |
-| src/xlsx.js | pull | 710 | 2 | 1 |
-| src/xlsx.js | fallbackXml | 720 | 2 | 1 |
-| src/xlsx.js | takeDimension | 764 | 2 | 1 |
+| src/xlsx.js | truncationMessage | 613 | 2 | 1 |
+| src/xlsx.js | pull | 709 | 2 | 1 |
+| src/xlsx.js | takeDimension | 767 | 2 | 1 |
 | tools/android-guard-selftest.mjs | ok | 30 | 2 | 1 |
 | tools/android-permission-audit.mjs | parseUsesPermissions | 23 | 2 | 1 |
 | tools/android-permission-audit.mjs | (anonymous) | 46 | 2 | 1 |
@@ -1340,17 +1340,16 @@
 | src/xlsx.js | (anonymous) | 493 | 1 | 0 |
 | src/xlsx.js | isDateStyle | 495 | 1 | 0 |
 | src/xlsx.js | isDateStyle | 498 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 610 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 637 | 1 | 0 |
-| src/xlsx.js | start | 707 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 708 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 722 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 732 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 882 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 886 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 892 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 894 | 1 | 0 |
-| src/xlsx.js | (anonymous) | 894 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 609 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 636 | 1 | 0 |
+| src/xlsx.js | start | 706 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 707 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 735 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 885 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 889 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 895 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 897 | 1 | 0 |
+| src/xlsx.js | (anonymous) | 897 | 1 | 0 |
 | tools/android-guard-selftest.mjs | mkApk | 38 | 1 | 0 |
 | tools/android-guard-selftest.mjs | manifestXml | 124 | 1 | 0 |
 | tools/android-guard-selftest.mjs | (anonymous) | 126 | 1 | 0 |

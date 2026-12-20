@@ -3441,8 +3441,7 @@
     let strings = [];
     let strBytes = 0;
     if (maxS >= 0) {
-      const sMeta = zipEntryMeta(buf, "xl/sharedStrings.xml");
-      const sStream = sMeta && entryStream(buf, sMeta);
+      const sStream = fallbackStream(buf, "xl/sharedStrings.xml");
       if (sStream) ({ list: strings, bytes: strBytes } = await parseSharedStringsStream(sStream, maxS));
     }
     const rows = rawRows.map((cells) => rowToTexts(cells, strings, styles, date1904));
@@ -3473,8 +3472,8 @@
     return { markdown: parts.join("\n\n").trim(), warnings, issues, truncated };
   }
   async function xlsxSelfParse(buf, readMap, names, date1904) {
-    const stylesEntry = await zipEntry(buf, "xl/styles.xml");
-    const dateStyles = stylesEntry ? parseStylesDateFormats(new TextDecoder().decode(stylesEntry.data)) : null;
+    const stylesXml = await fallbackXml(buf, "xl/styles.xml");
+    const dateStyles = stylesXml === null ? null : parseStylesDateFormats(stylesXml);
     const parts = [];
     const warnings = [];
     const issues = [];
@@ -3536,8 +3535,12 @@ ${xlsxRowsToMd(sheet.rows)}`);
     }, { highWaterMark: 0 });
   }
   async function fallbackXml(buf, name) {
+    if (typeof DecompressionStream !== "undefined") {
+      const entry = await zipEntry(buf, name);
+      return entry ? new TextDecoder().decode(entry.data) : null;
+    }
     const stream = fallbackStream(buf, name);
-    return stream ? new Response(stream).text().catch(() => null) : null;
+    return stream ? new Response(stream).text() : null;
   }
   async function xlsxFallbackSheets(buf) {
     const wb = await fallbackXml(buf, "xl/workbook.xml");

@@ -603,8 +603,7 @@ async function xlsxParseSheetStream(buf, target, rowLimit, dateStyles, date1904)
   let strings = [];
   let strBytes = 0;
   if (maxS >= 0) {
-    const sMeta = zipEntryMeta(buf, 'xl/sharedStrings.xml');
-    const sStream = sMeta && entryStream(buf, sMeta);
+    const sStream = fallbackStream(buf, 'xl/sharedStrings.xml');
     if (sStream) ({ list: strings, bytes: strBytes } = await parseSharedStringsStream(sStream, maxS));
   }
   const rows = rawRows.map((cells) => rowToTexts(cells, strings, styles, date1904));
@@ -643,8 +642,8 @@ function finishSheets(parts, warnings, issues, readCount, totalRows, names) {
 async function xlsxSelfParse(buf, readMap, names, date1904) {
   // 样式表缺失或解压返回 null 时，日期序列号按普通数值处理。
   // 解析样式表时，缺少 cellXfs 起始或结束标记才会抛错并触发回退。畸形的 xf 可能被跳过，导致日期未被识别。
-  const stylesEntry = await zipEntry(buf, 'xl/styles.xml');
-  const dateStyles = stylesEntry ? parseStylesDateFormats(new TextDecoder().decode(stylesEntry.data)) : null;
+  const stylesXml = await fallbackXml(buf, 'xl/styles.xml');
+  const dateStyles = stylesXml === null ? null : parseStylesDateFormats(stylesXml);
   const parts = [];
   const warnings = [];
   const issues = [];
@@ -695,8 +694,8 @@ function parseSheetTagsLoose(wbText) {
   return out;
 }
 
-// 只给库回退补读 XML，不改变主解析器的选择。缺少原生解压时，按需向
-// fflate 喂入压缩块，探测读满行数即可取消，不再为诊断展开整张工作表。
+// 混合压缩时，工作表本身可直读，引用的共享字符串和样式却可能需要解压。
+// 与库回退的诊断共用按需解压，读满行数或取到最后一个所需字符串即可取消。
 function fallbackStream(buf, name) {
   const meta = zipEntryMeta(buf, name);
   if (meta?.method !== 8 || typeof DecompressionStream !== 'undefined') return entryStream(buf, meta);
@@ -716,10 +715,14 @@ function fallbackStream(buf, name) {
   }, { highWaterMark: 0 });
 }
 
-// 只有工作簿、关系和样式按小条目读完，工作表交给 probeSheetArea 逐块读。
+// 仅工作簿、关系和样式按小条目读完。有原生解压能力时沿用原读取路径。
 async function fallbackXml(buf, name) {
+  if (typeof DecompressionStream !== 'undefined') {
+    const entry = await zipEntry(buf, name);
+    return entry ? new TextDecoder().decode(entry.data) : null;
+  }
   const stream = fallbackStream(buf, name);
-  return stream ? new Response(stream).text().catch(() => null) : null;
+  return stream ? new Response(stream).text() : null;
 }
 
 async function xlsxFallbackSheets(buf) {
