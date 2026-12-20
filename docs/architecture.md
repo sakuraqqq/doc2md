@@ -82,19 +82,19 @@ async function convert(file /* File */) -> Promise<{
 
 ### 转换完整性
 
-成功时 `meta.integrity = { status: 'complete' | 'partial', issues: Issue[] }`。转换器可额外返回 `issues`，由 convert 统一汇总。complete 表示没有检测到已知降级，issues 为空。partial 表示有结果但存在以下已知降级。失败沿用非空 error、空 Markdown 和空 warnings，不附 integrity。仅当 PDF 页数大于零且全部跳过时将该空结果转为失败。原有 warnings（含非损失信息）、truncated、scan、assets 和截断首行注释保持原义。
+成功时 `meta.integrity = { status: 'complete' | 'partial', issues: Issue[] }`。转换器可额外返回 `issues`，由 convert 统一汇总。complete 表示没有检测到已知降级，issues 为空。partial 表示有可用输出且存在以下已知降级。失败沿用非空 error、空 Markdown 和空 warnings，不附 integrity。PDF 页数大于零且全部跳过，或图片本地 OCR 按既有重试和评分规则选定的文本为空时，均报告失败。这也适用于 BYO 失败后回退本地 OCR。原有 warnings（含非损失信息）、truncated、scan、assets 和截断首行注释保持原义。
 
 每项含稳定的 `code` 和中文 `message`，按实际情况附 `count`（精确数）、`page`（从 1 起）、`sheet`（工作表名）、`sheets`（未读工作表名列表）、`format`、`kept`（保留行数）、`atLeast`（未读行数下界）。按来源直接记录，界面和导出不解析中文。部分成功计入可用件数，另报降级件数。诊断不推断未知损失。
 
 | 来源 | 计入 partial 的类别与理由 | 只保留普通提示的情况与理由 |
 |---|---|---|
-| 图片 OCR / BYO | `ocr.empty` 未识别到文字，沿用原成功返回并明确提示 | 低置信度、疑似方向问题、疑似哈希需核对都只是风险。BYO 失败已成功回退本地，不代表内容丢失 |
-| DOCX | `docx.math` 已退为纯文本，`image.unsupported` 原附件不能通用内嵌，`image.missing` 图片引用缺失或读取失败，`docx.symbol` 不支持的字符被忽略 | 抽取附件是打包信息。mammoth 未识别样式、样式未定义、换行类型不支持属于格式近似。单凭未知元素、合并风险或其它未识别消息无法断定正文损失，保留中性提示。图片兼容性消息以实际资产判定为准 |
+| 图片 OCR / BYO | 最终未识别到文字走失败路径，不计入部分成功 | 低置信度、疑似方向问题、疑似哈希需核对都只是风险。BYO 失败已成功回退本地，不代表内容丢失 |
+| DOCX | `docx.math` 公式或其中的子结构退为纯文本，按受影响的公式计数，`image.unsupported` 原附件不能通用内嵌，`image.missing` 图片引用缺失或读取失败，`docx.symbol` 不支持的字符被忽略 | 抽取附件是打包信息。mammoth 未识别样式、样式未定义、换行类型不支持属于格式近似。单凭未知元素、合并风险或其它未识别消息无法断定正文损失，保留中性提示。图片兼容性消息以实际资产判定为准 |
 | HTML / DOCX 表格 | `table.flattened` 合并结构已展平，同一文件提示一次 | 普通表格不提示 |
-| XLSX | `xlsx.rows` 行截断，`xlsx.sheets` 未读表，`xlsx.columnsLost` / `xlsx.rowsLost` 声明区域过小造成丢列或丢行。流式只探一行，用 atLeast，库路径已知差额用 count | 缺 cellXfs 仅有日期误显风险，缺 DecompressionStream 仅影响速度和内存 |
+| XLSX | `xlsx.rows` 行截断，`xlsx.sheets` 未读表，`xlsx.columnsLost` / `xlsx.rowsLost` 声明区域过小造成丢列或丢行。流式只探一行，用 atLeast，库路径已知差额用 count | 缺 cellXfs 仅有日期误显风险。缺 DecompressionStream 本身只提示性能风险，回退时另行检查区域和工作表损失 |
 | PDF | `pdf.skipped` 跳页，`pdf.textOnly` 无法 OCR 只保留低质量文本层 | OCR 已采用有误差风险，未优于文本层则保留较优结果。版面不确定沿用原阅读顺序，未证实内容损失 |
 
-DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或名称传给图片回调，同一关系的不同引用独立。仅对绝对定位且明确右移、紧邻前导文字的独立 VML 图片 run 调整顺序。单件内嵌和批量保存共享图片能力判断，不能内嵌的原件走 ZIP，缺图时自动回落不得写出残包。正常单件内嵌仍以 20 MB 为限。转换结果预览的顶栏下载和结果菜单共用附件导出逻辑，包括切换到原文之后。无附件、历史和外部文件入口保持原行为。
+DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或名称传给图片回调，同一关系的不同引用独立。绝对定位的独立 VML 图片保留 `w:object` 或 `w:pict` 的源锚点，只有明确靠右且紧邻前导文字时才移到该文字后。普通行内图仍沿用原处理。单件内嵌和批量保存共享图片能力判断，不能内嵌的原件走 ZIP，缺图时自动回落不得写出残包。回落所需的 ZIP 写入能力缺失时提示保存失败，避免引导用户重复内嵌。正常单件内嵌仍以 20 MB 为限。转换结果预览的顶栏下载和结果菜单共用附件导出逻辑，包括切换到原文之后。无附件、历史和外部文件入口保持原行为。
 
 ## 3. 嗅探规则（magic bytes，不信任扩展名）
 
@@ -136,6 +136,7 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 ### 4.4 xlsx —— B线已实现 ✅（自解析主路径 + read-excel-file 5.8.7 回退；t33 流式 / t8 映射）
 - 主路径为内置流式自解析（零依赖 ZIP 中央目录 + DecompressionStream('deflate-raw')，t33）；`read-excel-file@5.8.7`（MIT）官方 browser bundle 同源分文件 `vendor/read-excel-file.min.js`（UMD，全局 `readXlsxFile`）仅作异常/护栏回退。
 - sheet 映射（t8）：`xlsxWorkbookMap` 解析 `xl/workbook.xml`（`<sheet name + r:id>` 按 tab 顺序）+ `xl/_rels/workbook.xml.rels`（`Id→Target`）→ 自解析按 target 读表——不再按 `sheet{N}.xml` 索引（Excel 拖表重排/删表后文件名与顺序脱钩 → 旧实现静默张冠李戴；解析失败回退库路径）。
+- 库回退时若缺少 `DecompressionStream`，用内置 fflate 补读压缩的工作簿、关系和样式，按原标签名选前 5 张表。逐块探测工作表声明区域与前 1000 行实际范围，按表报告确认的丢行、丢列。表格内容仍由 read-excel-file 读取。
 - 每 sheet 一张 GFM 表；`### Sheet: <名>` 分隔；第一行作表头；单元格 `|` 转义 `\|`。
 - 单元格格式化：`null/undefined → ''`、`Date → toISOString().slice(0,10)`（UTC YYYY-MM-DD）；t15 §2.3 起自解析路径按 styles.xml numFmt 判定**日期样式**（内置 14-22/27-36/45-47/50-58 + 自定义含 y/m/d/h/s）→ Excel 序列号转 `YYYY-MM-DD`（1900 日期系统，含 1900-02-29 历史 bug 兼容；时间部分截断）；`t="d"` ISO 值截断到天；千分位/百分比等其他数字样式按原值输出。
 - 护栏：每 sheet 前 1000 行、最多前 5 个 sheet；超出 → warnings + 说明行（`truncated` 语义由 convert 层 meta 携带）。
@@ -146,7 +147,7 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 - 引擎资源（T9′ 全部 vendor 分文件 → 运行时 blob）：worker 入口 = patch blob（**fetch `./vendor/tesseract.worker.min.js`** 后拼接；覆写 importScripts，把 core 请求重定向到本地 blob）+ worker 本体；
   `tesseract.js-core@6.0.0`（Apache-2.0，wasm 单文件自包含）simd/non-simd 双版本 **`vendor/tesseract-core-{simd-,}lstm.wasm.js`** fetch → blob；
   语言数据 `@tesseract.js-data/{eng,chi_sim}@1.0.0`（MIT）`4.0.0_best_int`（LSTM 量化版）**同源懒加载 `langs/`（DD-14）**：裸 `.traineddata`（gunzip 后写入），`langPath: './langs/'`、`gzip: false`；由 SW cache-first 与 tesseract IDB 缓存双兜底（断网/二次 OCR 可复用）。
-- 默认 `eng+chi_sim`；输出纯文本 + warnings（空结果 / 置信度 <60% 提示）；`backend='tesseract'`。
+- 默认 `eng+chi_sim`。成功时输出纯文本，置信度 <60% 时保留提示，`backend='tesseract'`。最终文本为空时返回中文错误。
 - ⚠️ **已知限制（2026-09-04 实测）**：契约样例 `sample.png` 曾为合成 5×7 点阵字体（0 为斜杠零、2 为折线形），与 tesseract 训练分布差异过大——
   LSTM/legacy 引擎、放大/逐字符识别均无法正确识别 `DOC2MD`/`2026`。QA 已于 DD-8 将 '0' 改标准字形重生成样例（保留断言），**2026-09-04 B 线重测：`HELLO DOC2MD 2026` 三令牌全中（懒加载首次 427ms）**。
 - 首载体积（T9′，DD-15；**2026-09-12 实测回读**）：index.html **110KB（112,194 B）**——**拆分口径** = esbuild 应用逻辑 bundle **74,174 B**（`src/app.js` IIFE，注入 `<!-- __APP_BUNDLE__ -->`）+ 模板内联 fflate **30,163 B** + 内联 CSS **4,862 B** + HTML 骨架/静态文案 **2,995 B**（四段实测逐段相加 = 112,194 B）+ vendor/（mammoth 636KB / pdfjs 1.4MB / tesseract 176KB / core 7.9MB / read-excel 39KB）+ langs/（5.2MB+2.5MB）——vendor/ 与 langs/ **全部同源分文件（不内联进 index.html）**；SW 分段缓存（sw.js v4：外壳 PRECACHE 全量 + vendor/langs/cmaps 运行时缓存）断网离线全功能。
