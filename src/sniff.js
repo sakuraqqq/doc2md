@@ -167,7 +167,7 @@ export async function sniff(buf) {
 function imageKind(head, ascii, buf) {
   if (startsWith(head, PNG_SIG)) return 'png';
   if (startsWith(head, JPEG_SIG)) return 'jpeg';
-  if (isGif(ascii, head, buf)) return 'gif';
+  if (isGif(ascii, buf)) return 'gif';
   if (isBmp(head, buf.byteLength)) return 'bmp';
   for (const [prefix, kind] of ASCII_IMAGE_SIGS) {
     if (ascii.startsWith(prefix)) return kind;
@@ -190,12 +190,58 @@ function isBmp(head, total) {
   if (size !== 0 && (size < 14 || size > total)) return false;
   return offBits >= 14 && offBits <= (size === 0 ? total : size);
 }
-// 同时检查 GIF 版本和画布尺寸，避免只凭文件头误判。
-function isGif(ascii, head, buf) {
+// 0x3b 也可能是色表、注释或压缩数据。只在完整块之后认 trailer，不解码像素。
+function isGif(ascii, buf) {
   if (!ascii.startsWith('GIF87a') && !ascii.startsWith('GIF89a')) return false;
-  if (head.length < 10) return false;
-  if (leU16(head, 6) === 0 || leU16(head, 8) === 0) return false;
-  return buf.byteLength > 0 && buf[buf.byteLength - 1] === 0x3b;
+  if (buf.length < 13 || !leU16(buf, 6) || !leU16(buf, 8)) return false;
+  let pos = 13 + gifPaletteBytes(buf[10]);
+  let hasFrame = false;
+  while (pos < buf.length) {
+    const marker = buf[pos++];
+    if (marker === 0x3b) return hasFrame; // 此后可能有填充或附加元数据。
+    if (marker === 0x2c) {
+      pos = gifFrameEnd(buf, pos);
+      hasFrame = true;
+    } else if (marker === 0x21) {
+      pos = gifExtensionEnd(buf, pos);
+    } else return false;
+  }
+  return false;
+}
+
+function gifPaletteBytes(packed) {
+  return packed & 0x80 ? 3 << ((packed & 7) + 1) : 0;
+}
+
+// 返回下一块的位置。越界或缺少终止符时返回文件末尾，外层因此找不到 trailer。
+function gifSubBlocksEnd(buf, pos) {
+  while (pos < buf.length) {
+    const size = buf[pos++];
+    if (!size) return pos;
+    pos += size;
+  }
+  return buf.length;
+}
+
+function gifFrameEnd(buf, pos) {
+  if (pos + 9 > buf.length) return buf.length;
+  const w = leU16(buf, pos + 4), h = leU16(buf, pos + 6);
+  if (!w || !h) return buf.length;
+  if (leU16(buf, pos) + w > leU16(buf, 6) || leU16(buf, pos + 2) + h > leU16(buf, 8)) return buf.length;
+  pos += 9 + gifPaletteBytes(buf[pos + 8]);
+  if (pos >= buf.length) return buf.length;
+  const codeSize = buf[pos++];
+  if (codeSize < 2 || codeSize > 8 || !buf[pos]) return buf.length;
+  return gifSubBlocksEnd(buf, pos);
+}
+
+function gifExtensionEnd(buf, pos) {
+  const label = buf[pos++];
+  // 图形控制扩展只有一个 4 字节块。应用和纯文本扩展的首块长度固定。
+  if (label === 0xf9) return buf[pos] === 4 && buf[pos + 5] === 0 ? pos + 6 : buf.length;
+  if (label === 0xff && buf[pos] !== 11) return buf.length;
+  if (label === 0x01 && buf[pos] !== 12) return buf.length;
+  return gifSubBlocksEnd(buf, pos);
 }
 
 const PDF_VERSION_RE = /^%PDF-\d\.\d/;

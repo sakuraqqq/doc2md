@@ -53,7 +53,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 ## 2. 接口定义（B线照抄，勿改）
 
 ```js
-// sniff —— 纯函数，输入首部字节，输出类型
+// sniff —— 纯函数，输入完整文件字节，输出类型
 async function sniff(buf /* Uint8Array */) -> Promise<{ type: 'pdf'|'docx'|'xlsx'|'image'|'text'|'zip'|'unknown', detail?: string }>
 
 // registry —— 每个条目签名一致
@@ -105,11 +105,13 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 | xlsx | ZIP 魔数且含 `xl/` | 同上 |
 | pptx（v1 范围外） | ZIP 且含 `ppt/` | 嗅出后**报友好错误**（不转换，提示 v2 再说） |
 | 其他 zip（.zip） | ZIP 魔数但无上述目录 | 友好错误 |
-| image | PNG `89 50 4E 47 0D 0A 1A 0A` / JPEG `FF D8 FF` / GIF `47 49 46 38` / BMP `42 4D` / WebP `RIFF....WEBP` / TIFF `II*\0` `MM\0*` | 扩展名只作辅助 |
+| image | PNG `89 50 4E 47 0D 0A 1A 0A` / JPEG `FF D8 FF` / GIF `GIF87a` 或 `GIF89a` / BMP `42 4D` / WebP `RIFF....WEBP` / TIFF `II*\0` `MM\0*` | GIF 另查块结构，BMP 另查声明大小和像素偏移 |
 | text | 以上都不中 | BOM 处理：`EF BB BF`→UTF-8、`FF FE`→UTF-16LE、`FE FF`→UTF-16BE；否则 UTF-8（TextDecoder 容错） |
 | unknown | 空文件 / 纯乱码 | 空文件提示「文件为空」；未知类型提示「无法识别的文件类型」 |
 
 **嗅探不信任扩展名**：.pdf 但实为 zip → 判为 zip；exe 改名 .docx → 判 unknown。扩展名仅在无法嗅探时作弱提示。
+
+GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩展和图像数据子块，可跨过前 64 KiB 的取样边界。只在块边界识别结束符 `0x3B`，忽略其后的填充和附加元数据。嗅探检查容器结构，不解压或验证像素内容。
 
 ## 4. 各转换器规格
 

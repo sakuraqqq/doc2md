@@ -491,8 +491,8 @@ C1 docx 图片 alt 取 `descr`；T3-1 = 脏数字实体登记闭环（V6 + 三�
 | 编号 | 断言 | 标准 | 当前（基线 = 批 3 未实现；契约先红 → **批 3 已实现：全绿**） |
 |---|---|---|---|
 | V0 | 7 个新增样例存在 + manifest 字节锁（×7） | 大小/SHA 与 manifest 一致 | 🟢 绿（本机实测 7/7 一致） |
-| V1-1 | 负例：`BM` / `GIF89a` 前缀的纯文本（`sample-bmw-text.txt` / `sample-gif8-text.txt`） | `{ type: 'text' }` | 🟢 绿（**先红实测**：`sniff` 直跑 → `image/bmp` / `image/gif`——只看前缀；批 3 补结构校验后判 `text`） |
-| V1-2 | 正例守护：真 1×1 BMP / GIF89a（`sample.bmp` / `sample.gif`，文件头自洽） | `{ type: 'image', detail: 'bmp'|'gif' }` | 🟢 绿（结构校验不得误杀真图；批 3 后须保持） |
+| V1-1 | `BM` / `GIF89a` 前缀的纯文本（含分号结尾）、无帧或截断的 GIF、色表或数据块越界、块内假结束符 | 纯文本返回 `{ type: 'text' }`，其余反例不得判为图片 | 🟢 绿（旧实现将 `GIF89a plain text;` 误判为 GIF） |
+| V1-2 | 真 1×1 BMP / GIF（`sample.bmp` / `sample.gif`）及 GIF87a、局部色表、跨 64 KiB 注释、多帧、尾部混合填充和附加元数据（含分号） | `{ type: 'image', detail: 'bmp'\|'gif' }` | 🟢 绿（旧实现将带填充的 GIF 误判为二进制） |
 | V2-1 | 负例：正文提到 `%PDF-1.4` 的纯文本（`sample-pdf-mention.txt`） | `{ type: 'text' }` | 🟢 绿（**先红实测**：`sniff` 直跑 → `pdf`；批 3 补「版本形态 + `obj`/`%%EOF` 证据」后判 `text`） |
 | V2-2 | 正例守护：真 PDF（`sample.pdf`）+ 截断到 `obj`（无 xref/`%%EOF`）的 PDF | `{ type: 'pdf' }` | 🟢 绿（本机 `sniff` 直跑） |
 | V3 | 大写 `<META CHARSET="big5">` 的 Big5 HTML：`decodeText` + `convert` | 含「中文測試：DOC2MD-BIG5-UPPER-2026」且无 U+FFFD | 🟢 绿（**先红实测**：`decodeText` 直跑 mojibake `いゅ代刚…`——`indexOf('<meta')` 大小写敏感漏检；批 3 改 `headTxt.toLowerCase()` 后命中） |

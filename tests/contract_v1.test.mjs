@@ -4014,18 +4014,65 @@ test('契约组 V：v0.1.4 批 3（BM*/GIF8* 前缀误判 / %PDF 文本误判 / 
       const page = await (await browser.newContext()).newPage();
       await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded', timeout: 15000 });
       const sampleBytes = (name) => Array.from(fs.readFileSync(nodePath.join(DATA, name)));
-      const sniffOf = (name) => page.evaluate((b) => window.__doc2md.sniff(new Uint8Array(b)), sampleBytes(name));
+      const sniffBytes = (bytes) => page.evaluate((b) => window.__doc2md.sniff(new Uint8Array(b)), bytes);
+      const sniffOf = (name) => sniffBytes(sampleBytes(name));
 
       // V1（B1）：`BM`/`GIF8*` 前缀的纯文本不得判成图片；真 BMP/GIF 仍判 image（结构校验不得误杀真图）
+      const gif = sampleBytes('sample.gif');
+      const header = gif.slice(0, 19); // 含 2 色全局色表
+      const frame = gif.slice(19, -1);
+      const trailer = 0x3b;
       await t.test('V1-1 负例：`BM` / `GIF89a` 前缀的纯文本 → type=text（B1 前缀误判）', async () => {
         for (const name of ['sample-bmw-text.txt', 'sample-gif8-text.txt']) {
           const res = await sniffOf(name);
           assert.deepEqual(res, { type: 'text' }, `${name} 被判为 ${JSON.stringify(res)}——只看前缀即判图（缺结构校验）`);
         }
+        for (const text of ['GIF89a plain text;', 'GIF87a 格式说明;\r\n']) {
+          assert.deepEqual(await sniffBytes([...new TextEncoder().encode(text)]), { type: 'text' });
+        }
+        const broken = {
+          '只有文件头和色表': [...header, trailer],
+          '全局色表越界': gif.with(10, 0x87),
+          '画布宽为零': gif.with(6, 0),
+          '帧高为零': gif.with(26, 0),
+          '局部色表越界': gif.with(28, 0x87),
+          '错误的 LZW 码长': gif.with(29, 9),
+          '图像数据为空': [...gif.slice(0, 30), 0, trailer],
+          '数据长度吞掉终止符和 trailer': gif.with(30, 4),
+          '缺少子块终止符': [...gif.slice(0, -2), trailer],
+          '缺少 trailer': gif.slice(0, -1),
+          '注释内的分号': [...gif.slice(0, -1), 0x21, 0xfe, 1, trailer, 0],
+          '扩展块内的帧': [...header, 0x21, 0xfe, frame.length, ...frame, 0, trailer],
+          '第二帧截断': [...header, ...frame, ...frame.slice(0, 9), trailer],
+          '色表内的分号': [...header.slice(0, -1), trailer, 1],
+          '截断图像，数据内的分号': [...gif.slice(0, 31), trailer, 1],
+        };
+        for (const [label, bytes] of Object.entries(broken)) {
+          assert.notEqual((await sniffBytes(bytes)).type, 'image', label);
+        }
       });
       await t.test('V1-2 正例守护：真 1×1 BMP / GIF89a（文件头自洽）→ type=image（结构校验不得误杀真图）', async () => {
         assert.deepEqual(await sniffOf('sample.bmp'), { type: 'image', detail: 'bmp' }, '真 BMP 被结构校验误杀');
         assert.deepEqual(await sniffOf('sample.gif'), { type: 'image', detail: 'gif' }, '真 GIF 被结构校验误杀');
+        const local = [...header.slice(0, 13).with(10, 0), ...frame.slice(0, 10).with(9, 0x80),
+          ...header.slice(13), ...frame.slice(10), trailer];
+        // 注释跨越 64 KiB 取样边界，内容含大量分号。两帧之间插入图形控制扩展。
+        const comment = [0x21, 0xfe];
+        for (let i = 0; i < 256; i++) comment.push(255, ...Array(255).fill(trailer));
+        const animated = [...header, ...comment, 0, ...frame, 0x21, 0xf9, 4, 0, 1, 0, 0, 0, ...frame, trailer];
+        const complete = {
+          '混合填充': [...gif, 0, 9, 32, 13, 10],
+          'GIF87a': gif.with(4, 0x37),
+          '局部色表': local,
+          '多帧和长注释': animated,
+          '含分号的尾随文本': [...gif, ...new TextEncoder().encode('after;end')],
+          '注释和二进制尾缀': [...header, 0x21, 0xfe, 1, trailer, 0, ...frame, trailer, 1],
+          '色表和尾缀均含分号': [...gif.with(13, trailer), trailer, 1],
+          '分号结尾的尾缀': [...gif, 0, 65, trailer],
+        };
+        for (const [label, bytes] of Object.entries(complete)) {
+          assert.deepEqual(await sniffBytes(bytes), { type: 'image', detail: 'gif' }, label);
+        }
       });
 
       // V2（B2）：正文提及 `%PDF` 判 text；真 PDF（含对象结构）/ 截断到 `obj` 的 PDF 仍判 pdf

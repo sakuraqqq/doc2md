@@ -1844,7 +1844,7 @@
   function imageKind(head, ascii, buf) {
     if (startsWith(head, PNG_SIG)) return "png";
     if (startsWith(head, JPEG_SIG)) return "jpeg";
-    if (isGif(ascii, head, buf)) return "gif";
+    if (isGif(ascii, buf)) return "gif";
     if (isBmp(head, buf.byteLength)) return "bmp";
     for (const [prefix, kind] of ASCII_IMAGE_SIGS) {
       if (ascii.startsWith(prefix)) return kind;
@@ -1865,11 +1865,51 @@
     if (size !== 0 && (size < 14 || size > total)) return false;
     return offBits >= 14 && offBits <= (size === 0 ? total : size);
   }
-  function isGif(ascii, head, buf) {
+  function isGif(ascii, buf) {
     if (!ascii.startsWith("GIF87a") && !ascii.startsWith("GIF89a")) return false;
-    if (head.length < 10) return false;
-    if (leU16(head, 6) === 0 || leU16(head, 8) === 0) return false;
-    return buf.byteLength > 0 && buf[buf.byteLength - 1] === 59;
+    if (buf.length < 13 || !leU16(buf, 6) || !leU16(buf, 8)) return false;
+    let pos = 13 + gifPaletteBytes(buf[10]);
+    let hasFrame = false;
+    while (pos < buf.length) {
+      const marker = buf[pos++];
+      if (marker === 59) return hasFrame;
+      if (marker === 44) {
+        pos = gifFrameEnd(buf, pos);
+        hasFrame = true;
+      } else if (marker === 33) {
+        pos = gifExtensionEnd(buf, pos);
+      } else return false;
+    }
+    return false;
+  }
+  function gifPaletteBytes(packed) {
+    return packed & 128 ? 3 << (packed & 7) + 1 : 0;
+  }
+  function gifSubBlocksEnd(buf, pos) {
+    while (pos < buf.length) {
+      const size = buf[pos++];
+      if (!size) return pos;
+      pos += size;
+    }
+    return buf.length;
+  }
+  function gifFrameEnd(buf, pos) {
+    if (pos + 9 > buf.length) return buf.length;
+    const w = leU16(buf, pos + 4), h = leU16(buf, pos + 6);
+    if (!w || !h) return buf.length;
+    if (leU16(buf, pos) + w > leU16(buf, 6) || leU16(buf, pos + 2) + h > leU16(buf, 8)) return buf.length;
+    pos += 9 + gifPaletteBytes(buf[pos + 8]);
+    if (pos >= buf.length) return buf.length;
+    const codeSize = buf[pos++];
+    if (codeSize < 2 || codeSize > 8 || !buf[pos]) return buf.length;
+    return gifSubBlocksEnd(buf, pos);
+  }
+  function gifExtensionEnd(buf, pos) {
+    const label = buf[pos++];
+    if (label === 249) return buf[pos] === 4 && buf[pos + 5] === 0 ? pos + 6 : buf.length;
+    if (label === 255 && buf[pos] !== 11) return buf.length;
+    if (label === 1 && buf[pos] !== 12) return buf.length;
+    return gifSubBlocksEnd(buf, pos);
   }
   var PDF_VERSION_RE = /^%PDF-\d\.\d/;
   function isPdfHead(ascii) {
