@@ -23,6 +23,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import { readZip } from './lib/zipio.mjs';
+import { launchBrowser } from './lib/browser.mjs';
 import { startServer } from './lib/server.mjs';
 
 const ROOT = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..');
@@ -286,53 +287,6 @@ async function loadPlaywright() {
   }
 }
 
-/**
- * 启动浏览器：优先 Playwright 自装 chromium；再试系统 channel（msedge/chrome）；
- * 最后试常见系统路径（executablePath）。回退链保证「实现后能直接跑」——沙箱/CI 无法下载浏览器时用系统浏览器。
- * 首次失败原因会被缓存：同一批用例只探测一次，后续用例直接以同一原因快速失败（契约如实红，不重复噪音）。
- */
-let browserUnavailableError = null;
-
-async function launchBrowser(chromium) {
-  if (browserUnavailableError) throw browserUnavailableError;
-  const tries = [
-    { label: 'playwright chromium', launch: () => chromium.launch() },
-    { label: 'channel msedge', launch: () => chromium.launch({ channel: 'msedge' }) },
-    { label: 'channel chrome', launch: () => chromium.launch({ channel: 'chrome' }) },
-  ];
-  // 常见系统浏览器路径（存在才加入候选）
-  const candidates = [
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ];
-  for (const p of candidates) {
-    if (fs.existsSync(p)) {
-      tries.push({ label: `executablePath ${p}`, launch: () => chromium.launch({ executablePath: p }) });
-    }
-  }
-  let lastErr = null;
-  for (const t of tries) {
-    try {
-      return await t.launch();
-    } catch (e) {
-      lastErr = e;
-      console.log(`    [浏览器] ${t.label} 失败：${e && e.message ? e.message.split('\n')[0] : e}`);
-    }
-  }
-  browserUnavailableError = new Error(
-    '无可用浏览器：Playwright chromium 未安装（node node_modules/@playwright/test/cli.js install chromium），' +
-    '且系统 channel/常见路径无可启动浏览器。最后错误：' +
-    (lastErr && lastErr.message ? lastErr.message.split('\n')[0] : String(lastErr))
-  );
-  throw browserUnavailableError;
-}
-
 /** 打开结果行三点菜单并点击指定操作（卡 058 R2 列表 UI 的统一下载/复制入口；卡 090 迁至 #actionSheet）。 */
 async function clickRowMenuAction(page, card, label) {
   await card.locator('.row-menu-btn').click();
@@ -362,18 +316,18 @@ export function gfmTableIssues(markdown, headerCellTokens) {
 /** 单样例单视口契约用例 */
 async function runConvertCase(chromium, base, c, viewport) {
   const browser = await launchBrowser(chromium);
-  const context = await browser.newContext(viewport.opts);
-  const page = await context.newPage();
-  const consoleErrors = [];
-  const externalRequests = [];
-  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
-  page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message));
-  page.on('request', (r) => {
-    const u = r.url();
-    if (/^https?:/i.test(u) && !u.startsWith('http://127.0.0.1:')) externalRequests.push(u);
-  });
-  let elapsedMs = -1;
   try {
+    const context = await browser.newContext(viewport.opts);
+    const page = await context.newPage();
+    const consoleErrors = [];
+    const externalRequests = [];
+    page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+    page.on('pageerror', (e) => consoleErrors.push('pageerror: ' + e.message));
+    page.on('request', (r) => {
+      const u = r.url();
+      if (/^https?:/i.test(u) && !u.startsWith('http://127.0.0.1:')) externalRequests.push(u);
+    });
+    let elapsedMs = -1;
     await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded', timeout: 15000 });
     const hasHook = await page.evaluate(() => typeof window.__doc2md === 'object' && typeof window.__doc2md.convert === 'function');
     assert.ok(hasHook, '页面未暴露契约挂钩 window.__doc2md.convert（见 docs/architecture.md §7）');
@@ -12978,8 +12932,8 @@ test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）',
   });
 
   const { chromium } = await import('playwright');
+  let browser;
   const server = await startServer(ROOT);
-  const browser = await launchBrowser(chromium);
   const setupHistoryMock = async (page, count) => {
     const now = Date.now();
     const records = Array.from({ length: count }, (_, i) => ({
@@ -13019,6 +12973,7 @@ test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）',
   };
 
   try {
+    browser = await launchBrowser(chromium);
     await t.test('095-A4 TalkBack 可访问性：icon-only 控件全量 aria-label、复选/开关态、role=status 与负例必红', async () => {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
       try {
@@ -13301,9 +13256,10 @@ test('卡 096：dompurify 升级收口（B109 · 消除 GHSA-hrxw-jjj6-2g2j 并�
   });
 
   const { chromium } = await import('playwright');
+  let browser;
   const server = await startServer(ROOT);
-  const browser = await launchBrowser(chromium);
   try {
+    browser = await launchBrowser(chromium);
     await t.test('096-A5 等价性台（24 例 = Z7-2 8 条 XSS + 16 条现网语料）与 3.4.17 逐字节零漂移', async () => {
       const cases = [
         ['xss-01-script', XSS_CORPUS[0][1], 'e3b0c44298fc1c14', 'e3b0c44298fc1c14'],
@@ -13500,8 +13456,9 @@ test('契约组 BYO：图片 OCR 配置、逐次授权与失败回退', async (t
   });
 
   const browser = await launchBrowser(await loadPlaywright());
+  t.after(() => browser.close());
   const server = await startServer(ROOT);
-  t.after(async () => { await browser.close(); await server.close(); });
+  t.after(() => server.close());
   const img = nodePath.join(DATA, 'sample.png');
   const base = 'http://127.0.0.1:9876/v1';
   const target = base + '/chat/completions';
