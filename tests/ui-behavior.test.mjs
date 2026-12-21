@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import nodePath from 'node:path';
-import fs from 'node:fs';
+import { launchBrowser } from './lib/browser.mjs';
 import { startServer } from './lib/server.mjs';
 
 const ROOT = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,40 +23,20 @@ async function loadChromium() {
   return mod.chromium;
 }
 
-async function launchBrowser() {
-  const chromium = await loadChromium();
-  const tries = [
-    { label: 'playwright chromium', launch: () => chromium.launch() },
-    { label: 'channel msedge', launch: () => chromium.launch({ channel: 'msedge' }) },
-    { label: 'channel chrome', launch: () => chromium.launch({ channel: 'chrome' }) },
-  ];
-  for (const p of [
-    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
-    'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    '/usr/bin/google-chrome',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-  ]) {
-    if (fs.existsSync(p)) tries.push({ label: 'executablePath ' + p, launch: () => chromium.launch({ executablePath: p }) });
-  }
-  let lastErr = null;
-  for (const t of tries) {
-    try {
-      return await t.launch();
-    } catch (e) {
-      lastErr = e;
-    }
-  }
-  throw new Error('无可用浏览器（Playwright chromium / msedge / chrome / 常见路径均失败）：' + (lastErr && lastErr.message ? lastErr.message.split('\n')[0] : String(lastErr)));
-}
-
 async function openPage(browser, base, { reducedMotion = 'no-preference' } = {}) {
   const ctx = await browser.newContext({
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block',
     reducedMotion, colorScheme: 'dark',
   });
+  try {
+    return await preparePage(ctx, base);
+  } catch (error) {
+    await ctx.close();
+    throw error;
+  }
+}
+
+async function preparePage(ctx, base) {
   const page = await ctx.newPage();
   if (OLD_HTML) {
     await page.route('**/index.html', (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', path: OLD_HTML }));
@@ -240,16 +220,14 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
   let browser;
   let server;
   try {
-    browser = await launchBrowser();
+    browser = await launchBrowser(await loadChromium());
+    t.after(() => browser.close());
     server = await startServer(ROOT);
   } catch (e) {
     assert.fail(e.message);
     return;
   }
-  t.after(async () => {
-    await browser.close();
-    await server.close();
-  });
+  t.after(() => server.close());
 
   await t.test('UI-B1 R2 方向锁：斜向拖 / 独立 UP 坐标 / 原生纵滚', async () => {
     const { ctx, page, cdp } = await openPage(browser, server.base);
