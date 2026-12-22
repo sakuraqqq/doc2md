@@ -12,7 +12,7 @@
 //     测试无需修改即应转绿（除已登记的拍板点）。
 //   - 样例固定：tests/data/*（脱敏合成数据），字节级锁在 tests/data/manifest.json。
 //
-// 运行：npm test （= node --test tests/）或 npm run test:contract
+// 日常运行 npm test 或 npm run test:contract。私有大文件单独运行 npm run test:fixtures。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -4640,7 +4640,7 @@ test('契约组 Z：R9-1 批量失败隔离（读文件失败不得中断整批�
 //   Y4（**手工，无代码**）：负对照 —— 切回旧实现后 Y2/Y3 必红；方法记录在 tests/CONTRACT.md §7。
 //
 // ⚠️ **夹具不入库**（35.9 MB / 47.4 MB；同 real-cid-paper.pdf 先例，2026-09-10 拍板）：
-//    缺失时本组**整体跳过**（**不是失败**）⇒ **CI 不会红，先红的可见性在本机 / 用户机**。
+//    日常入口固定跳过本组。专用入口必须提供四档，缺任一档都无法验证完整基线。
 //    夹具目录可用环境变量 `DOC2MD_BIG_FIXTURES` 覆盖；默认 `.私档/传输-手机-20260918/`。
 // ⚠️ **D4（内存）不在本组**：其指名口径 `performance.measureUserAgentSpecificMemory()` 需
 //    `crossOriginIsolated`（COOP/COEP 响应头），而 `tests/lib/server.mjs` 未开 ⇒ D4 按「修后再测」处理。
@@ -4706,51 +4706,41 @@ const Y_TIERS = [
   },
 ];
 
-/** 夹具相对仓库根的 URL 路径（逐段 encode，中文目录可安全同源 fetch） */
-function yFixtureUrl(tier) {
-  const rel = nodePath.relative(ROOT, Y_FIXTURES).split(nodePath.sep).filter(Boolean);
-  return '/' + [...rel, tier.file].map((s) => encodeURIComponent(s)).join('/');
-}
-
-/** 单档：同源 fetch → convert → 页内计时 + 页内算 md 字节与 SHA256（避免把 MB 级字符串传回 Node） */
-function yConvertTier(page, tier) {
-  return page.evaluate(
-    async (arg) => {
-      const api = window.__doc2md;
-      if (!api || typeof api.convert !== 'function') return { error: 'window.__doc2md.convert 不存在（产物未构建？）' };
-      const resp = await fetch(arg.url);
-      if (!resp.ok) return { error: `fetch ${arg.url} → HTTP ${resp.status}` };
-      const buf = await resp.arrayBuffer();
-      const t0 = performance.now();
-      const r = await api.convert(new File([buf], arg.name));
-      const convertMs = performance.now() - t0;
-      const enc = new TextEncoder().encode(r.markdown);
-      const d = await crypto.subtle.digest('SHA-256', enc);
-      const hex = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
-      return {
-        fileBytes: buf.byteLength,
-        convertMs: Math.round(convertMs),
-        mdBytes: enc.length,
-        mdSha256: hex,
-        scan: (r.meta && r.meta.scan) || null,
-      };
-    },
-    { url: yFixtureUrl(tier), name: tier.file }
-  );
+// 用浏览器文件输入读取指定夹具，仓外目录无需暴露给静态服务器。
+// 在计时前读完原始字节，保持既有转换耗时的测量范围。
+async function yConvertTier(page, tier) {
+  const input = await page.evaluateHandle(() => Object.assign(document.createElement('input'), { type: 'file' }));
+  await input.setInputFiles(nodePath.resolve(Y_FIXTURES, tier.file));
+  return input.evaluate(async (el) => {
+    const api = window.__doc2md;
+    if (!api || typeof api.convert !== 'function') return { error: 'window.__doc2md.convert 不存在（产物未构建？）' };
+    const file = el.files[0];
+    const buf = await file.arrayBuffer();
+    const t0 = performance.now();
+    const r = await api.convert(new File([buf], file.name));
+    const convertMs = performance.now() - t0;
+    const enc = new TextEncoder().encode(r.markdown);
+    const d = await crypto.subtle.digest('SHA-256', enc);
+    const hex = [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+    return {
+      fileBytes: buf.byteLength,
+      convertMs: Math.round(convertMs),
+      mdBytes: enc.length,
+      mdSha256: hex,
+      scan: (r.meta && r.meta.scan) || null,
+    };
+  });
 }
 
 test('契约组 Y：大文件路径（Y1 产物守卫=先绿 · Y2 解析量/Y3 耗时 原先红，2026-09-19 已转绿）', async (t) => {
-  assert.ok(fs.existsSync(PAGE), 'index.html 不存在——先看契约组 A0');
-  const present = Y_TIERS.filter((x) => fs.existsSync(nodePath.join(Y_FIXTURES, x.file)));
-  const absent = Y_TIERS.filter((x) => !fs.existsSync(nodePath.join(Y_FIXTURES, x.file))).map((x) => x.file);
-  if (present.length === 0) {
-    t.skip(
-      `大文件夹具未提供（${nodePath.relative(ROOT, Y_FIXTURES)} 下无档）——夹具不入库（同 real-cid-paper.pdf 先例），` +
-        '本组跳过而非失败；要跑请准备四档或用 DOC2MD_BIG_FIXTURES 指定目录'
-    );
+  if (process.env.npm_lifecycle_event !== 'test:fixtures') {
+    t.skip('大文件夹具独立验证，请运行 npm run test:fixtures');
     return;
   }
-  if (absent.length) console.log(`    [Y] 缺失档（跳过）：${absent.join(' / ')}`);
+  assert.ok(fs.existsSync(PAGE), 'index.html 不存在——先看契约组 A0');
+  const absent = Y_TIERS.filter((x) => !fs.existsSync(nodePath.join(Y_FIXTURES, x.file)));
+  assert.equal(absent.length, 0, '缺少大文件夹具 ' + absent.map((x) => x.key).join('、') + '，请检查 DOC2MD_BIG_FIXTURES');
+  const present = Y_TIERS;
 
   let chromium;
   try {

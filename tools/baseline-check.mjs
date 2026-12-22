@@ -3,7 +3,7 @@
 // 这里只能证明记录的出处。实际线上内容另按 RELEASE-CHECKLIST §3/§4 核对。
 // HEAD 不写入 JSON，源码与产物的一致性由契约组 T 检查。
 // 契约数要有 measured 和 scope，且 pass + fail + skip == total。加上 --from-tap，
-// 本机带夹具和 CI 干净检出分别对账。
+// 本机组 Y 与日常全量分别对账。
 // 用法：
 //   node tools/baseline-check.mjs              → 全量校验（不符 exit 1）
 //   node tools/baseline-check.mjs --selftest   → 负例必红自测（4 条变异，全红才 exit 0；第 4 条 = 可达性）
@@ -186,7 +186,7 @@ function checkNumberLeaf(value, keyPath, covered, errors) {
 function checkContract(data, errors, checks) {
   const c = data.contract;
   if (!c || typeof c !== 'object') {
-    errors.push('缺 contract 段（口径分行：本机带夹具 / CI 干净检出）');
+    errors.push('缺 contract 段（口径分行：本机组 Y / 日常全量）');
     return;
   }
   for (const [scopeName, scopeNode] of Object.entries(c)) {
@@ -336,7 +336,7 @@ const TAP_PAIRS = [
 ];
 const TAP_HINT =
   '（两侧都可能该改：① 测试确实增减 ⇒ 改 JSON 应然值 = **改口径 ⇒ 需用户拍板**（本守卫不自动改）；' +
-  '② 测试未变 ⇒ 查 reporter / 口径是否用对 —— CI 干净检出无 `.私档/` ⇒ 组 Y 整体 skip）';
+  '② 测试未变 ⇒ 查 reporter / 口径是否用对 —— 组 Y 仅由 npm run test:fixtures 执行，日常全量整组跳过）';
 const TAP_NOT_TAP =
   'TAP 摘要解析失败：未找到 `# tests/# pass/# fail/# skipped` 四行 —— 请确认用了 `node --test --test-reporter=tap`' +
   '（**不要依赖默认 reporter**：Node 20 默认 tap、Node 24 默认 spec，2026-09-19 实测）';

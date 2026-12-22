@@ -598,7 +598,10 @@ V6-2 / V6-3 按实测真值收敛为**现状锁 + 规范偏差登记**（见 §7
 `docs/任务台账.md` 卡 002 回执）⇒ 变的是**走哪条路径**，不是"读出来什么"。**旧值保留作历史，勿再当基线引用。**
 
 ⚠️ **夹具不入库**（35.9 MB / 47.4 MB；同 `real-cid-paper.pdf` 先例，2026-09-10 拍板）：默认目录 `.私档/传输-手机-20260918/`，
-可用环境变量 **`DOC2MD_BIG_FIXTURES`** 覆盖；**缺失时本组整体跳过（不是失败）** ⇒ **CI 不会红，先红的可见性在本机 / 用户机**。
+可用环境变量 `DOC2MD_BIG_FIXTURES` 指向仓内或仓外目录。仅 `npm run test:fixtures` 运行本组，
+缺少任何一档均失败。命令将组壳与 Y1–Y3 的 TAP 对照 `docs/BASELINE.json` 中的 `local_with_fixtures`。
+日常 `npm test` 与 CI 始终整组跳过 Y，按 `ci_clean_checkout` 对账。历史记录中带夹具全量的数字不再适用。
+
 ⚠️ **D4（内存）不在本组**：其指名口径 `performance.measureUserAgentSpecificMemory()` 需 `crossOriginIsolated`（COOP/COEP 响应头），
 而 `tests/lib/server.mjs` 未开 ⇒ D4 按「**修后再测**」处理（小档地板已实测 6–7 MB，200 MB 目标站得住）。
 ⚠️ **Y1 基线是「本构建」产物**（含首行截断注释，L4c 形态①）：实测**跨环境确定** —— 手机侧旧构建产物 = 本基线**剥离首行注释后**逐字节相同（差 115 B，已完证）。

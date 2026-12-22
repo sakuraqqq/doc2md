@@ -6,6 +6,9 @@
 
 ## 0. 发布前物料核对
 
+- 日常全量看 PR CI 的 `npm test -- --test-reporter=tap`，按 `docs/BASELINE.json` 的 `ci_clean_checkout` 对账。组 Y 固定跳过。与 CI 比较时另确认 B5、C2 的私有论文未提供。
+- 核对大文件转换时，本机运行 `npm run test:fixtures`。可用 `DOC2MD_BIG_FIXTURES` 指定四档文件所在目录，见 `tests/CONTRACT.md` 组 Y。命令单独核对 `local_with_fixtures`，缺件、跳过或计数不符均失败。不得上传夹具或把结果并入 CI 总数。
+
 | 项 | 状态 | 位置/说明 |
 |---|---|---|
 | LICENSE（MIT） | ✅ 就绪 | 根目录 `LICENSE` |

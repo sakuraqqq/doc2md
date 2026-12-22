@@ -134,6 +134,20 @@ for (const neg of BASELINE_NEGATIVES) {
   ok(`baseline 负例：${neg.name} 必红`, r.errors.some((e) => neg.expect.test(e)), JSON.stringify(r.errors));
 }
 
+// 用不完整的目录验证分流。日常入口必须整组跳过，专用入口必须在启动浏览器前拒绝。
+const partial = path.join(TMP, 'partial-y');
+fs.mkdirSync(partial, { recursive: true });
+fs.writeFileSync(path.join(partial, '1-small_154KB_3054rows.xlsx'), '');
+const runY = (event, args) => spawnSync(process.execPath, args, {
+  cwd: ROOT,
+  encoding: 'utf8',
+  env: { ...process.env, npm_lifecycle_event: event, DOC2MD_BIG_FIXTURES: partial },
+});
+const daily = runY('test', ['--test', '--test-reporter=tap', '--test-name-pattern=^契约组 Y：', 'tests/contract_v1.test.mjs']);
+ok('日常入口整组跳过 Y', daily.status === 0 && /^ok 1 - 契约组 Y：.*# SKIP/m.test(daily.stdout), daily.stdout);
+const incomplete = runY('test:fixtures', ['tools/run-fixtures.mjs']);
+ok('专用入口缺件必红', incomplete.status === 1 && incomplete.stdout.includes('缺少大文件夹具'), incomplete.stdout);
+
 /* ---------- baseline · TAP 对账（差异必须报错） ----------
  * 合成 TAP 摘要沿用 JSON 里的本机计数，避免基线更新后测试还用旧值。
  * reporter 不依赖默认值（Node 20 默认 tap / Node 24 默认 spec，2026-09-19 实测）。 */
