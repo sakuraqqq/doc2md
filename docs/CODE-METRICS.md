@@ -1,6 +1,6 @@
-# docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
+# docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-20T05:34:40.694Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-23T15:53:28.219Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：56；函数总数：1532；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：57；函数总数：1556；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1532 个，超限 0 个。
+重构后当前：函数 1556 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -29,15 +29,16 @@
 | src/pdf-layout.js | readingOrder | 77 | 10 | 14 |
 | tools/metrics.mjs | loadIgnoreFilter | 72 | 10 | 13 |
 | src/pdf-layout.js | repeatedMargins | 103 | 10 | 12 |
+| src/sniff.js | isGif | 194 | 10 | 12 |
 | tools/deploy-smoke.mjs | checkManifest | 112 | 10 | 12 |
 | src/ui/tabs.js | onNavKey | 229 | 10 | 11 |
 | src/ui/viewer.js | copyExternalOriginalNative | 237 | 10 | 10 |
 | src/xlsx.js | sigDigitsOf | 504 | 10 | 10 |
-| tools/measure-xlsx-peak.mjs | main | 276 | 10 | 10 |
 | tools/verify-release-online.mjs | main | 58 | 10 | 10 |
 | src/app.js | consumePendingOpen | 207 | 10 | 9 |
 | src/history-store.js | normalizeRecord | 67 | 10 | 9 |
 | src/ocr-byo.js | localV4 | 76 | 10 | 9 |
+| src/sniff.js | gifFrameEnd | 226 | 10 | 9 |
 | src/ui/files.js | keepDialogKey | 524 | 10 | 9 |
 | src/ui/tabs.js | swipeBlocked | 275 | 10 | 9 |
 | src/ui/tabs.js | endSwipe | 472 | 10 | 9 |
@@ -46,12 +47,12 @@
 | tools/race-060.mjs | (anonymous) | 223 | 10 | 9 |
 | src/ui/tabs.js | collectTabPanels | 163 | 9 | 14 |
 | src/pdf-layout.js | (anonymous) | 81 | 9 | 13 |
-| tools/measure-xlsx-peak.mjs | launchBrowser | 117 | 9 | 12 |
+| tools/measure-xlsx-peak.mjs | launchBrowser | 123 | 9 | 12 |
 | src/ocr.js | ocrAssetsWarm | 12 | 9 | 11 |
 | src/ui/theme.js | initTheme | 93 | 9 | 11 |
 | src/ui/viewer.js | downloadViewerRaw | 299 | 9 | 11 |
 | tools/baseline-check.mjs | checkProvenance | 167 | 9 | 11 |
-| tools/measure-xlsx-peak.mjs | startPssSampler | 175 | 9 | 11 |
+| tools/measure-xlsx-peak.mjs | startPssSampler | 181 | 9 | 11 |
 | src/ui/save.js | saveAllArtifacts | 110 | 9 | 10 |
 | src/ui/tabs.js | swipeAxisFor | 383 | 9 | 10 |
 | tools/race-059.mjs | c3FirstDownload | 250 | 9 | 10 |
@@ -61,7 +62,8 @@
 | src/sniff.js | imageKind | 167 | 9 | 9 |
 | src/ui/files.js | renderFilesPanel | 230 | 9 | 9 |
 | src/ui/files.js | shareHistoryRecord | 421 | 9 | 9 |
-| tools/privacy-gate.mjs | loadDenylist | 243 | 9 | 9 |
+| tools/measure-xlsx-peak.mjs | main | 282 | 9 | 9 |
+| tools/privacy-gate.mjs | loadDenylist | 257 | 9 | 9 |
 | src/convert.js | isOcrHash | 211 | 9 | 8 |
 | src/ocr-byo.js | byoEndpoint | 93 | 9 | 8 |
 | src/ui/files.js | wireSearchPage | 386 | 9 | 8 |
@@ -73,22 +75,24 @@
 | src/ui/viewer.js | openMarkdownViewer | 104 | 9 | 8 |
 | src/ui/viewer.js | handleSavedOriginal | 278 | 9 | 8 |
 | tools/apk-artifact-check.mjs | checkApkArtifact | 107 | 9 | 8 |
-| tools/privacy-gate.mjs | ignoreSigningPassword | 94 | 9 | 8 |
+| tools/privacy-gate.mjs | ignoreSigningPassword | 108 | 9 | 8 |
+| tools/privacy-gate.mjs | selftest | 763 | 9 | 8 |
 | tools/css-guard.mjs | collect | 52 | 8 | 15 |
 | src/xlsx.js | parseRowCells | 231 | 8 | 14 |
 | src/ui/save.js | buildEmbedMap | 283 | 8 | 13 |
-| tools/privacy-gate.mjs | loadAllowlist | 216 | 8 | 12 |
+| tools/privacy-gate.mjs | loadAllowlist | 230 | 8 | 12 |
 | src/ui/results.js | buildRowMenuItems | 325 | 8 | 11 |
 | src/html2md.js | joinFrags | 12 | 8 | 10 |
 | src/ui/save.js | saveZipNative | 165 | 8 | 10 |
 | tools/baseline-check.mjs | checkContract | 186 | 8 | 10 |
 | tools/baseline-check.mjs | runSelftest | 440 | 8 | 10 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 179 | 8 | 10 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 185 | 8 | 10 |
 | src/history-store.js | uuidV4 | 40 | 8 | 9 |
 | src/xlsx.js | cellToString | 549 | 8 | 9 |
 | src/xlsx.js | xlsxByLib | 865 | 8 | 9 |
-| tools/measure-xlsx-peak.mjs | measureTier | 234 | 8 | 9 |
+| tools/measure-xlsx-peak.mjs | measureTier | 240 | 8 | 9 |
 | tools/metrics.mjs | checkSpawnResult | 294 | 8 | 9 |
+| src/sniff.js | gifExtensionEnd | 238 | 8 | 8 |
 | src/ui/files.js | openMdRecord | 466 | 8 | 8 |
 | src/ui/results.js | onSheetTouchMove | 393 | 8 | 8 |
 | src/ui/tabs.js | syncTabButtons | 180 | 8 | 8 |
@@ -118,17 +122,17 @@
 | tools/metrics.mjs | resolveMetricsOpts | 467 | 8 | 7 |
 | tools/race-060.mjs | checkStoreRecords | 131 | 8 | 7 |
 | src/docx.js | positionFloats | 179 | 7 | 15 |
-| tools/privacy-gate.mjs | scanText | 354 | 7 | 15 |
+| tools/privacy-gate.mjs | scanText | 380 | 7 | 15 |
 | src/html2md.js | blockifyContainer | 116 | 7 | 13 |
 | tools/css-guard.mjs | topRules | 31 | 7 | 13 |
 | tools/check-pages-allowlist.mjs | parseArgs | 25 | 7 | 11 |
-| tools/privacy-gate.mjs | runPathSelftest | 641 | 7 | 11 |
+| tools/privacy-gate.mjs | runPathSelftest | 723 | 7 | 11 |
 | tools/verify-release-online.mjs | parseArgs | 23 | 7 | 11 |
 | src/markdown-preview.js | forceInlineBoundary | 221 | 7 | 9 |
 | src/ui/tabs.js | hasHorizontalScroller | 264 | 7 | 9 |
 | tools/baseline-check.mjs | reachabilityOf | 83 | 7 | 9 |
 | tools/deploy-smoke.mjs | checkSite | 135 | 7 | 9 |
-| tools/privacy-gate.mjs | selftestLegacyBaseline | 656 | 7 | 9 |
+| tools/privacy-gate.mjs | selftestLegacyBaseline | 738 | 7 | 9 |
 | src/docx.js | ommlEnclosingPara | 189 | 7 | 8 |
 | src/markdown-preview.js | consumeSegmentLine | 270 | 7 | 8 |
 | src/pdf-layout.js | mergeRuns | 6 | 7 | 8 |
@@ -144,7 +148,7 @@
 | tools/baseline-check.mjs | runCheck | 418 | 7 | 7 |
 | tools/deploy-smoke.mjs | checkOneRef | 86 | 7 | 7 |
 | tools/metrics.mjs | renderReport | 413 | 7 | 7 |
-| tools/privacy-gate.mjs | loadLegacyBaseline | 288 | 7 | 7 |
+| tools/privacy-gate.mjs | loadLegacyBaseline | 314 | 7 | 7 |
 | tools/race-060.mjs | suiteSeed | 159 | 7 | 7 |
 | src/app.js | listenForAndroidBack | 176 | 7 | 6 |
 | src/convert.js | ocrOnce | 57 | 7 | 6 |
@@ -168,7 +172,6 @@
 | src/pdf.js | pdfConvert | 458 | 7 | 6 |
 | src/sniff.js | charsetLabelOf | 62 | 7 | 6 |
 | src/sniff.js | isBmp | 186 | 7 | 6 |
-| src/sniff.js | isGif | 194 | 7 | 6 |
 | src/ui/files.js | paintEmptyStates | 60 | 7 | 6 |
 | src/ui/files.js | closeSearchPage | 368 | 7 | 6 |
 | src/ui/files.js | batchDetailText | 559 | 7 | 6 |
@@ -191,7 +194,6 @@
 | tools/metrics.mjs | countCycPoints | 135 | 7 | 6 |
 | tools/metrics.mjs | testB131Failures | 565 | 7 | 6 |
 | tools/metrics.mjs | testB103Refresh | 609 | 7 | 6 |
-| tools/privacy-gate.mjs | selftest | 681 | 7 | 6 |
 | tools/race-059.mjs | adbCandidates | 39 | 7 | 6 |
 | src/xlsx.js | scanSheetRowsStream | 286 | 6 | 13 |
 | src/convert.js | countOcrHashes | 227 | 6 | 11 |
@@ -206,12 +208,11 @@
 | src/pdf.js | collectDocumentPages | 430 | 6 | 9 |
 | src/ui/files.js | collectCheckResults | 254 | 6 | 9 |
 | src/xlsx.js | takeSiUnit | 374 | 6 | 9 |
-| tools/measure-xlsx-peak.mjs | parseArgs | 42 | 6 | 9 |
-| tools/measure-xlsx-peak.mjs | stageSite | 86 | 6 | 9 |
-| tools/measure-xlsx-peak.mjs | listRendererPids | 144 | 6 | 9 |
-| tools/privacy-gate.mjs | firstHitInLine | 326 | 6 | 9 |
-| tools/privacy-gate.mjs | runCases | 576 | 6 | 9 |
-| tools/privacy-gate.mjs | runPathCases | 630 | 6 | 9 |
+| tools/measure-xlsx-peak.mjs | parseArgs | 48 | 6 | 9 |
+| tools/measure-xlsx-peak.mjs | stageSite | 92 | 6 | 9 |
+| tools/measure-xlsx-peak.mjs | listRendererPids | 150 | 6 | 9 |
+| tools/privacy-gate.mjs | firstHitInLine | 352 | 6 | 9 |
+| tools/privacy-gate.mjs | runCases | 615 | 6 | 9 |
 | src/pdf.js | lineText | 176 | 6 | 8 |
 | src/pdf.js | textQualityRatio | 274 | 6 | 8 |
 | src/ui/results.js | toggleAllVisible | 158 | 6 | 8 |
@@ -232,7 +233,7 @@
 | src/convert.js | runOrExplain | 152 | 6 | 6 |
 | src/ocr.js | prepareOcrImage | 62 | 6 | 6 |
 | src/sniff.js | decodeText | 15 | 6 | 6 |
-| src/sniff.js | ctrlRatio | 222 | 6 | 6 |
+| src/sniff.js | ctrlRatio | 268 | 6 | 6 |
 | src/ui/save.js | persistBatchWithAssets | 86 | 6 | 6 |
 | src/ui/save.js | assetsTotalBytes | 277 | 6 | 6 |
 | src/xlsx.js | findEocd | 11 | 6 | 6 |
@@ -243,7 +244,7 @@
 | tools/check-pages-allowlist.mjs | main | 69 | 6 | 6 |
 | tools/ci-step-guard-check.mjs | checkSteps | 113 | 6 | 6 |
 | tools/gen-icons.mjs | onTextLine | 67 | 6 | 6 |
-| tools/privacy-gate.mjs | patchLineKind | 425 | 6 | 6 |
+| tools/privacy-gate.mjs | patchLineKind | 451 | 6 | 6 |
 | src/app.js | nativeOpenPlugin | 201 | 6 | 5 |
 | src/convert.js | ocrWarnings | 81 | 6 | 5 |
 | src/docx.js | isRightFloat | 143 | 6 | 5 |
@@ -301,7 +302,9 @@
 | tools/gen-handoff-baseline.mjs | assert | 310 | 6 | 5 |
 | tools/gen-icons.mjs | sample | 28 | 6 | 5 |
 | tools/gen-icons.mjs | maskablePoint | 39 | 6 | 5 |
+| tools/guard-selftest.mjs | parseGhaAtom | 403 | 6 | 5 |
 | tools/metrics.mjs | fnName | 115 | 6 | 5 |
+| tools/privacy-gate.mjs | verifyCoverage | 276 | 6 | 5 |
 | tools/race-059.mjs | assertUi | 156 | 6 | 5 |
 | tools/race-059.mjs | c3ShortWrite | 272 | 6 | 5 |
 | tools/race-060.mjs | adbCandidates | 40 | 6 | 5 |
@@ -310,6 +313,7 @@
 | src/xlsx.js | collectTTexts | 346 | 5 | 10 |
 | tools/ci-step-guard-check.mjs | collectSteps | 66 | 5 | 9 |
 | src/pdf.js | addFontStats | 193 | 5 | 8 |
+| tools/privacy-gate.mjs | selfCleanCheck | 655 | 5 | 8 |
 | src/docx.js | bindDrawingAlt | 120 | 5 | 7 |
 | src/pdf.js | goodCharCount | 285 | 5 | 7 |
 | src/pdf.js | textContentFallback | 294 | 5 | 7 |
@@ -319,6 +323,8 @@
 | src/xlsx.js | colIndexOfRef | 569 | 5 | 7 |
 | src/xlsx.js | pullRowUnit | 786 | 5 | 7 |
 | tools/gen-handoff-baseline.mjs | reportSelftest | 353 | 5 | 7 |
+| tools/privacy-gate.mjs | runPathPositiveCases | 700 | 5 | 7 |
+| tools/privacy-gate.mjs | runPathNegativeCases | 711 | 5 | 7 |
 | src/docx.js | docxMathFragment | 211 | 5 | 6 |
 | src/docx.js | insideQuotes | 239 | 5 | 6 |
 | src/integrity.js | unsupportedImages | 24 | 5 | 6 |
@@ -333,8 +339,9 @@
 | tools/audit-delivery.mjs | deliveryVersions | 65 | 5 | 6 |
 | tools/baseline-check.mjs | parseTapSummary | 320 | 5 | 6 |
 | tools/metrics.mjs | appendOverSection | 369 | 5 | 6 |
-| tools/privacy-gate.mjs | applyLegacyBaseline | 303 | 5 | 6 |
-| tools/privacy-gate.mjs | scanPatch | 472 | 5 | 6 |
+| tools/privacy-gate.mjs | applyLegacyBaseline | 329 | 5 | 6 |
+| tools/privacy-gate.mjs | scanPatch | 498 | 5 | 6 |
+| tools/privacy-gate.mjs | reportSelfHits | 637 | 5 | 6 |
 | src/app.js | processOne | 86 | 5 | 5 |
 | src/app.js | safeHandleFiles | 112 | 5 | 5 |
 | src/convert.js | tesseractConvert | 39 | 5 | 5 |
@@ -353,6 +360,8 @@
 | src/xlsx.js | parseSheetTags | 113 | 5 | 5 |
 | tools/baseline-check.mjs | checkBaseline | 297 | 5 | 5 |
 | tools/deploy-smoke.mjs | collectSrcset | 54 | 5 | 5 |
+| tools/guard-selftest.mjs | ghaToNum | 385 | 5 | 5 |
+| tools/guard-selftest.mjs | lookupGhaPath | 395 | 5 | 5 |
 | tools/race-059.mjs | raceSuite | 215 | 5 | 5 |
 | src/app.js | endBusy | 42 | 5 | 4 |
 | src/convert.js | textConvert | 93 | 5 | 4 |
@@ -376,8 +385,8 @@
 | src/pdf.js | asciiWordEdge | 137 | 5 | 4 |
 | src/sniff.js | decodeBom | 34 | 5 | 4 |
 | src/sniff.js | trimMetaValue | 76 | 5 | 4 |
-| src/sniff.js | isPdfHead | 202 | 5 | 4 |
-| src/sniff.js | isZipHead | 209 | 5 | 4 |
+| src/sniff.js | isPdfHead | 248 | 5 | 4 |
+| src/sniff.js | isZipHead | 255 | 5 | 4 |
 | src/ui/files.js | emptyKind | 75 | 5 | 4 |
 | src/ui/files.js | paintKeep | 102 | 5 | 4 |
 | src/ui/files.js | removeRecord | 156 | 5 | 4 |
@@ -430,17 +439,17 @@
 | tools/gen-handoff-baseline.mjs | assert | 295 | 5 | 4 |
 | tools/gen-handoff-baseline.mjs | specM4b | 320 | 5 | 4 |
 | tools/gen-handoff-baseline.mjs | doSelftest | 364 | 5 | 4 |
-| tools/measure-xlsx-peak.mjs | convertInPage | 201 | 5 | 4 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 203 | 5 | 4 |
+| tools/measure-xlsx-peak.mjs | convertInPage | 207 | 5 | 4 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 209 | 5 | 4 |
 | tools/metrics.mjs | nodeCogPoints | 171 | 5 | 4 |
 | tools/metrics.mjs | parseDuplicationReport | 270 | 5 | 4 |
 | tools/metrics.mjs | measureDuplication | 338 | 5 | 4 |
 | tools/metrics.mjs | compareFuncs | 359 | 5 | 4 |
 | tools/metrics.mjs | runMetrics | 490 | 5 | 4 |
 | tools/metrics.mjs | testB103Stability | 599 | 5 | 4 |
-| tools/privacy-gate.mjs | isSigningFilePath | 68 | 5 | 4 |
-| tools/privacy-gate.mjs | isLegacyBaselineShape | 271 | 5 | 4 |
-| tools/privacy-gate.mjs | flushPendingPath | 403 | 5 | 4 |
+| tools/privacy-gate.mjs | isSigningFilePath | 63 | 5 | 4 |
+| tools/privacy-gate.mjs | isLegacyBaselineShape | 297 | 5 | 4 |
+| tools/privacy-gate.mjs | flushPendingPath | 429 | 5 | 4 |
 | tools/race-059.mjs | adb | 57 | 5 | 4 |
 | tools/race-059.mjs | assertSecond | 170 | 5 | 4 |
 | tools/race-059.mjs | assertCommit | 183 | 5 | 4 |
@@ -455,7 +464,7 @@
 | src/xlsx.js | probeSheetArea | 796 | 4 | 5 |
 | tools/baseline-check.mjs | walkDir | 114 | 4 | 5 |
 | tools/ci-step-guard-check.mjs | findListIndent | 50 | 4 | 5 |
-| tools/measure-xlsx-peak.mjs | mirrorDir | 70 | 4 | 5 |
+| tools/measure-xlsx-peak.mjs | mirrorDir | 76 | 4 | 5 |
 | tools/metrics.mjs | childNodes | 45 | 4 | 5 |
 | tools/metrics.mjs | walkFiles | 59 | 4 | 5 |
 | src/app.js | noteBusyResult | 30 | 4 | 4 |
@@ -484,7 +493,7 @@
 | tools/build.mjs | syncEntry | 102 | 4 | 4 |
 | tools/gen-handoff-baseline.mjs | thousands | 50 | 4 | 4 |
 | tools/gen-handoff-baseline.mjs | scanBlockForExcludedFields | 172 | 4 | 4 |
-| tools/privacy-gate.mjs | legacyExemptMap | 279 | 4 | 4 |
+| tools/privacy-gate.mjs | legacyExemptMap | 305 | 4 | 4 |
 | tools/race-059.mjs | assertClip | 178 | 4 | 4 |
 | tools/race-059.mjs | tapTAP | 303 | 4 | 4 |
 | tools/race-060.mjs | emitTap | 212 | 4 | 4 |
@@ -518,7 +527,7 @@
 | src/ocr.js | rotateImage90 | 86 | 4 | 3 |
 | src/pdf.js | ocrPageToText | 8 | 4 | 3 |
 | src/pdf.js | layoutPage | 387 | 4 | 3 |
-| src/sniff.js | zipKind | 214 | 4 | 3 |
+| src/sniff.js | zipKind | 260 | 4 | 3 |
 | src/ui/files.js | unsupportedNote | 53 | 4 | 3 |
 | src/ui/files.js | paintSearchButton | 92 | 4 | 3 |
 | src/ui/files.js | staggerFilesIfNeeded | 223 | 4 | 3 |
@@ -588,14 +597,17 @@
 | tools/gen-handoff-baseline.mjs | (anonymous) | 259 | 4 | 3 |
 | tools/gen-handoff-baseline.mjs | assert | 328 | 4 | 3 |
 | tools/gen-icons.mjs | inDocRect | 48 | 4 | 3 |
+| tools/guard-selftest.mjs | ghaEq | 390 | 4 | 3 |
+| tools/guard-selftest.mjs | parseGhaCmp | 416 | 4 | 3 |
 | tools/install-hooks.mjs | git | 26 | 4 | 3 |
 | tools/metrics.mjs | childNesting | 180 | 4 | 3 |
 | tools/metrics.mjs | collectFunctions | 201 | 4 | 3 |
 | tools/metrics.mjs | writeReportIfChanged | 452 | 4 | 3 |
-| tools/privacy-gate.mjs | isPrivateV4 | 47 | 4 | 3 |
-| tools/privacy-gate.mjs | stripOuterQuotes | 61 | 4 | 3 |
-| tools/privacy-gate.mjs | isQuotedLiteral | 87 | 4 | 3 |
-| tools/privacy-gate.mjs | push | 245 | 4 | 3 |
+| tools/privacy-gate.mjs | isPrivateV4 | 42 | 4 | 3 |
+| tools/privacy-gate.mjs | stripOuterQuotes | 56 | 4 | 3 |
+| tools/privacy-gate.mjs | isLocalOnlyPath | 77 | 4 | 3 |
+| tools/privacy-gate.mjs | isQuotedLiteral | 101 | 4 | 3 |
+| tools/privacy-gate.mjs | push | 259 | 4 | 3 |
 | tools/race-059.mjs | arg | 19 | 4 | 3 |
 | tools/race-059.mjs | resolveAdb | 48 | 4 | 3 |
 | tools/race-059.mjs | parseSize | 88 | 4 | 3 |
@@ -610,7 +622,6 @@
 | src/pdf.js | glyphRun | 55 | 3 | 4 |
 | src/ui/viewer.js | syncViewerModeButtons | 51 | 3 | 4 |
 | tools/gen-handoff-baseline.mjs | countOccurrences | 135 | 3 | 4 |
-| tools/privacy-gate.mjs | selfCleanCheck | 604 | 3 | 4 |
 | src/docx.js | ommlChild | 51 | 3 | 3 |
 | src/history-store.js | evictIndex | 125 | 3 | 3 |
 | src/html2md.js | fragFor | 104 | 3 | 3 |
@@ -621,6 +632,7 @@
 | src/pdf.js | documentMonospaceFonts | 311 | 3 | 3 |
 | src/sniff.js | countFffd | 104 | 3 | 3 |
 | src/sniff.js | countNonAscii | 109 | 3 | 3 |
+| src/sniff.js | gifSubBlocksEnd | 217 | 3 | 3 |
 | src/ui/files.js | paintSearchSummary | 328 | 3 | 3 |
 | src/ui/results.js | setRowSelected | 148 | 3 | 3 |
 | src/ui/results.js | copyResultError | 257 | 3 | 3 |
@@ -756,10 +768,13 @@
 | tools/gen-handoff-baseline.mjs | specM1 | 276 | 3 | 2 |
 | tools/gen-handoff-baseline.mjs | assert | 283 | 3 | 2 |
 | tools/gen-icons.mjs | inFoldNotch | 60 | 3 | 2 |
-| tools/guard-selftest.mjs | mkSite | 24 | 3 | 2 |
-| tools/measure-xlsx-peak.mjs | readPssKb | 164 | 3 | 2 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 303 | 3 | 2 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 324 | 3 | 2 |
+| tools/guard-selftest.mjs | mkSite | 26 | 3 | 2 |
+| tools/guard-selftest.mjs | parseGhaAnd | 424 | 3 | 2 |
+| tools/guard-selftest.mjs | parseGhaOr | 433 | 3 | 2 |
+| tools/measure-xlsx-peak.mjs | resolveFixturesDir | 33 | 3 | 2 |
+| tools/measure-xlsx-peak.mjs | readPssKb | 170 | 3 | 2 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 309 | 3 | 2 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 332 | 3 | 2 |
 | tools/metrics.mjs | compareText | 35 | 3 | 2 |
 | tools/metrics.mjs | isNode | 55 | 3 | 2 |
 | tools/metrics.mjs | isFunctionNode | 94 | 3 | 2 |
@@ -768,11 +783,13 @@
 | tools/metrics.mjs | cogVisit | 161 | 3 | 2 |
 | tools/metrics.mjs | collectTargets | 190 | 3 | 2 |
 | tools/metrics.mjs | finalizeExitCode | 481 | 3 | 2 |
-| tools/privacy-gate.mjs | maskValue | 200 | 3 | 2 |
-| tools/privacy-gate.mjs | denyHitInLine | 340 | 3 | 2 |
-| tools/privacy-gate.mjs | gitToFile | 379 | 3 | 2 |
-| tools/privacy-gate.mjs | extractDiffTarget | 396 | 3 | 2 |
-| tools/privacy-gate.mjs | reportSelfHits | 589 | 3 | 2 |
+| tools/privacy-gate.mjs | normalizeRepoPath | 70 | 3 | 2 |
+| tools/privacy-gate.mjs | checkForbiddenPath | 85 | 3 | 2 |
+| tools/privacy-gate.mjs | maskValue | 214 | 3 | 2 |
+| tools/privacy-gate.mjs | denyHitInLine | 366 | 3 | 2 |
+| tools/privacy-gate.mjs | gitToFile | 405 | 3 | 2 |
+| tools/privacy-gate.mjs | extractDiffTarget | 422 | 3 | 2 |
+| tools/privacy-gate.mjs | displaySelfTarget | 631 | 3 | 2 |
 | tools/race-059.mjs | lastOf | 151 | 3 | 2 |
 | tools/race-059.mjs | assertActions | 190 | 3 | 2 |
 | tools/race-059.mjs | nativeClipSha | 200 | 3 | 2 |
@@ -851,6 +868,7 @@
 | src/sniff.js | swapUtf16be | 41 | 2 | 1 |
 | src/sniff.js | tryDecode | 83 | 2 | 1 |
 | src/sniff.js | utf16leInterleaved | 125 | 2 | 1 |
+| src/sniff.js | gifPaletteBytes | 212 | 2 | 1 |
 | src/ui/diag.js | buildDiagLog | 20 | 2 | 1 |
 | src/ui/files.js | showOnly | 50 | 2 | 1 |
 | src/ui/files.js | paintMeta | 88 | 2 | 1 |
@@ -972,22 +990,22 @@
 | tools/gen-handoff-baseline.mjs | apply | 323 | 2 | 1 |
 | tools/gen-handoff-baseline.mjs | collectInvariantChecks | 341 | 2 | 1 |
 | tools/gen-icons.mjs | crc32 | 123 | 2 | 1 |
-| tools/guard-selftest.mjs | ok | 21 | 2 | 1 |
-| tools/guard-selftest.mjs | (anonymous) | 63 | 2 | 1 |
+| tools/guard-selftest.mjs | ok | 23 | 2 | 1 |
+| tools/guard-selftest.mjs | (anonymous) | 65 | 2 | 1 |
+| tools/guard-selftest.mjs | tokenizeGha | 381 | 2 | 1 |
 | tools/install-hooks.mjs | opt | 19 | 2 | 1 |
-| tools/measure-xlsx-peak.mjs | linkOrCopy | 59 | 2 | 1 |
+| tools/measure-xlsx-peak.mjs | linkOrCopy | 65 | 2 | 1 |
 | tools/metrics.mjs | (anonymous) | 88 | 2 | 1 |
 | tools/metrics.mjs | (anonymous) | 90 | 2 | 1 |
 | tools/metrics.mjs | buildJscpdArgs | 251 | 2 | 1 |
 | tools/metrics.mjs | firstLine | 287 | 2 | 1 |
 | tools/metrics.mjs | prepareJscpdReport | 310 | 2 | 1 |
 | tools/metrics.mjs | (anonymous) | 495 | 2 | 1 |
-| tools/privacy-gate.mjs | isPlaceholder | 39 | 2 | 1 |
-| tools/privacy-gate.mjs | checkForbiddenPath | 75 | 2 | 1 |
-| tools/privacy-gate.mjs | file | 453 | 2 | 1 |
-| tools/privacy-gate.mjs | addedFindings | 463 | 2 | 1 |
-| tools/privacy-gate.mjs | (anonymous) | 464 | 2 | 1 |
-| tools/privacy-gate.mjs | opt | 703 | 2 | 1 |
+| tools/privacy-gate.mjs | isPlaceholder | 34 | 2 | 1 |
+| tools/privacy-gate.mjs | file | 479 | 2 | 1 |
+| tools/privacy-gate.mjs | addedFindings | 489 | 2 | 1 |
+| tools/privacy-gate.mjs | (anonymous) | 490 | 2 | 1 |
+| tools/privacy-gate.mjs | opt | 788 | 2 | 1 |
 | tools/race-059.mjs | letterOf | 73 | 2 | 1 |
 | tools/race-059.mjs | launch | 100 | 2 | 1 |
 | tools/race-059.mjs | downloads | 114 | 2 | 1 |
@@ -1422,32 +1440,39 @@
 | tools/gen-handoff-baseline.mjs | ok | 368 | 1 | 0 |
 | tools/gen-icons.mjs | inRoundedCorner | 53 | 1 | 0 |
 | tools/gen-icons.mjs | chunk | 96 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 55 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 68 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 71 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 74 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 79 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 122 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 134 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 148 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 159 | 1 | 0 |
-| tools/guard-selftest.mjs | gitIn | 180 | 1 | 0 |
-| tools/guard-selftest.mjs | writeDoc | 186 | 1 | 0 |
-| tools/guard-selftest.mjs | runGateArgs | 203 | 1 | 0 |
-| tools/guard-selftest.mjs | runGate | 204 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | sha256 | 54 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | loadChromium | 111 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | launch | 119 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | launch | 120 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | launch | 121 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | launch | 124 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | stop | 196 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 213 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 271 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 283 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 283 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 296 | 1 | 0 |
-| tools/measure-xlsx-peak.mjs | (anonymous) | 297 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 57 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 70 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 73 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 76 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 81 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 124 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 136 | 1 | 0 |
+| tools/guard-selftest.mjs | runY | 143 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 164 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 175 | 1 | 0 |
+| tools/guard-selftest.mjs | gitIn | 196 | 1 | 0 |
+| tools/guard-selftest.mjs | writeDoc | 202 | 1 | 0 |
+| tools/guard-selftest.mjs | runGateArgs | 219 | 1 | 0 |
+| tools/guard-selftest.mjs | runGate | 220 | 1 | 0 |
+| tools/guard-selftest.mjs | withoutList | 223 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 292 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 293 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 294 | 1 | 0 |
+| tools/guard-selftest.mjs | evalGha | 442 | 1 | 0 |
+| tools/guard-selftest.mjs | mkCtx | 453 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | sha256 | 60 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | loadChromium | 117 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | launch | 125 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | launch | 126 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | launch | 127 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | launch | 130 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | stop | 202 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 219 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 277 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 289 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 289 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 302 | 1 | 0 |
+| tools/measure-xlsx-peak.mjs | (anonymous) | 303 | 1 | 0 |
 | tools/metrics.mjs | toRelFrom | 40 | 1 | 0 |
 | tools/metrics.mjs | (anonymous) | 63 | 1 | 0 |
 | tools/metrics.mjs | (anonymous) | 77 | 1 | 0 |
@@ -1488,28 +1513,27 @@
 | tools/metrics.mjs | now | 593 | 1 | 0 |
 | tools/metrics.mjs | ok | 625 | 1 | 0 |
 | tools/metrics.mjs | (anonymous) | 632 | 1 | 0 |
-| tools/privacy-gate.mjs | ignore | 113 | 1 | 0 |
-| tools/privacy-gate.mjs | ignore | 120 | 1 | 0 |
-| tools/privacy-gate.mjs | ignore | 131 | 1 | 0 |
-| tools/privacy-gate.mjs | ignore | 149 | 1 | 0 |
-| tools/privacy-gate.mjs | ignore | 176 | 1 | 0 |
-| tools/privacy-gate.mjs | hash16 | 206 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 317 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 317 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 342 | 1 | 0 |
-| tools/privacy-gate.mjs | commit | 436 | 1 | 0 |
-| tools/privacy-gate.mjs | diff | 442 | 1 | 0 |
-| tools/privacy-gate.mjs | deleted | 447 | 1 | 0 |
-| tools/privacy-gate.mjs | rename | 450 | 1 | 0 |
-| tools/privacy-gate.mjs | hunk | 457 | 1 | 0 |
-| tools/privacy-gate.mjs | J | 508 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 580 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 646 | 1 | 0 |
-| tools/privacy-gate.mjs | F | 658 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 688 | 1 | 0 |
-| tools/privacy-gate.mjs | has | 702 | 1 | 0 |
-| tools/privacy-gate.mjs | revExists | 740 | 1 | 0 |
-| tools/privacy-gate.mjs | (anonymous) | 802 | 1 | 0 |
+| tools/privacy-gate.mjs | ignore | 127 | 1 | 0 |
+| tools/privacy-gate.mjs | ignore | 134 | 1 | 0 |
+| tools/privacy-gate.mjs | ignore | 145 | 1 | 0 |
+| tools/privacy-gate.mjs | ignore | 163 | 1 | 0 |
+| tools/privacy-gate.mjs | ignore | 190 | 1 | 0 |
+| tools/privacy-gate.mjs | hash16 | 220 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 343 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 343 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 368 | 1 | 0 |
+| tools/privacy-gate.mjs | commit | 462 | 1 | 0 |
+| tools/privacy-gate.mjs | diff | 468 | 1 | 0 |
+| tools/privacy-gate.mjs | deleted | 473 | 1 | 0 |
+| tools/privacy-gate.mjs | rename | 476 | 1 | 0 |
+| tools/privacy-gate.mjs | hunk | 483 | 1 | 0 |
+| tools/privacy-gate.mjs | J | 534 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 619 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 728 | 1 | 0 |
+| tools/privacy-gate.mjs | F | 740 | 1 | 0 |
+| tools/privacy-gate.mjs | (anonymous) | 770 | 1 | 0 |
+| tools/privacy-gate.mjs | has | 787 | 1 | 0 |
+| tools/privacy-gate.mjs | revExists | 828 | 1 | 0 |
 | tools/race-059.mjs | ok | 35 | 1 | 0 |
 | tools/race-059.mjs | fail | 36 | 1 | 0 |
 | tools/race-059.mjs | note | 37 | 1 | 0 |
@@ -1562,7 +1586,7 @@
 
 - 圈复杂度：标准口径（1 + if/for/while/do/switch-case/catch/三元 + 逻辑运算符）；阈值 ≤10，与 eslint `complexity` 规则一致。
 - 认知复杂度：**近似** Sonar 口径（控制流 1+嵌套、break/continue +1、逻辑运算符 +1）；阈值 ≤15，与 eslint-plugin-sonarjs `cognitive-complexity` 规则一致——数值与官方可能差 1-2 分，权威判定以 eslint 规则为准。
-- jscpd：`--min-lines 5 --min-tokens 50 --format javascript`（短重复不告警）；**度量对象 = src/ + tools/（tests/ 不计入，2026-09-10 拍板）**；阈值 <5%（任务书）。
+- jscpd：`--min-lines 5 --min-tokens 50 --format javascript`（短重复不告警）；**度量对象 = src/ + tools/（tests/ 不计入）**；阈值 <5%。
 - 局限性：本报告覆盖 src/ + tools/；index.html 内联 JS（无 src/ 拆分阶段的形态）与 tests/ 不在度量范围（与 eslint 白名单一致）。
 - 重构前基线来源：提交 d3b58bc（重构前 index.html 内联版） 的 index.html 内联版（应用脚本 43,718 字符），同口径实测（.tmp/legacy-metrics.mjs，一次性脚本未入库）。
 - 已知形态（不豁免，如实列入超限名单）：`tools/metrics.mjs` 自身 3 处超限（childNodes/fnName/cogVisit）——递归 AST walker 与查表分派函数天然高分支；后续优化方向 = 小函数分派表化。

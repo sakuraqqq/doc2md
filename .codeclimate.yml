@@ -34,7 +34,6 @@ exclude_patterns:
   - 'tests/'
   - 'icons/'
   - 'docs/'
-  - '参考/'
   - '.tmp/'
   - 'patches/'
   - '*.min.js'

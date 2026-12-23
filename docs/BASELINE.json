@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "_comment": "doc2md 数字型易变量的唯一真相源（2026-09-19 立，卡 001-C）。规则：① 只放「会漂移的数字」，不放规则/口径文字；② 每个数字须被带 measured（时点+来源）与 scope（口径）的节点覆盖 —— 缺即红；③ 能现算的绝不写死：released/online 的 index.html 由 tools/baseline-check.mjs 从 git blob 现算比对，交付面按磁盘现算；④ HEAD / 远端 / 待推数不入本文件（「产物与 src 一致」由契约组 T 守卫）；⑤ 契约数 = 实跑数据，守卫做三道：溯源（measured/scope）+ 自洽（pass+fail+skip==total）+ **与实跑 TAP 对账**（`node tools/baseline-check.mjs --from-tap <tap 文件> --scope <口径>`；CI 校 ci_clean_checkout、本机校 local_with_fixtures）—— **不一致即红，且守卫绝不自动改写本文件**（改应然值 = 改口径 ⇒ 需用户拍板）。",
+  "_comment": "测试与交付基线。每项记录测量时间、来源和适用范围。日常契约与大文件夹具独立对账。",
   "contract": {
     "local_with_fixtures": {
       "counts": {
-        "total": 648,
-        "pass": 646,
+        "total": 4,
+        "pass": 4,
         "fail": 0,
-        "skip": 2
+        "skip": 0
       },
       "measured": {
-        "at": "2026-12-20",
-        "source": "卡 114 转换完整性和 DOCX 图文保真组实跑 40/40（组壳 1 条与子测试 39 条，不依赖私有夹具）。在卡 108 本机 608/606/0/2 上递增，未重跑本机全量。"
+        "at": "2026-12-22",
+        "source": "本机四档 XLSX 夹具实跑组 Y，TAP 记录组壳与 Y1、Y2、Y3 各通过一次。"
       },
-      "scope": "本机口径：.私档/传输-手机-20260918 四档夹具在位 ⇒ 组 Y 真跑（组壳+Y1+Y2+Y3，全绿）；卡 002 前为 271/3（组 Y 预期先红：Y2 无 meta.scan · Y3 超 5s · 组壳）。与 CI 口径不可混用"
+      "scope": "仅 npm run test:fixtures，四档缺一即失败。先前含夹具的本机全量计数仅供历史追溯。"
     },
     "ci_clean_checkout": {
       "counts": {
@@ -24,39 +24,55 @@
       },
       "measured": {
         "at": "2026-12-20",
-        "source": "卡 114 转换完整性和 DOCX 图文保真组实跑 40/40（组壳 1 条与子测试 39 条，不依赖私有夹具）。在卡 108 干净检出 605/602/0/3 上递增，由 PR CI 全量 TAP 对账。"
+        "source": "转换完整性和 DOCX 图文保真组实跑 40/40（组壳 1 条与子测试 39 条，不依赖本地夹具）。在原干净检出 605/602/0/3 上递增，由 PR CI 全量 TAP 对账。"
       },
-      "scope": "CI 口径：干净检出无 .私档/ ⇒ 组 Y 整体 t.skip ⇒ 组 Y 由 4 条变 1 条 skip：total −3 / pass −4 / skip +1。故 CI 绿 ≠ 组 Y 绿。**卡 005/006/007 新增的组 G8/G9/I2 都不依赖大夹具 ⇒ 两个口径都会跑**（这正是每轮 +7 在两口径上一致的原因）；**卡 003 起由 CI 自动对账**（紧跟 `npm test` 之后）"
+      "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }
   },
   "released": {
-    "version": "0.3.0",
-    "tag": "v0.3.0",
-    "tag_sha": "3764f9da6d80576b8fb2dee0bdb64a3ea40c753a",
+    "version": "0.3.1",
+    "tag": "v0.3.1",
+    "tag_sha": "c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8",
     "index_html": {
       "bytes": 413527,
-      "sha256": "5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F"
+      "sha256": "96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158"
     },
     "measured": {
-      "at": "2026-12-16",
-      "source": "发行记录（docs/RELEASE.md v0.3.0 节）：PR #142 squash 3764f9da6d80576b8fb2dee0bdb64a3ea40c753a；tag v0.3.0 指向该提交（2026-12-16 重打纠正后）；index.html 413,527 B / 5137C09F…（tag blob 现算与仓库产物一致）。"
+      "at": "2026-12-23",
+      "source": "git rev-parse v0.3.1^{commit} = c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8；git show v0.3.1:index.html 实算 413,527 B / 96C58236…；gh release view v0.3.1 核实为正式 Release（publishedAt 2026-12-19T07:55:00Z，非草稿、非预发布），附件元数据 app-release.apk 为 20,176,512 B / 10F2D3D9…（平台元数据，未本地下载复算或验证签名）。详见 docs/RELEASE.md。"
     },
-    "scope": "已发布产物 = tag 指向提交的 index.html blob；守卫现算比对 tag_sha / 字节 / SHA256 三者（页脚串等长 ⇒ 字节数不变而哈希必变，一律以 SHA256 为准）"
+    "scope": "已发布产物 = tag 指向提交的 index.html blob；守卫现算比对 tag_sha / 字节 / SHA256 三者（页脚串等长 ⇒ 字节数不变而哈希必变，一律以 SHA256 为准）。"
   },
   "online": {
     "url": "https://sakuraqqq.github.io/doc2md/",
     "index_html": {
       "bytes": 413527,
-      "sha256": "5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F"
+      "sha256": "96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158"
     },
-    "source_commit": "3764f9da6d80576b8fb2dee0bdb64a3ea40c753a",
-    "consistency_note": "线上 == 发布物：2026-12-16 08:40:08 GMT Pages 部署完成（deploy-pages run 49755548098 success，tag v0.3.0 → 3764f9da），页脚 doc2md v0.3.0；verify-release-online 实测 413,527 B / 5137C09F… 逐字节一致。",
+    "source_commit": "c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8",
+    "consistency_note": "线上 == 发布物：2026-12-23 实测 node tools/verify-release-online.mjs --from-release-md 返回 0，线上原始字节 413,527 B / 96C58236…，页脚 doc2md v0.3.1，Last-Modified Sat, 19 Dec 2026 07:49:23 GMT，与 v0.3.1 标签提交 c4c4d6cdaa7e 逐字节一致。",
     "measured": {
-      "at": "2026-12-16",
-      "source": "2026-12-16 实测 node tools/verify-release-online.mjs --expect 5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F --expect-bytes 413527 ⇒ 绿；线上原始字节 413,527 B / 5137C09F…；页脚 doc2md v0.3.0；Last-Modified Wed, 16 Dec 2026 08:40:08 GMT；source_commit = PR #142 squash 3764f9da…（deploy-pages run 49755548098 success）。"
+      "at": "2026-12-23",
+      "source": "2026-12-23 实测 node tools/verify-release-online.mjs --from-release-md ⇒ 绿（exit 0）；线上原始字节 413,527 B / 96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158；页脚 doc2md v0.3.1；Last-Modified Sat, 19 Dec 2026 07:49:23 GMT；source_commit = v0.3.1 指向提交 c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8。"
     },
-    "scope": "线上现状（外部状态）：脚本不联网核对现状，只现算 source_commit 的 blob 以证明该数字来自真实提交；线上现状由 RELEASE-CHECKLIST §3/§4 人工核对。⚠️ 与 released 不一致时 divergence_reason 必填；本版两者一致 ⇒ 用 consistency_note 记录核对方式"
+    "scope": "线上现状（外部状态）：脚本不联网核对现状，只现算 source_commit 的 blob 以证明该数字来自真实提交；线上现状由 docs/RELEASE-CHECKLIST.md §3 人工核对。与 released 不一致时 divergence_reason 必填；本版两者一致，用 consistency_note 记录核对方式。"
   },
+  "release_history": [
+    {
+      "version": "0.3.0",
+      "tag": "v0.3.0",
+      "tag_sha": "3764f9da6d80576b8fb2dee0bdb64a3ea40c753a",
+      "index_html": {
+        "bytes": 413527,
+        "sha256": "5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F"
+      },
+      "measured": {
+        "at": "2026-12-16",
+        "source": "历史发布记录（docs/RELEASE.md Web 产物表）：PR #142 squash 3764f9da6d80576b8fb2dee0bdb64a3ea40c753a；tag v0.3.0 指向该提交（2026-12-16 重打纠正后）；index.html 413,527 B / 5137C09F…；2026-12-16 08:40:08 GMT Pages 部署完成（deploy-pages run 49755548098 success），verify-release-online 实测逐字节一致。"
+      },
+      "scope": "历史发布留档（前序版本 v0.3.0 的标签提交与当时线上核对记录，不代表当前线上状态）。"
+    }
+  ],
   "delivery": {
     "vendor_dir": {
       "files": 189,
@@ -78,7 +94,7 @@
     },
     "measured": {
       "at": "2026-12-12",
-      "source": "卡 096：dompurify 3.4.17 → 3.5.1（vendor/dompurify.min.js +1,468 B）与 sw.js CACHE_NAME v5 → v6（+50 B）；仓根与 www/ 同源。"
+      "source": "dompurify 3.4.17 → 3.5.1（vendor/dompurify.min.js +1,468 B）与 sw.js CACHE_NAME v5 → v6（+50 B）；仓根与 www/ 同源。"
     },
     "scope": "交付面清单：文件数 + 总字节（不含 SHA —— SHA 由 deploy-smoke / vendor-manifest 各自守卫）；vendor 含 cmaps/tessdata"
   }

@@ -10,7 +10,7 @@
 | 1 | markitdown | github.com/microsoft/markitdown（main） | 上游最新（仅参考，不打包） | **MIT** | 官方仓库 `LICENSE` 原文（browser 直读）："MIT License / Copyright (c) Microsoft Corporation" 全文 | ✅ 可商用，保留版权声明 |
 | 2 | markitdown-node | github.com/leoning60/markitdown-node（npm: markitdown-node） | 1.5.2（仅参考） | **MIT** | npm registry 元数据 `"license": "MIT"`（registry.npmjs.org/markitdown-node 直查）+ 仓库主页 | ✅ 可商用（社区实现，非微软官方，参考用） |
 | 3 | pdf.js（pdfjs-dist） | github.com/mozilla/pdf.js（master） | **3.11.174**（B线内联；曾记录 1.10.100 已订正） | **Apache-2.0** | ① 官方仓库 `LICENSE` 原文（browser 直读）："Apache License Version 2.0" 全文；② npm 安装包 package.json `"license": "Apache-2.0"` + 内联文件头部 `@licstart` 版权声明 | ✅ 可商用；随分发附 Apache-2.0 文本 + 保留版权声明 |
-| 4 | mammoth | github.com/mwilliamson/mammoth.js（master） | **1.12.2**（已内联） | **BSD-2-Clause** | ① 官方仓库 `LICENSE` 原文（browser 直读）："Copyright (c) 2013, Michael Williamson…" 的 BSD 2 条条件文本；② 本地 npm 包 package.json `"license": "BSD-2-Clause"`；③ **版本证据（2026-09-17 实测）**：`npm pack mammoth@1.12.2` 解包后与 `vendor/mammoth.browser.min.js` **逐字节一致**（SHA256 相同）—— 注意 bundle 内 `VERSION="1.13.1"` 是**内嵌的 underscore**，不是 mammoth 自身版本（曾一度误判，见 DEV-NOTES 2026-09-17） | ✅ 可商用；保留版权声明与许可文本 |
+| 4 | mammoth | github.com/mwilliamson/mammoth.js（master） | **1.12.2**（已内联） | **BSD-2-Clause** | ① 官方仓库 `LICENSE` 原文（browser 直读）："Copyright (c) 2013, Michael Williamson…" 的 BSD 2 条条件文本；② 本地 npm 包 package.json `"license": "BSD-2-Clause"`；③ **版本证据（2026-09-17 实测）**：`npm pack mammoth@1.12.2` 解包后与 `vendor/mammoth.browser.min.js` **逐字节一致**（SHA256 相同）—— 注意 bundle 内 `VERSION="1.13.1"` 是**内嵌的 underscore**，不是 mammoth 自身版本（曾因内嵌版本串误判，已通过 tarball 逐字节比对订正） | ✅ 可商用；保留版权声明与许可文本 |
 | 5 | read-excel-file | gitlab.com/catamphetamine/read-excel-file（npm 同源） | 本地 5.8.7 | **MIT** | 本地安装包 package.json `"license": "MIT"`（作者 catamphetamine）；**版本证据（2026-09-17 实测）**：`npm pack read-excel-file@5.8.7` 解包后与 `vendor/read-excel-file.min.js` **逐字节一致**（SHA256 相同） | ✅ 可商用，保留版权声明 |
 | 6 | tesseract.js | github.com/naptha/tesseract.js（master） | 本地 6.0.1 | **Apache-2.0** | 本地安装包 package.json `"license": "Apache-2.0"` | ✅ 可商用；随分发附 Apache-2.0 文本 + NOTICE（若上游有）+ 版权声明 |
 | 7 | tesseract.js-core | npm: tesseract.js-core（github.com/naptha/tesseract.js-core） | 本地 **6.1.2**（wasm 单文件内联 ×2：lstm / simd-lstm） | **Apache-2.0** | 本地安装包 package.json `"license": "Apache-2.0"`；**版本证据（2026-09-17 实测）**：`npm pack tesseract.js-core@6.1.2` 解包后与 `vendor/tesseract-core-{lstm,simd-lstm}.wasm.js` **逐字节一致**（SHA256 相同）—— ⚠️ 本行原记 **6.0.0 系陈旧**（vendor 实际跟的是 lock 的 6.1.2），本次依赖体检交叉校验抓出并订正 | ✅ 可商用；附 Apache-2.0 文本与声明 |
@@ -27,7 +27,7 @@
 1. **版权声明随分发（2026-09-09 补录，实测状态）**：`vendor/` 现有许可文件——`pdfjs.LICENSE`（Apache-2.0）· `mammoth.LICENSE`（BSD-2-Clause）· `read-excel-file.LICENSE`（MIT）· `tesseract.LICENSE`（Apache-2.0）· `tesseract.min.js.LICENSE.txt` + `worker.min.js.LICENSE.txt`（对应两个 tesseract 构建件头部注释所指）· `cmaps/LICENSE`（Adobe BSD-3 类，库内原有）· `marked.LICENSE`（MIT，卡 058）· `dompurify.LICENSE`（Apache-2.0 全文，卡 058）。`pdfjs.pdf.min.js` / `pdfjs.pdf.worker.min.js` 文件头自带 `@licstart` 版权声明；`mammoth.browser.min.js` / `read-excel-file.min.js` 压缩件头部无声明（以随附 LICENSE 履行）。
 2. **后续内联的库同样处理**：文件头注释写「包名 版本 许可 来源仓库」，或随分发附 `<库名>.LICENSE` 文本。
 3. **Apache-2.0 义务**：发布物（含 GitHub Release 的 tgz/zip 与最终分发物）附 Apache-2.0 许可证文本副本——**已履行（2026-09-09）**：`vendor/pdfjs.LICENSE` + `vendor/tesseract.LICENSE`（tesseract.js 上游无独立 NOTICE，未附）。
-4. **README 引用**：README.md「许可与合规」节指向本表（不做全文复制，状态性内容以本表为唯一权威源）。
+4. **README 引用**：`README.md`「许可」节指向本表（不做全文复制，状态性内容以本表为唯一权威源）。
 5. **公开前复核**：阶段 3（GitHub 发布）前再逐条核一遍版本与许可（包版本可能更新，以发布时 lock 为准）。
 
 ## 已知漏洞与缓解登记（2026-09-16 新增）
@@ -38,7 +38,7 @@
 | 依赖 | 告警 | 判定 | 缓解 / 处置 |
 |---|---|---|---|
 | `pdfjs-dist@3.11.174`（`vendor/pdfjs.pdf.min.js` + worker） | **HIGH** · CVE-2024-4367 / GHSA-wgrm-67xf-hhpq（恶意 PDF → 任意 JS 执行） | **受影响区间内，但本仓配置不可触发** —— 官方说明：仅当 `isEvalSupported` 为 `true`（默认值）时可利用；Workaround = 设为 `false` | `src/pdf.js` 的 `getDocument` 显式 `isEvalSupported: false`；**契约组 H13 守卫该行**（谁删谁红）。随 pdfjs-dist 大版本升级（需重打包 vendor + 本表复核 + `CACHE_NAME` bump + 等价性台）一并消除 |
-| `tar@6.2.1`（`pdfjs-dist → canvas@2.11.2`（dev + optional）`→ @mapbox/node-pre-gyp@1.0.11`） | CRITICAL（多条 node-tar 路径穿越/DoS） | **非交付面** —— 不进 `vendor/`，且 canvas 的 install script 受 npm allow-scripts 管控 | **2026-09-16 用户拍板：接受现状（wontfix）** —— `npm audit fix` 实测零改动（修复版 tar 只在 7.x，而 node-pre-gyp 声明 `^6` ⇒ semver 内无解）。**复查触发条件**：pdfjs-dist 大版本升级（届时 canvas 链自然更新）或该链进入交付面时重评 |
+| `tar@6.2.1`（`pdfjs-dist → canvas@2.11.2`（dev + optional）`→ @mapbox/node-pre-gyp@1.0.11`） | CRITICAL（多条 node-tar 路径穿越/DoS） | **非交付面** —— 不进 `vendor/`，且 canvas 的 install script 受 npm allow-scripts 管控 | **2026-09-16 项目约定：接受现状（wontfix）** —— `npm audit fix` 实测零改动（修复版 tar 只在 7.x，而 node-pre-gyp 声明 `^6` ⇒ semver 内无解）。**复查触发条件**：pdfjs-dist 大版本升级（届时 canvas 链自然更新）或该链进入交付面时重评 |
 
 ## 红线关联
 
@@ -51,7 +51,7 @@
   |---|---|---|---|---|---|
   | `eslint-plugin-sonarjs` | `4.2.0` | `LGPL-3.0-only` | **devDependency**（不进交付面） | `node -p "require('./package-lock.json').packages['node_modules/eslint-plugin-sonarjs'].license"` | `LGPL-3.0-only`（`dev=true`） |
 
-  ⚠️ **判据以 `package-lock.json` 的 `license` 字段为准**，扫描口径 = `packages[*].license` 匹配 `/(?:A?GPL\|LGPL)/i`；复算命令见回执 A7。
+  ⚠️ **判据以 `package-lock.json` 的 `license` 字段为准**，扫描口径 = `packages[*].license` 匹配 `/(?:A?GPL\|LGPL)/i`（可用 `node -e "const p=require('./package-lock.json').packages;console.log(Object.entries(p).filter(([,v])=>/(?:A?GPL|LGPL)/i.test(v.license||'')).map(([k,v])=>[k,v.version,v.license,!!v.dev]))"` 现场复算）。
 - ⭐ **前瞻登记（条件性 · 该包现【不在仓】）**：**当** `eslint-plugin-sonarjs` **升级到 `4.2.1+` 时**，**会**带进 `@sonarsource/analyzer-commons-configurations`（`LGPL-3.0-only`；其版本形态 `2.31.0-5284` 为**预发布形态**）。
   ⚠️ **届时按本节确立的口径办**：它是 **devDependency**（不进交付面）⇒ **允许，但必须补进上面那张现役登记表**。
   📌 **现状反证（防误读为"已在仓"）**：截至 2026-10-03，`package-lock.json` 里 `sonarsource` 与 `analyzer-commons` **各 0 命中**、`node_modules/@sonarsource` **不存在** ⇒ **它是"升级才带进"，不是现状**。
@@ -65,7 +65,7 @@
 | BLNS（`tests/data/corpus/blns.txt`） | github.com/minimaxir/big-list-of-naughty-strings | commit `db33ec7`（2026-09-05 获取） | **MIT** | 上游 `LICENSE` 原文（"MIT License / Copyright (c) 2015-2020 Max Woolf"）已随语料存放于 `tests/data/corpus/blns.LICENSE` | ✅ 可商用；MIT 分发义务已履行（附版权声明与许可文本副本） |
 | `real-tables.docx`（`tests/data/`） | mammoth 官方测试集（github.com/mwilliamson/mammoth.js） | 随 v0.1.0 引入（2026-09-04 登记） | **BSD-2-Clause**（随 mammoth 同许可） | 与上表第 4 行 mammoth 同源许可（官方 LICENSE 原文已查证） | ✅ 可再分发（保留版权声明）；仅作本地测试输入 |
 | `real-schema.xlsx` / `real-date.xlsx`（`tests/data/`） | read-excel-file 官方测试集（gitlab.com/catamphetamine/read-excel-file） | 随 v0.1.0 引入（2026-09-04 登记） | **MIT**（随 read-excel-file 同许可） | 与上表第 5 行 read-excel-file 同源许可（npm 包 `license` 字段已查证） | ✅ 可再分发（保留版权声明）；仅作本地测试输入 |
-| `real-cid-paper.pdf` | 第三方期刊论文 | — | **未获授权** | — | ❌ **2026-09-10 起不再随仓库分发**：移入本地 `.私档/`；`tests/data/manifest.json` 不再登记；契约组 B5/C2 在样例缺失时 skip（详见 `tests/CONTRACT.md` §7） |
+| `real-cid-paper.pdf` | 第三方 PDF 样例 | — | **未获授权** | — | ❌ **2026-09-10 起不再随仓库分发**：移入本地 `.私档/`；`tests/data/manifest.json` 不再登记；契约组 B5/C2 在样例缺失时 skip（详见 `tests/CONTRACT.md` §2 契约组 B5/C2 与 §5） |
 
 - 语料只用于**本地测试输入**，不进入运行时产物（index.html/vendor/ 不含 BLNS 内容）。
 - 升级语料 = 改口径：同步 `tests/data/corpus/README.md`（提交号/大小/SHA）与契约组 N1。

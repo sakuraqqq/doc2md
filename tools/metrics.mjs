@@ -1,4 +1,4 @@
-// tools/metrics.mjs — 度量报告（防屎山 ①）：重复率（jscpd）+ 函数复杂度（圈/认知）
+// tools/metrics.mjs — 度量报告：重复率（jscpd）+ 函数复杂度（圈/认知）
 //
 // 运行：npm run metrics（或 node tools/metrics.mjs；自测：node tools/metrics.mjs --selftest）
 // 产出：docs/CODE-METRICS.md（基线 + 超限清单；仅报告实质内容变化时刷新，并同步更新时间戳）
@@ -394,7 +394,7 @@ function appendNotesSection(lines) {
     '- 认知复杂度：**近似** Sonar 口径（控制流 1+嵌套、break/continue +1、逻辑运算符 +1）；阈值 ≤15，与 eslint-plugin-sonarjs `cognitive-complexity` 规则一致——数值与官方可能差 1-2 分，权威判定以 eslint 规则为准。'
   );
   lines.push(
-    '- jscpd：`--min-lines 5 --min-tokens 50 --format javascript`（短重复不告警）；**度量对象 = src/ + tools/（tests/ 不计入，2026-09-10 拍板）**；阈值 <5%（任务书）。'
+    '- jscpd：`--min-lines 5 --min-tokens 50 --format javascript`（短重复不告警）；**度量对象 = src/ + tools/（tests/ 不计入）**；阈值 <5%。'
   );
   lines.push(
     '- 局限性：本报告覆盖 src/ + tools/；index.html 内联 JS（无 src/ 拆分阶段的形态）与 tests/ 不在度量范围（与 eslint 白名单一致）。'
@@ -412,7 +412,7 @@ function appendNotesSection(lines) {
 
 export function renderReport({ targets, funcs, over, parseErrors, duplication, generatedAt }) {
   const lines = [
-    '# docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）',
+    '# docs/CODE-METRICS.md — doc2md 代码度量报告',
     '',
     `> 生成命令：\`npm run metrics\`（node tools/metrics.mjs）；生成时间：${generatedAt}`,
     '> 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。',

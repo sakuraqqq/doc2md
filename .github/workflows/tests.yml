@@ -1,5 +1,5 @@
-# tests.yml — doc2md CI 质量门（防屎山 ③ 守门）
-# 模板：<项目B> 的 tests.yml（另一自有项目）；按任务书扩展为 checks job：
+# tests.yml — doc2md CI 检查
+# 质量检查顺序
 #   build-consistency → lint → 守卫自测 → **android 守卫（权限面 + 自证能红，卡 012）** → baseline 守卫
 #   → metrics（超限必须为 0）→ 站点白名单 smoke（组装临时 _site）→ npm test（显式 TAP reporter）
 #   → **TAP ↔ BASELINE.json 对账** → pwa-audit → verify:ocr → **交付面依赖审计（卡 009 起固定在末位）**
@@ -10,9 +10,9 @@
 #   - npm test（node --test）需要 chromium：install 步骤提供（--with-deps 含系统依赖）
 #   - OCR 相关步骤（verify:ocr / image 契约用例）需要 vendor/tessdata 与 langs/（仓库全量检出）
 #   - Lint 对象 = src/**/*.js + tools/**/*.mjs（见 eslint.config.js 白名单策略）
-#   - metrics 门禁（2026-09-10 用户拍板）：`npm run metrics` 在「超限函数数 > 0」时 exit 1
+#   - metrics 门禁（2026-09-10 项目约定）：`npm run metrics` 在「超限函数数 > 0」时 exit 1
 #     ——减脂批后全仓超限已清零，故按「必须为 0」硬门禁接入 CI。
-#   - 交付面依赖审计（2026-09-16 用户拍板 B 项）：`node tools/audit-delivery.mjs` 只拦
+#   - 交付面依赖审计（2026-09-16 项目约定 B 项）：`node tools/audit-delivery.mjs` 只拦
 #     「进入交付产物的依赖」的未豁免 high/critical（dev/optional 链不阻断）；豁免须写进
 #     tools/audit-delivery.mjs 的 ALLOWLIST 并给理由与日期。
 #   - 守卫自测（2026-09-17）：`node tools/guard-selftest.mjs` —— deploy-smoke 与 audit-delivery 的
@@ -78,12 +78,11 @@ jobs:
       #   （新分支 = before 全 0 / force-push = 该提交本地不可达）就退化到与默认分支的**合并基点**
       #   ⇒ 覆盖「本分支引入的全部提交」，既不漏也不误红。
       # ⚠️ 本步只报「类别 + 位置 + 命中数」，**绝不回显命中值**（引擎自身行为）。
-      - name: "Privacy gate (新增行里的敏感内容 ⇒ 红；privacy-gate.mjs --range；2026-10-01 卡 024)"
+      - name: "Privacy gate"
         if: always()
-        # 私有 denylist（第三方姓名 / 论文标题等无法正则的内容）：值只存 repository secret，不进仓库。
-        # 未配置 secret 时为空 ⇒ 门禁退化为形状规则（仍是现有防线）。
         env:
           PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
+          EXTERNAL_PR: ${{ github.event_name == 'pull_request' && ((github.event.pull_request.head.repo.full_name != null && github.event.pull_request.head.repo.full_name != '' && github.repository != '' && github.event.pull_request.head.repo.full_name != github.repository) || github.actor == 'dependabot[bot]') }}
         run: |
           set -euo pipefail
           BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
@@ -103,7 +102,12 @@ jobs:
             exit 2
           fi
           echo "[privacy-ci] 扫描范围端点（只回显 SHA 前缀）：${BASE:0:12} .. ${GITHUB_SHA:0:12}"
-          node tools/privacy-gate.mjs --range "${BASE}..${GITHUB_SHA}"
+          flags=()
+          if [ "$EXTERNAL_PR" = "true" ] && [ -z "$PRIVACY_DENYLIST" ]; then
+            echo "::warning::External PR checked against public rules only"
+            flags+=(--public-only)
+          fi
+          node tools/privacy-gate.mjs --range "${BASE}..${GITHUB_SHA}" "${flags[@]}"
       - name: "Guard selftest (deploy-smoke / audit-delivery / baseline 正例 + 负例必红；2026-09-17)"
         if: always()   # 卡 021：前序失败（含 lint 红）也照跑
         run: node tools/guard-selftest.mjs
@@ -113,7 +117,7 @@ jobs:
       # 卡 012（2026-09-21）：`android/` 那边原本**断言数为 0**（改什么都不会红）⇒ 这是第一批两条守卫。
       #    ① 权限面：源码 manifest 的 <uses-permission> 全集 ↔ docs/android-permissions.json 逐条比对
       #       （多 / 少 / 改名 / 缺「为什么需要」⇒ 红）；只读源码 manifest —— 合并后的 manifest 需要
-      #       构建产物，而**本仓 CI 不装 Android SDK、不构建 APK**（用户 2026-09-21 拍板）。
+      #       构建产物，而**本仓 CI 不装 Android SDK、不构建 APK**。
       #    ② 守卫自测：两条守卫的正例 + **负例必红**（体例同上面的 guard-selftest，不发明新方式）。
       #    ⚠️ G1（`apk-artifact-check.mjs`，APK ↔ 仓库产物同源）**不进 CI**：它要一个 APK 文件，
       #       而 CI 里没有 ⇒ 它只在**本机**按需实跑（无 APK 时 exit 2「未验」，**不是通过**）。
@@ -125,7 +129,7 @@ jobs:
       - name: "Baseline guard (docs/BASELINE.json 数字真相源：契约数溯源 + 发布物/线上/交付面现算比对；2026-09-19 卡 001-C)"
         if: always()   # 卡 021：前序失败（含 lint 红）也照跑
         run: node tools/baseline-check.mjs
-      - name: "Code metrics gate (超限函数必须为 0；2026-09-10 用户拍板)"
+      - name: "Code metrics gate (超限函数必须为 0；2026-09-10 项目约定)"
         if: always()   # 卡 021：前序失败（含 lint 红）也照跑
         run: npm run metrics
       - name: "Site whitelist assembly + deploy smoke (与 deploy-pages 同款 cp 白名单)"
@@ -162,6 +166,6 @@ jobs:
       # ⚠️ **末步（2026-09-20 卡 009）**：本步数据源是网络端点（npm registry advisories），
       #    设计立场是「数据不可得 ⇒ 宁可红，不假绿」⇒ 固定放末位：它红不再跳过任何测试步。
       #    **不要在它之后再加步骤**（会把「外部故障遮蔽测试信号」的老病带回来）。
-      - name: "Delivery-face dependency audit (交付面 high/critical 未豁免即红；2026-09-16 用户拍板 B 项)"
+      - name: "Delivery-face dependency audit (交付面 high/critical 未豁免即红；2026-09-16 项目约定 B 项)"
         if: always()   # 卡 021：前序失败（含 lint 红）也照跑
         run: node tools/audit-delivery.mjs

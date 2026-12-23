@@ -1,4 +1,4 @@
-# .github/dependabot.yml —— 依赖更新（防屎山 ⑤；2026-09-16 用户拍板 B 项）
+# .github/dependabot.yml —— 依赖更新（防屎山 ⑤；2026-09-16 项目约定 B 项）
 #
 # 设计口径（为什么不是「全自动升级」）：
 #   ① 只对**工具链**（eslint / prettier / jscpd / playwright / esbuild / globals 等）自动开 PR

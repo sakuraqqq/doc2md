@@ -1,7 +1,6 @@
-# docs/architecture.md — doc2md v1 架构与转换器注册表契约
+# doc2md 架构与接口
 
-> **本文档是 B线（转换器实现）的契约**：接口签名、嗅探规则、错误处理、红线约束从此定版；B线实现 PDF / XLSX / 图片(OCR) 时**不得改变接口**，只能填实现。改接口 = 改口径 = 拍板。
-> 架构范本：`参考/项目A-file-upload-convert.js`（转换器注册表 + 「不信任扩展名」的嗅探链），浏览器化改造。
+本文描述转换器、页面接口和 Android 集成。受支持的行为见 [测试契约](../tests/CONTRACT.md)。隐私选项及使用限制见 [README](../README.md)。
 
 ## 1. 数据流
 
@@ -20,7 +19,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 [输出] 预览 + 复制 + 下载 .md   ← 统一由 convert(file) 包装
 ```
 
-- 入口：`convert(file)` → `Promise<{ markdown, meta, error? }>`（UI 唯一入口；C线测试也走它）。
+- 入口：`convert(file)` → `Promise<{ markdown, meta, error? }>`（UI 唯一入口；契约测试调用同一接口）。
 - 全程**零网络**：嗅探、转换、输出全在本地内存完成；无 fetch / XHR / WebSocket / `<script src>` / CDN worker / WASM 外拉。
 
 ### 1.1 源码结构与构建流程（t8 防屎山② 定版；index.html 是构建产物，禁止手改）
@@ -32,7 +31,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 | `sniff.js` | 类型嗅探/文本解码 | sniff、headAscii、decodeText（含 GBK 兜底）、normWs、startsWith |
 | `html2md.js` | HTML→Markdown 结构化 | BLOCK_TAGS/INLINE_TRANSPARENT、片段流行走器（joinFrags/fragFor/collectFrags）、列表/表格/引用/标题块级转换、htmlToMarkdown |
 | `gfm-table.js` | HTML 与 XLSX 共用的表格输出 | 首行作表头，按最大列数补行尾分隔符。单元格转义与空表处理由各转换器负责 |
-| `bline.js` | B线资源层 | vendor 同源 URL（pdf worker、tesseract worker 入口 + 外域抛错 patch） |
+| `bline.js` | 本地资源层 | vendor 同源 URL（pdf worker、tesseract worker 入口 + 外域抛错 patch） |
 | `ocr.js` | OCR 资源/WORKER | ocrAssetsWarm（SW 分段缓存就绪检测 + 首载下载量提示）、getOcrWorker（lazy-init 单例） |
 | `pdf.js` | PDF 转换器 | pdfjs 加载、逐页文本层/OCR 判断（单页 <10 字符或质量占比 <40%）、page N/M 进度、单页 OCR 兜底 |
 | `cjk.js` | 中文文本后处理 | collapseCjkSpaces（OCR 词间空格合并：CJK↔CJK/中文标点/数字；CJK↔拉丁保留、不跨行；零依赖纯函数，可 Node 单跑） |
@@ -50,10 +49,10 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 - **契约**：构建幂等（重跑产物字节一致，`git diff index.html` 应为零）；产物行为等价（断言数**以 `docs/BASELINE.json` 为准**，⛔ 不在此缓存现值；本行原记「65 断言」为 t8 时点值，2026-10-21 审查后作废）；vendor/langs/SW/PWA 资源不参与构建、零变化；改代码只改 `src/`，改完必跑 `npm run build`。
 - **测试挂钩**：`window.__doc2md = { convert, sniff, registry, htmlToMarkdown, decodeText, MAX_BYTES, collapseCjkSpaces, renderMarkdown, mountPreview, get embedMaxBytes }`（2026-10-21 实测补全：契约 C/D/E/F 组依赖前六项；**Z7 组依赖 `renderMarkdown` / `mountPreview`**；由 app.js 暴露）。
 
-## 2. 接口定义（B线照抄，勿改）
+## 2. 接口定义
 
 ```js
-// sniff —— 纯函数，输入首部字节，输出类型
+// sniff —— 纯函数，输入完整文件字节，输出类型
 async function sniff(buf /* Uint8Array */) -> Promise<{ type: 'pdf'|'docx'|'xlsx'|'image'|'text'|'zip'|'unknown', detail?: string }>
 
 // registry —— 每个条目签名一致
@@ -77,7 +76,7 @@ async function convert(file /* File */) -> Promise<{
 1. 转换器**允许 throw**；`convert()` 顶层 try/catch 捕获并转成 `{ markdown:'', error:'中文友好信息' }`——UI 绝不崩。
 2. 转换器**必须异步**（大文件处理期间 UI 必须保持响应；可 `await new Promise(r=>setTimeout(r))` 让出主线程，复杂解析交给 Web Worker——注意 Worker 也须内联 blob，禁止外链）。
 3. `warnings` 语义：非致命提示（如「已截断」「OCR 置信度低」），文案中文，长度 ≤200 字符/条。
-4. `backend` 取值：`'builtin' | 'mammoth' | 'pdfjs' | 'tesseract' | 'read-excel-file' | 'xlsx-self'`（t11 §1.7 枚举扩展——xlsx 自解析/库路径按实际引擎区分；B线按实际实现填）。
+4. `backend` 取值：`'builtin' | 'mammoth' | 'pdfjs' | 'tesseract' | 'read-excel-file' | 'xlsx-self'`（t11 §1.7 枚举扩展——xlsx 自解析/库路径按实际引擎区分）。
 5. `truncated`：结果超出护栏被截断时 true（元数据保留原文件大小）。
 
 ### 转换完整性
@@ -105,35 +104,37 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 | xlsx | ZIP 魔数且含 `xl/` | 同上 |
 | pptx（v1 范围外） | ZIP 且含 `ppt/` | 嗅出后**报友好错误**（不转换，提示 v2 再说） |
 | 其他 zip（.zip） | ZIP 魔数但无上述目录 | 友好错误 |
-| image | PNG `89 50 4E 47 0D 0A 1A 0A` / JPEG `FF D8 FF` / GIF `47 49 46 38` / BMP `42 4D` / WebP `RIFF....WEBP` / TIFF `II*\0` `MM\0*` | 扩展名只作辅助 |
+| image | PNG `89 50 4E 47 0D 0A 1A 0A` / JPEG `FF D8 FF` / GIF `GIF87a` 或 `GIF89a` / BMP `42 4D` / WebP `RIFF....WEBP` / TIFF `II*\0` `MM\0*` | GIF 另查块结构，BMP 另查声明大小和像素偏移 |
 | text | 以上都不中 | BOM 处理：`EF BB BF`→UTF-8、`FF FE`→UTF-16LE、`FE FF`→UTF-16BE；否则 UTF-8（TextDecoder 容错） |
 | unknown | 空文件 / 纯乱码 | 空文件提示「文件为空」；未知类型提示「无法识别的文件类型」 |
 
 **嗅探不信任扩展名**：.pdf 但实为 zip → 判为 zip；exe 改名 .docx → 判 unknown。扩展名仅在无法嗅探时作弱提示。
 
+GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩展和图像数据子块，可跨过前 64 KiB 的取样边界。只在块边界识别结束符 `0x3B`，忽略其后的填充和附加元数据。嗅探检查容器结构，不解压或验证像素内容。
+
 ## 4. 各转换器规格
 
-### 4.1 text（含 HTML）—— A线已实现 ✅
+### 4.1 text（含 HTML）
 - **纯文本**：BOM/UTF-16 检测后解码，原样输出（首尾 trim）；`backend='builtin'`。
 - **HTML**：名字 `.htm/.html` 或内容含明显标签（`<html`/`<body`/`<p>`/`<div>`/`<h1`…）→ DOMParser 解析 → 结构化 Markdown：
   - `h1-h6` → `#`…`######`；`p` → 段落；`ul/ol/li` → `- 1.`；`table` → GFM 表格；`a` → `[文本](href)`；`strong/em/code` → `**/*/``；`blockquote` → `>`；`img` → `![alt](src)`；注释/script/style 丢弃。
 - 输出限制：单文件 ≤50MB 护栏同上。
 
-### 4.2 docx —— A线已实现 ✅（mammoth 1.12.2 vendor 分文件；拍板 2026-09-04：保留 GFM 表格）
+### 4.2 docx（mammoth 1.12.2 vendor 分文件；约定 2026-09-04：保留 GFM 表格）
 - 路径：`mammoth.convertToHtml({ arrayBuffer })` → HTML（含 `<table>` 元素）→ 复用 §4.1 的 `htmlToMarkdown`（GFM 表格：表头行 + `| --- |` 分隔行）；`result.messages` 非空 → 转 warnings。
 - 图片处理（契约组 I · 2026-09-07 方案 A 定版；2026-12-15 对齐修订，~~原 v1 忽略图片旧描述已废止~~）：阈值 0 全量抽取至 `meta.assets`，Markdown 内写入相对路径引用 `![alt](assets/<docBase>-<N>.<ext>)`，导出侧提供二选一（单文件内嵌 / zip 随附件）；alt 取 `descr` 优先、空 `descr` 回落 `name`（仅去已知图片扩展名）。
 - 契约：C6（GFM 表格结构断言，gfmTableIssues）+ keyTokens（`DOC2MD-DOCX-OK-2026` 等）——共享 htmlToMarkdown 的 TXT/HTML 回归由 text-html 契约用例保障。
 
-### 4.3 pdf —— B线已实现 ✅（pdf.js 3.11.174 vendor 分文件 + tesseract OCR 降级）
+### 4.3 pdf（pdf.js 3.11.174 vendor 分文件 + tesseract OCR 降级）
 - 默认转换沿用原阅读顺序，按页面首尾边带识别跨页重复的页眉页脚。双栏检测与重排（B006）默认关闭；仅在实验配置下进行 TextItem 水平占用投影、全文 60% 分栏投票及版面回退提示。
 - 文本层：`pdfjs-dist@3.11.174`（Apache-2.0，**legacy UMD** 同源分文件 `vendor/pdfjs.pdf.min.js`，全局 `pdfjsLib`）；
   worker 同源文件 `./vendor/pdfjs.pdf.worker.min.js` 赋 `GlobalWorkerOptions.workerSrc`（T9′，零外发；file:// 下 pdf.js 自动回退主线程 fake worker）。
-- 逐页门（审查报告 §2.3 逐页判断 + t27/t8 质量门槛）：页文本量 <10 字符 **或** 有效占比 <40% → 该页 OCR 降级；质量判类（t8）仅私用区（E000-F8FF/F0000-10FFFF）/替换符 FFFD/控制符记 garbage，字母/数字/符号/全角/emoji 等不误杀（纯符号文本层、西里尔/阿拉伯/泰文页不再误触发 OCR）；OCR = tesseract.js LSTM（见 §4.5 资源说明），逐页 render（scale 2）→ canvas → PNG → 识别。
+- 逐页门（逐页质量判断 + 质量门槛）：页文本量 <10 字符 **或** 有效占比 <40% → 该页 OCR 降级；质量判类仅私用区（E000-F8FF/F0000-10FFFF）/替换符 FFFD/控制符记 garbage，字母/数字/符号/全角/emoji 等不误杀（纯符号文本层、西里尔/阿拉伯/泰文页不再误触发 OCR）；OCR = tesseract.js LSTM（见 §4.5 资源说明），逐页 render（scale 2）→ canvas → PNG → 识别。
 - 单页 OCR 兜底（t8）：`ocrPageToText` 失败（file:// worker/WASM 受限、引擎初始化失败）→ 有文本层页保留原文本层 + warning「第 N 页 OCR 不可用，已保留原文本层」；无文本层页跳过并提示。若所有页均被跳过，则报告整件失败。
 - 输出：`<!-- page N/M -->` 分页注释 + 正文；`backend='pdfjs'`（文本层）或 `'tesseract'`（OCR 降级）。
 - 错误处理：损坏 PDF（getDocument reject）→ `convert()` 捕获 → `转换失败：<原因>`。
 
-### 4.4 xlsx —— B线已实现 ✅（自解析主路径 + read-excel-file 5.8.7 回退；t33 流式 / t8 映射）
+### 4.4 xlsx（自解析主路径 + read-excel-file 5.8.7 回退；t33 流式 / t8 映射）
 - 主路径为内置流式自解析（零依赖 ZIP 中央目录 + DecompressionStream('deflate-raw')，t33）；`read-excel-file@5.8.7`（MIT）官方 browser bundle 同源分文件 `vendor/read-excel-file.min.js`（UMD，全局 `readXlsxFile`）仅作异常/护栏回退。
 - sheet 映射（t8）：`xlsxWorkbookMap` 解析 `xl/workbook.xml`（`<sheet name + r:id>` 按 tab 顺序）+ `xl/_rels/workbook.xml.rels`（`Id→Target`）→ 自解析按 target 读表——不再按 `sheet{N}.xml` 索引（Excel 拖表重排/删表后文件名与顺序脱钩 → 旧实现静默张冠李戴；解析失败回退库路径）。
 - 库回退时若缺少 `DecompressionStream`，用内置 fflate 补读压缩的工作簿、关系和样式，按原标签名选前 5 张表。逐块探测工作表声明区域与前 1000 行实际范围，按表报告确认的丢行、丢列。表格内容仍由 read-excel-file 读取。
@@ -143,15 +144,15 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 - 护栏：每 sheet 前 1000 行、最多前 5 个 sheet；超出 → warnings + 说明行（`truncated` 语义由 convert 层 meta 携带）。
 - `backend='xlsx-self'`（自解析路径，t11 §1.7 实际引擎口径）/ `'read-excel-file'`（库回退路径）；空 sheet → `（空 sheet）`。
 
-### 4.5 image —— B线已实现 ✅（tesseract.js 6.0.1 vendor 分文件 OCR）
+### 4.5 image（tesseract.js 6.0.1 vendor 分文件 OCR）
 - `tesseract.js@6.0.1`（Apache-2.0）同源分文件 `vendor/tesseract.tesseract.min.js`（UMD，全局 `Tesseract`）→ LSTM OCR（`oem=1`）。
 - 引擎资源（T9′ 全部 vendor 分文件 → 运行时 blob）：worker 入口 = patch blob（**fetch `./vendor/tesseract.worker.min.js`** 后拼接；覆写 importScripts，把 core 请求重定向到本地 blob）+ worker 本体；
-  `tesseract.js-core@6.0.0`（Apache-2.0，wasm 单文件自包含）simd/non-simd 双版本 **`vendor/tesseract-core-{simd-,}lstm.wasm.js`** fetch → blob；
+  `tesseract.js-core@6.1.2`（Apache-2.0，wasm 单文件自包含；版本与校验值以 `tools/vendor-manifest.json` 和 `docs/licenses.md` 为准）simd/non-simd 双版本 **`vendor/tesseract-core-{simd-,}lstm.wasm.js`** fetch → blob；
   语言数据 `@tesseract.js-data/{eng,chi_sim}@1.0.0`（MIT）`4.0.0_best_int`（LSTM 量化版）**同源懒加载 `langs/`（DD-14）**：裸 `.traineddata`（gunzip 后写入），`langPath: './langs/'`、`gzip: false`；由 SW cache-first 与 tesseract IDB 缓存双兜底（断网/二次 OCR 可复用）。
 - 默认 `eng+chi_sim`。成功时输出纯文本，置信度 <60% 时保留提示，`backend='tesseract'`。最终文本为空时返回中文错误。
 - ⚠️ **已知限制（2026-09-04 实测）**：契约样例 `sample.png` 曾为合成 5×7 点阵字体（0 为斜杠零、2 为折线形），与 tesseract 训练分布差异过大——
   LSTM/legacy 引擎、放大/逐字符识别均无法正确识别 `DOC2MD`/`2026`。QA 已于 DD-8 将 '0' 改标准字形重生成样例（保留断言），**2026-09-04 B 线重测：`HELLO DOC2MD 2026` 三令牌全中（懒加载首次 427ms）**。
-- 首载体积（T9′，DD-15；**2026-09-12 实测回读**）：index.html **110KB（112,194 B）**——**拆分口径** = esbuild 应用逻辑 bundle **74,174 B**（`src/app.js` IIFE，注入 `<!-- __APP_BUNDLE__ -->`）+ 模板内联 fflate **30,163 B** + 内联 CSS **4,862 B** + HTML 骨架/静态文案 **2,995 B**（四段实测逐段相加 = 112,194 B）+ vendor/（mammoth 636KB / pdfjs 1.4MB / tesseract 176KB / core 7.9MB / read-excel 39KB）+ langs/（5.2MB+2.5MB）——vendor/ 与 langs/ **全部同源分文件（不内联进 index.html）**；SW 分段缓存（sw.js v4：外壳 PRECACHE 全量 + vendor/langs/cmaps 运行时缓存）断网离线全功能。
+- 交付规模与分段缓存：`vendor/` 与 `langs/` **全部同源分文件（不内联进 `index.html`）**。当前 `index.html`、`vendor/`、`langs/`、`icons/`、`manifest.json` 与 `sw.js` 的准确文件数和字节数以 [BASELINE.json](BASELINE.json) 和 `tools/vendor-manifest.json` 为准（可用 `node tools/baseline-check.mjs` 现场复算）；Service Worker 当前为 `sw.js` 的 `CACHE_NAME = 'doc2md-sw-v6'`（自 v4 起采用分段缓存：PRECACHE 覆盖外壳与必需解析/渲染库，wasm core、`langs/` 与 `vendor/cmaps/` 走运行时缓存）。*历史参考（2026-09-12 实测，v0.1.3 时期）*：当时 `index.html` 为 112,194 B（应用 bundle 74,174 B + 内联 fflate 30,163 B + CSS 4,862 B + HTML 骨架 2,995 B），SW 版本为 v4；后续新增预览、历史库、BYO 与移动 UI 后页面体积已演进，切勿将历史拆分数字当作现值。
 
 ## 5. 错误处理策略（全部本地化，中文友好）
 
@@ -172,28 +173,28 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 - [x] tesseract.js：`workerPath`/`corePath`/`langPath` 全部本地（vendor 同源 fetch→blob / langs/ 同源），默认值不指向 CDN
 - [x] 转换结束 Network 面板：**零外域请求**（2026-09-04 浏览器实测：txt/html/docx/xlsx/pdf/图片 OCR + 边界用例全流程仅同源请求、无 console error）
 - [x] 每个分文件库头部注释保留「包名 版本 许可 来源」（vendor/*.js 源文件均含；内联头注释随拆分移除，声明随文件保留）
-- [x] `sw.js` 只缓存/响应同源请求、无外域 `fetch`（v4：外壳 PRECACHE + vendor/langs/cmaps 运行时缓存，断网离线全功能）
+- [x] `sw.js` 只缓存/响应同源请求、无外域 `fetch`（当前 `CACHE_NAME = 'doc2md-sw-v6'`；自 v4 起采用分段缓存：外壳与必需库 PRECACHE，wasm core / `langs/` / `vendor/cmaps/` 运行时缓存，断网离线全功能）
 
 以上清单约束默认转换路径。唯一例外是设置中显式保存并开启的 BYO 图片 OCR。配置保存在本机 `localStorage`，Key 不记入日志或诊断。仅单独导入的图片可在逐张确认目标主机后发送至该端点的 `/chat/completions`。PDF 的本地 OCR 不经过此分支。
 
 `src/ocr-byo.js` 在发送前校验地址，域名与公网仅允许 HTTPS。HTTP 限标准 IP 字面量（IPv4 私网、回环、链路本地、CGNAT，IPv6 回环、链路本地及 ULA）。拒绝用户信息、歧义 IP 和重定向。Web 走 fetch，Android 在平台允许明文的前提下仅通过内置 CapacitorHttp 发送 BYO 请求。取消、关闭或请求失败均走原有 Tesseract，失败类别写入结果卡，不写入正文。
 
-## 7. 测试挂钩（C线用）
+## 7. 测试挂钩
 
 - `window.__doc2md` 提供 `convert`、`sniff`、`registry` 和 `back()` 等入口。
 - 合同测试断言「转换结果关键内容存在 / 无 console error / 转换 <500ms / 手机视口 390×844」，样例在 `tests/data/`（脱敏，含中文/表格/图片页）。
 
-`back()` 同步处理表中首个打开的层，返回 `'handled'`。转换 Tab 的根层返回 `'exit'`。Android 的 Capacitor App 监听在收到 `'exit'` 后调用一次 `exitApp()`。
+`back()` 按屏幕叠放顺序（Top Layer `#resultErrorDialog` > `z:70` `#clearDialog` / `#actionSheet` > `z:60` `#mdViewer` > `z:50` `#searchPage` > 非转换 Tab，见 `src/ui/shell.js` `BACK_LAYERS`）同步处理表中首个打开的层，返回 `'handled'`。转换 Tab 的根层返回 `'exit'`。Android 的 `@capacitor/app` `backButton` 监听在收到 `'exit'` 后调用 `minimizeApp()` 将应用退到后台（而非 `exitApp()`），并通过 `minimizing` 锁防止退后台过程中的连续返回事件重复触发；锁在收到 `appStateChange` 的 `isActive: true`（重新回到前台）时解除，若 `minimizeApp()` 失败则立即解锁并在状态栏提示「退到后台失败，请重试」（见 `src/app.js`）。
 
 | 顺序 | 层 | 打开入口 | 返回动作 |
 |---:|---|---|---|
-| 1 | 错误对话框 `#resultErrorDialog` | 失败行的「查看错误」或复制失败回退 | 关闭对话框 |
-| 2 | 清除历史确认框 `#clearDialog` | 设置中的「清除历史」 | 取消并回焦触发按钮 |
-| 3 | Markdown 查看器 `#mdViewer` | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
-| 4 | 结果行菜单 `.row-menu` | 结果行的「更多操作」 | 收起菜单并回焦触发按钮 |
-| 5 | 全屏搜索 `#searchPage` | 转换或文件 Tab 的搜索按钮 | 关闭搜索并清空关键词，回到打开搜索的 Tab |
+| 1 | 错误对话框 `#resultErrorDialog`（Top Layer） | 失败行的「查看错误」或复制失败回退 | 关闭对话框 |
+| 2 | 清除历史确认框 `#clearDialog`（`z:70`） | 设置中的「清除历史」 | 取消并回焦触发按钮 |
+| 3 | 操作菜单 `#actionSheet`（`z:70`，高于 `#mdViewer`） | 结果行的「更多操作」 | 收起底部操作表并回焦触发按钮 |
+| 4 | Markdown 查看器 `#mdViewer`（`z:60`） | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
+| 5 | 全屏搜索 `#searchPage`（`z:50`） | 转换或文件 Tab 的搜索按钮 | 关闭搜索并清空关键词，回到打开搜索的 Tab |
 | 6 | 文件或设置 Tab | 底部导航 | 回到转换 Tab |
-| 7 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'` |
+| 7 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'`（Android 侧触发 `minimizeApp()` 退后台） |
 
 转换页和文件页共用全屏搜索。转换页查当前会话的转换结果，文件页查已保存历史。键盘关闭会恢复搜索入口焦点，触屏和 Android 返回事件会结束搜索焦点。
 
@@ -201,7 +202,7 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 
 Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.open` 交给系统选择器。动作复用该行最近一次保存的 Markdown URI，记录存在本次页面的内存中。分享使用 `application/octet-stream`，打开使用 `text/markdown`，只授予接收应用临时读取权限。
 
-## 8. PWA 与手机适配（E线，2026-09-04 实施）
+## 8. PWA 与手机适配
 
 > 目标：手机浏览器「添加到主屏幕」= 类 App 体验；离线可用（断网可打开、可转换——转换本身全内存本地，断网也行）。
 > **红线相容性**：PWA 资源（manifest/sw/图标）全部同源本地文件，零外发；不经网络加载任何外域内容。
@@ -230,7 +231,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 - **版本管理**：`CACHE_NAME` 标识 PRECACHE 清单版本，`CACHE_KEY` 是实际存储键。发布新 SW 脚本时必须换用新的存储键，使安装可与活动版本隔离。
 - **局限**：SW 仅 http(s)/localhost 生效；`file://` 双击打开时应用仍离线可用（单文件本质），PWA 安装提示不出现（无桌面安装入口）——这是浏览器的平台限制，如实记录。
 
-### 8.3 手机适配规格（照 <项目B> GLM 评审教训）
+### 8.3 手机适配规格
 
 | 项 | 规格 | 落地 |
 |---|---|---|
@@ -240,7 +241,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 | 大拖放区 | 手机全宽、高度 ≥300px | `#dropzone { min-height: 300px }` |
 | 中屏布局让位 | 卡片元信息换行、不横向溢出 | `main max-width 960px` + flex-wrap + `≤600px` 断点 |
 
-### 8.4 Capacitor 套壳现状（2026-12-15 对齐修订，~~原「只记录未实施」旧描述已废止~~）
+### 8.4 Capacitor Android 集成
 
 - 现状：本仓库已安装 Capacitor 依赖并将 Android 原生工程纳入版本控制，具体依赖与工程结构以 `package.json` 与 `android/` 为准（不在此处缓存版本号或计数）。
 - 兼容性：Capacitor 作为本地 WebView 容器，与零外发型离线 Web 产物完全兼容（无服务端、无 CDN）；构建时由 `tools/build.mjs` 同步交付面至 `www/` 供原生打包。
@@ -260,7 +261,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 | MIME | `text/markdown` · `text/x-markdown` · `text/plain` | 文件管理器报的三种常见类型 |
 | 兜底 | `*/*` + `pathPattern`（`.*\.md` / `.*\..*\.md` / `.*\.markdown` / `.*\..*\.markdown`） | ⛔ 不声明裸 `*/*`、⛔ 不声明无 pathPattern 的 `application/octet-stream`（会接住所有未知二进制） |
 
-### 9.2 能力拆分（C1–C5，2026-10-22（三）拍板）
+### 9.2 能力拆分（C1–C5，2026-10-22（三）约定）
 
 > **清单面**：release 合并清单只有 `INTERNET`；无 FileProvider/自定义 provider（`androidx.startup.InitializationProvider` 是 AndroidX 库注入，非本 app 声明、无读写权限）。debug 变体额外声明一个 **debug-only `PipeProvider`**（A15 用，appId 后缀 `.debug`；release 不受影响）。
 
@@ -289,7 +290,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 - `BridgeActivity.load()` 在 bridge 建好后**立刻**把 launch intent 交给 `onNewIntent`（8.5.2 L51）⇒ 此时 JS 可能还没订阅：`load()` 与 `handleOnNewIntent()` **都只发起一次后台读**，按 **action+uri 去重**（同一 intent 只读一次）。
 - **generation**：每次请求自增 `openSeq`；只有最新请求能写 pending（慢的旧请求完成即丢弃）；JS 侧再按 `seq` 丢弃迟到回包（F19）。
 - JS 启动后 `consumePendingOpen()` 取走即清；原生仍在读（`reading=true`）⇒ 退避重试 **≤10 s（40 × 250 ms）**。
-- ⛔ 不引 `@capacitor/app`：现有插件 + `Plugin.handleOnNewIntent` 即可收（`Bridge.java` L1314）。
+- 外部文件打开直接由既有原生插件 `Doc2mdNative` 通过 `Plugin.handleOnNewIntent` 接收（不经 `@capacitor/app` 的 URL 打开监听；`@capacitor/app` 用于 Android 系统返回键与前后台状态监听，见 §7）。
 
 ### 9.5 失败语义（五类 + C5）
 
@@ -305,7 +306,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 
 ### 9.6 两态与安全（A8a / A8b）
 
-- ≤4 Mi 字符：`.md`/`.markdown` 默认**渲染态**；`text/plain`（扩展名不是 `.md`）默认**原文态**；textarea 与读入文本逐字一致 —— `\r\n` / 单独 `\r` / `\n` **三者等价**（平台归一，2026-10-22 拍板 P1），BOM 与其余字符不变；「复制原文」保留源文本。
+- ≤4 Mi 字符：`.md`/`.markdown` 默认**渲染态**；`text/plain`（扩展名不是 `.md`）默认**原文态**；textarea 与读入文本逐字一致 —— `\r\n` / 单独 `\r` / `\n` **三者等价**（平台归一，2026-10-22 约定 P1），BOM 与其余字符不变；「复制原文」保留源文本。
 - >4 Mi 字符（C2 未实现）：raw 态**不得**展示截断文本，必须显示「全文未加载（文件过大）」+ 下载/复制入口；预览态照常（C1）。
 - 外部 md 与「粘贴/转换」走**同一条** `renderMarkdown`/`mountPreview` 链（marked + DOMPurify + 7 类载体剥离）；预览触发 **0** 个外域请求。
 
@@ -343,7 +344,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 
 - 行点击：`.md` → 内置查看器（`readContentUri` 经 `ContentResolver` 读，≤4 Mi 字符 + 截断标记；复用 058 `openMarkdownViewer`）；`.zip` → `ACTION_VIEW` + content URI + `FLAG_GRANT_READ_URI_PERMISSION` + `ClipData`；失败可见且分享仍可用。⛔ 用 `ACTION_SEND` 代替打开。
 - 右侧图标：`ACTION_SEND` + `EXTRA_STREAM` = content URI + 正确 MIME + 临时读授权 + `ClipData` + `createChooser`；真机验收要求**接收方实际打开 / 保存**（只看面板弹出不算过）。
-- **分享 MIME（兼容例外 · 2026-10-23 拍板 A）**：文件分享 Intent 的 `.md` = `application/octet-stream` —— QQ 收到 `text/markdown` 会当**文本预览**（只存进「QQ > 文件」，没有发送动作）。⚠️ 这是**兼容性例外**，⛔ 不得描述为 Android 官方推荐标准。MediaStore 保存的 MIME 仍为 `text/markdown`、扩展名保持 `.md`；ZIP 分享仍 `application/zip`；⛔ `*/*`、⛔ 按目标应用分流。接收方读到的字节不变。
+- **分享 MIME（兼容例外 · 2026-10-23 约定 A）**：文件分享 Intent 的 `.md` = `application/octet-stream` —— QQ 收到 `text/markdown` 会当**文本预览**（只存进「QQ > 文件」，没有发送动作）。⚠️ 这是**兼容性例外**，⛔ 不得描述为 Android 官方推荐标准。MediaStore 保存的 MIME 仍为 `text/markdown`、扩展名保持 `.md`；ZIP 分享仍 `application/zip`；⛔ `*/*`、⛔ 按目标应用分流。接收方读到的字节不变。
 - ⛔ 不引入 FileProvider（卡 013 删掉的不是原样恢复）；分享 / 打开只用 MediaStore `content://` + 临时授权。⛔ 新增任何权限（release 仍只有 `INTERNET`）。
 
 ### 10.5 支持矩阵（写死；Z10 与真机共用）
@@ -357,7 +358,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 
 ### 10.6 交互口径
 
-- 搜索 = **app bar 图标 → 点击展开输入框 → `✕` 收起**（2026-10-23 拍板恢复卡面 / v8 形态；⛔ 列表上方常显框）：图标只在「文件」页显示，展开后 app bar 进搜索态（标题/图标让位）且输入框聚焦，收起时清空关键词；`type="text"` + `inputmode="search"` + `enterkeyhint="search"`（⛔ `type="search"` 双 X）；输入时**框内实时「匹配 N」** + 页头 `匹配 N / 共 M 项`；按键盘「搜索」键 ⇒ 跳到首条匹配并高亮 1.6 s；无匹配独立空态；切走 Tab 退出搜索；搜索不改数据。
+- 搜索 = **app bar 图标 → 点击展开输入框 → `✕` 收起**（2026-10-23 约定恢复卡面 / v8 形态；⛔ 列表上方常显框）：图标只在「文件」页显示，展开后 app bar 进搜索态（标题/图标让位）且输入框聚焦，收起时清空关键词；`type="text"` + `inputmode="search"` + `enterkeyhint="search"`（⛔ `type="search"` 双 X）；输入时**框内实时「匹配 N」** + 页头 `匹配 N / 共 M 项`；按键盘「搜索」键 ⇒ 跳到首条匹配并高亮 1.6 s；无匹配独立空态；切走 Tab 退出搜索；搜索不改数据。
 - 清除：设置「历史」组入口 → 二次确认（focus trap / Esc 取消）→ 只清记录、`keepHistory` 不变；空态「历史记录已清除」。
 - 保留开关默认开；关闭后新转换不写、旧记录保留、当前结果仍可查看 / 分享；状态跨重启持久。
 - 「上次转换」读**同一数据源**（本次会话结果优先，否则最近一条记录）；点击切「文件」Tab + 滚动定位 + 高亮；⛔ 另造第二份数据。
