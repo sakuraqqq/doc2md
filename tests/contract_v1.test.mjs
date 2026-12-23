@@ -15866,14 +15866,32 @@ function buildFenceBoundaryFixture() {
   return { md: text, marker, lastCompleteLine, partialPrefix: lead };
 }
 
+function buildOpeningFenceBoundaryFixture(mode) {
+  const head = '围栏前正文。\n\n';
+  const opening = '\u0060\u0060\u0060js\n';
+  const fillLine = '起始围栏前完整填充行，用于对齐 4 MB 边界。\n';
+  const body = mode === 'line-end'
+    ? 'const after = 1;\n\u0060\u0060\u0060\n\n围栏后正文不应出现在预览。\n'
+    : 'x\n\u0060\u0060\u0060\n\n围栏后正文不应出现在预览。\n';
+  const targetBefore = mode === 'line-end'
+    ? PREVIEW_TEXT_LIMIT - opening.length
+    : PREVIEW_TEXT_LIMIT - opening.length - 1;
+  let text = head;
+  while (text.length + fillLine.length + 2 <= targetBefore) text += fillLine;
+  const remain = targetBefore - text.length - 1;
+  assert.ok(remain > 0, '起始围栏夹具填充不足');
+  text += '填'.repeat(remain) + '\n' + opening + body;
+  return { md: text, marker: '起始围栏前完整填充行' };
+}
+
 function buildSurrogateBoundaryFixture() {
   const head = '代理对测试开头\n\n';
   const pad = PREVIEW_TEXT_LIMIT - 1 - head.length;
   return head + '中'.repeat(pad) + '😀尾' + '后'.repeat(64);
 }
 
-function buildLongTableFixture(rows) {
-  const lines = ['| 列甲 | 列乙 |', '| --- | --- |'];
+function buildLongTableFixture(rows, separator) {
+  const lines = ['| 列甲 | 列乙 |', separator || '| --- | --- |'];
   for (let i = 1; i <= rows; i += 1) lines.push('| 长表行' + String(i).padStart(4, '0') + ' | 值' + String(i).padStart(4, '0') + ' |');
   return lines.join('\n') + '\n';
 }
@@ -16149,6 +16167,19 @@ test('预览 4 MB 截断保持表格、代码围栏与代理对结构完整', as
           };
         } else if (kind === 'surrogate') {
           out = { ...base, hasHead: d.textContent.includes('代理对测试开头') };
+        } else if (kind === 'opening-fence') {
+          const pres = [...d.querySelectorAll('pre')];
+          out = {
+            ...base,
+            preCount: pres.length,
+            emptyPreCount: pres.filter((pre) => {
+              const code = pre.querySelector('code');
+              return !code || code.textContent === '';
+            }).length,
+            codeCount: d.querySelectorAll('code').length,
+            textHasMarker: d.textContent.includes(opt.marker),
+            textHasAfter: d.textContent.includes('围栏后正文不应出现在预览'),
+          };
         }
         d.remove();
         return out;
@@ -16201,6 +16232,26 @@ test('预览 4 MB 截断保持表格、代码围栏与代理对结构完整', as
         assert.equal(out.hasHead, true, '截断前正文缺失');
         assert.equal(out.moreLeft, false, '截断内容未全部渲染完成');
       });
+
+      const openingCases = [
+        { label: '起始围栏行末字符恰在 4 MB 边界', mode: 'line-end' },
+        { label: '围栏正文仅 1 字节触发闭合回退', mode: 'body-one' },
+      ];
+      for (const c of openingCases) {
+        await t.test(c.label + '：不补孤立围栏或空代码块', async () => {
+          const fixture = buildOpeningFenceBoundaryFixture(c.mode);
+          assert.ok(fixture.md.length > PREVIEW_TEXT_LIMIT, c.label + ' 夹具未超过 4 MB');
+          const out = await mountSummary(fixture.md, 'opening-fence', { marker: fixture.marker });
+          assert.equal(out.cut, true, c.label + ' >4 MB 未出现截断提示');
+          assert.equal(out.moreLeft, false, c.label + ' 截断内容未全部渲染完成');
+          assert.equal(out.textHasMarker, true, c.label + ' 截断前正文缺失');
+          assert.equal(out.textHasAfter, false, c.label + ' 4 MB 之后的正文未被截断');
+          assert.equal(out.preCount, 0, c.label + ' 出现孤立围栏渲染的代码块');
+          assert.equal(out.emptyPreCount, 0, c.label + ' 出现空 <pre><code>');
+          assert.equal(out.codeCount, 0, c.label + ' 出现多余的 <code> 节点');
+          assert.equal(out.brokenUnicode, false, c.label + ' 截断后出现破损字符或孤立代理项');
+        });
+      }
 
       assert.deepEqual(errs, [], '页面有 JS 错误：' + JSON.stringify(errs));
       await ctx.close();
@@ -16287,6 +16338,53 @@ test('超长单表分段续渲染保持有效表格结构与首屏预算', async
       for (let i = 0; i < rowCount; i += 1) {
         assert.equal(all.tokens[i], '长表行' + String(i + 1).padStart(4, '0'), '续渲染后表格行顺序或内容错乱');
       }
+
+      await t.test('短横线与对齐分隔符的超长单表续段保持表格结构', async () => {
+        const cases = [
+          { label: '短横线分隔符 | - | -- |', separator: '| - | -- |' },
+          { label: '对齐分隔符 | :--- | ---: |', separator: '| :--- | ---: |' },
+        ];
+        const rows = 500;
+        for (const c of cases) {
+          const md = buildLongTableFixture(rows, c.separator);
+          const all = await page.evaluate(async (text) => {
+            const old = document.getElementById('probe-long-table-sep');
+            if (old) old.remove();
+            const d = document.createElement('div');
+            d.id = 'probe-long-table-sep';
+            document.body.appendChild(d);
+            window.__doc2md.mountPreview(d, text);
+            let clicks = 0;
+            while (d.querySelector('.md-more') && clicks < 50) {
+              d.querySelector('.md-more').click();
+              clicks += 1;
+              await new Promise((resolve) => setTimeout(resolve, 0));
+            }
+            const tables = [...d.querySelectorAll('table')];
+            const tokens = [...d.querySelectorAll('td')].map((td) => td.textContent)
+              .filter((text) => text.startsWith('长表行'));
+            const result = {
+              clicks,
+              moreLeft: !!d.querySelector('.md-more'),
+              tables: tables.length,
+              headCounts: tables.map((table) => table.querySelectorAll('thead th').length),
+              paragraphsWithPipes: [...d.querySelectorAll('p')].filter((p) => p.textContent.includes('|')).length,
+              tokens,
+            };
+            d.remove();
+            return result;
+          }, md);
+          assert.ok(all.clicks > 0, c.label + ' 未触发分段');
+          assert.equal(all.moreLeft, false, c.label + ' 续渲染后仍余继续渲染按钮');
+          assert.ok(all.tables >= 2, c.label + ' 续段未保持表格结构，表格数：' + all.tables);
+          assert.equal(all.paragraphsWithPipes, 0, c.label + ' 续段退化为带竖线的纯文本');
+          assert.ok(all.headCounts.every((n) => n === 2), c.label + ' 续段表头缺失或不完整：' + JSON.stringify(all.headCounts));
+          assert.equal(all.tokens.length, rows, c.label + ' 续渲染后表格行数不完整：' + all.tokens.length + ' / ' + rows);
+          for (let i = 0; i < rows; i += 1) {
+            assert.equal(all.tokens[i], '长表行' + String(i + 1).padStart(4, '0'), c.label + ' 续渲染后表格行顺序或内容错乱');
+          }
+        }
+      });
 
       assert.deepEqual(errs, [], '页面有 JS 错误：' + JSON.stringify(errs));
       await ctx.close();
