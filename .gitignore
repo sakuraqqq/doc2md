@@ -18,6 +18,10 @@ out/
 #   见 docs/ANDROID-CAPACITOR-阶段0.md §2。
 www/
 
+# --- 本地开发配置 ---
+/AGENTS.local.md
+/.dsh/
+
 # --- 本地测试 / 会话产物 ---
 test-output/
 tests/output/
@@ -51,7 +55,7 @@ tools/_verify-clean.mjs
 tools/_pdf-pages.mjs
 .script-archive/
 
-# --- 过程档案永不进公开仓（2026-10-03 立；口径见 AGENTS.md 同名节 + 卡 038）---
+# --- 本地工作记录 ---
 #   ⚠️ 只管【新文件】；docs/ 里已入库的存量属【有意保留】(grandfather)，⛔ 不搬不删
 docs/*回执*.md
 docs/*交接*.md
