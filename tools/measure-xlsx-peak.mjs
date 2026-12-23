@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tools/measure-xlsx-peak.mjs
 //
-// 用途：大文件专项（HANDOFF §8 第一批 ①「流式」）的**先红前置采点**，一次跑出三样东西：
+// 用途：大文件 XLSX 流式解析专项的性能采点，一次跑出三样东西：
 //   1) D4 阈值校准：四档（154 KB / 773 KB / 35.9 MB / 47.4 MB）的**解析峰值内存**
 //   2) Y1 基线产物：各档 markdown 的字节数 + SHA256（先绿守卫要用，必须实现前冻结）
 //   3) Y2/Y3 现状值：`meta.scan`（若已实现）与端到端耗时
@@ -11,6 +11,7 @@
 //   **不受被测页面主线程阻塞影响**（页内 setInterval 在同步解析期间会停摆，采不到尖峰）。
 //   Windows 下无 /proc ⇒ 自动退化为页内 `performance.memory` 采样，并在报告里**标明方法不同源**。
 //
+// 夹具目录解析顺序：显式 `--fixtures <dir>` > 环境变量 `DOC2MD_BIG_FIXTURES` > 默认 `.local/big-fixtures`。
 // 运行（Linux/WSL2，仓库根）：
 //   node tools/measure-xlsx-peak.mjs --fixtures "<fixtures-dir>" --out .tmp/y-peak/desktop-peak.json
 // 运行（Windows，退化口径）：
@@ -27,6 +28,11 @@ import { fileURLToPath } from 'node:url';
 import { startServer } from '../tests/lib/server.mjs';
 
 const ROOT = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..');
+const DEFAULT_FIXTURES_DIR = nodePath.join('.local', 'big-fixtures');
+
+export function resolveFixturesDir(optsFixtures, envFixtures = process.env.DOC2MD_BIG_FIXTURES, rootDir = ROOT) {
+  return nodePath.resolve(rootDir, optsFixtures || envFixtures || DEFAULT_FIXTURES_DIR);
+}
 
 /** 四档夹具（文件名 → 行数，仅用于报告标注；字节数一律从磁盘实测） */
 const TIER_FILES = [
@@ -275,9 +281,9 @@ async function measureTier(chromium, base, tier, fixturesDir, artifactsDir) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const fixturesDir = nodePath.resolve(ROOT, opts.fixtures || nodePath.join('.私档', '传输-手机-20260918'));
+  const fixturesDir = resolveFixturesDir(opts.fixtures);
   if (!fs.existsSync(fixturesDir)) {
-    console.error(`夹具目录不存在：${fixturesDir}\n用 --fixtures <dir> 指定（该目录应含 1-small/2-mid/4-mid-large/3-big 四个 xlsx）`);
+    console.error(`夹具目录不存在：${fixturesDir}\n用 --fixtures <dir> 或环境变量 DOC2MD_BIG_FIXTURES 指定（默认 .local/big-fixtures，目录应含 1-small/2-mid/4-mid-large/3-big 四个 xlsx）`);
     process.exit(2);
   }
   const missing = TIER_FILES.filter((t) => !fs.existsSync(nodePath.join(fixturesDir, t.file))).map((t) => t.file);
@@ -321,7 +327,10 @@ async function main() {
   console.log(`产物：${nodePath.relative(ROOT, artifactsDir)}/（Y1 基线哈希取自这里）`);
 }
 
-main().catch((e) => {
-  console.error('采点失败：', e && e.message ? e.message : e);
-  process.exit(1);
-});
+const invokedDirectly = process.argv[1] && fileURLToPath(import.meta.url) === nodePath.resolve(process.argv[1]);
+if (invokedDirectly) {
+  main().catch((e) => {
+    console.error('采点失败：', e && e.message ? e.message : e);
+    process.exit(1);
+  });
+}

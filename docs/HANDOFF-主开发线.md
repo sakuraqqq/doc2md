@@ -7,8 +7,8 @@
 > **现值快照（生成块 · 请勿手改）**：以下数字由 `tools/gen-handoff-baseline.mjs` 从 `docs/BASELINE.json` 生成；
 > 手改本块（含提交后手改）会被 CI 的 `git diff --exit-code` 步抓住。
 >
-> - 已发布：**v0.3.0**（tag `v0.3.0` = `3764f9da6d80576b8fb2dee0bdb64a3ea40c753a`）
-> - 发布物 `index.html`：**413,527 B** / `5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F`
+> - 已发布：**v0.3.1**（tag `v0.3.1` = `c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8`）
+> - 发布物 `index.html`：**413,527 B** / `96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158`
 > - 契约（**CI 干净检出**口径）：**645 / 642 / 0 / 3**
 > - 交付面（磁盘现算）：
 >   - `vendor/`：**189 个文件** / **16,145,764 B**
@@ -16,7 +16,7 @@
 >   - `icons/`：**4 个文件** / **10,014 B**
 >   - `manifest.json`：**730 B**
 >   - `sw.js`：**4,986 B**
-> - 📍 **本机口径与线上现状不在此块** ⇒ 见 `docs/BASELINE.json` 与 `docs/RELEASE-CHECKLIST.md` §3/§4（本块**不写它们的数字**）。
+> - 📍 **本机口径与线上现状不在此块** ⇒ 见 `docs/BASELINE.json` 与 `docs/RELEASE-CHECKLIST.md` §3（本块**不写它们的数字**）。
 <!-- BASELINE:END -->
 
 ## 复核方法

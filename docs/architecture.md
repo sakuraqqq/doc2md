@@ -129,7 +129,7 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 - 默认转换沿用原阅读顺序，按页面首尾边带识别跨页重复的页眉页脚。双栏检测与重排（B006）默认关闭；仅在实验配置下进行 TextItem 水平占用投影、全文 60% 分栏投票及版面回退提示。
 - 文本层：`pdfjs-dist@3.11.174`（Apache-2.0，**legacy UMD** 同源分文件 `vendor/pdfjs.pdf.min.js`，全局 `pdfjsLib`）；
   worker 同源文件 `./vendor/pdfjs.pdf.worker.min.js` 赋 `GlobalWorkerOptions.workerSrc`（T9′，零外发；file:// 下 pdf.js 自动回退主线程 fake worker）。
-- 逐页门（审查报告 §2.3 逐页判断 + t27/t8 质量门槛）：页文本量 <10 字符 **或** 有效占比 <40% → 该页 OCR 降级；质量判类（t8）仅私用区（E000-F8FF/F0000-10FFFF）/替换符 FFFD/控制符记 garbage，字母/数字/符号/全角/emoji 等不误杀（纯符号文本层、西里尔/阿拉伯/泰文页不再误触发 OCR）；OCR = tesseract.js LSTM（见 §4.5 资源说明），逐页 render（scale 2）→ canvas → PNG → 识别。
+- 逐页门（逐页质量判断 + 质量门槛）：页文本量 <10 字符 **或** 有效占比 <40% → 该页 OCR 降级；质量判类仅私用区（E000-F8FF/F0000-10FFFF）/替换符 FFFD/控制符记 garbage，字母/数字/符号/全角/emoji 等不误杀（纯符号文本层、西里尔/阿拉伯/泰文页不再误触发 OCR）；OCR = tesseract.js LSTM（见 §4.5 资源说明），逐页 render（scale 2）→ canvas → PNG → 识别。
 - 单页 OCR 兜底（t8）：`ocrPageToText` 失败（file:// worker/WASM 受限、引擎初始化失败）→ 有文本层页保留原文本层 + warning「第 N 页 OCR 不可用，已保留原文本层」；无文本层页跳过并提示。若所有页均被跳过，则报告整件失败。
 - 输出：`<!-- page N/M -->` 分页注释 + 正文；`backend='pdfjs'`（文本层）或 `'tesseract'`（OCR 降级）。
 - 错误处理：损坏 PDF（getDocument reject）→ `convert()` 捕获 → `转换失败：<原因>`。
@@ -147,12 +147,12 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 ### 4.5 image（tesseract.js 6.0.1 vendor 分文件 OCR）
 - `tesseract.js@6.0.1`（Apache-2.0）同源分文件 `vendor/tesseract.tesseract.min.js`（UMD，全局 `Tesseract`）→ LSTM OCR（`oem=1`）。
 - 引擎资源（T9′ 全部 vendor 分文件 → 运行时 blob）：worker 入口 = patch blob（**fetch `./vendor/tesseract.worker.min.js`** 后拼接；覆写 importScripts，把 core 请求重定向到本地 blob）+ worker 本体；
-  `tesseract.js-core@6.0.0`（Apache-2.0，wasm 单文件自包含）simd/non-simd 双版本 **`vendor/tesseract-core-{simd-,}lstm.wasm.js`** fetch → blob；
+  `tesseract.js-core@6.1.2`（Apache-2.0，wasm 单文件自包含；版本与校验值以 `tools/vendor-manifest.json` 和 `docs/licenses.md` 为准）simd/non-simd 双版本 **`vendor/tesseract-core-{simd-,}lstm.wasm.js`** fetch → blob；
   语言数据 `@tesseract.js-data/{eng,chi_sim}@1.0.0`（MIT）`4.0.0_best_int`（LSTM 量化版）**同源懒加载 `langs/`（DD-14）**：裸 `.traineddata`（gunzip 后写入），`langPath: './langs/'`、`gzip: false`；由 SW cache-first 与 tesseract IDB 缓存双兜底（断网/二次 OCR 可复用）。
 - 默认 `eng+chi_sim`。成功时输出纯文本，置信度 <60% 时保留提示，`backend='tesseract'`。最终文本为空时返回中文错误。
 - ⚠️ **已知限制（2026-09-04 实测）**：契约样例 `sample.png` 曾为合成 5×7 点阵字体（0 为斜杠零、2 为折线形），与 tesseract 训练分布差异过大——
   LSTM/legacy 引擎、放大/逐字符识别均无法正确识别 `DOC2MD`/`2026`。QA 已于 DD-8 将 '0' 改标准字形重生成样例（保留断言），**2026-09-04 B 线重测：`HELLO DOC2MD 2026` 三令牌全中（懒加载首次 427ms）**。
-- 首载体积（T9′，DD-15；**2026-09-12 实测回读**）：index.html **110KB（112,194 B）**——**拆分口径** = esbuild 应用逻辑 bundle **74,174 B**（`src/app.js` IIFE，注入 `<!-- __APP_BUNDLE__ -->`）+ 模板内联 fflate **30,163 B** + 内联 CSS **4,862 B** + HTML 骨架/静态文案 **2,995 B**（四段实测逐段相加 = 112,194 B）+ vendor/（mammoth 636KB / pdfjs 1.4MB / tesseract 176KB / core 7.9MB / read-excel 39KB）+ langs/（5.2MB+2.5MB）——vendor/ 与 langs/ **全部同源分文件（不内联进 index.html）**；SW 分段缓存（sw.js v4：外壳 PRECACHE 全量 + vendor/langs/cmaps 运行时缓存）断网离线全功能。
+- 交付规模与分段缓存：`vendor/` 与 `langs/` **全部同源分文件（不内联进 `index.html`）**。当前 `index.html`、`vendor/`、`langs/`、`icons/`、`manifest.json` 与 `sw.js` 的准确文件数和字节数以 [BASELINE.json](BASELINE.json) 和 `tools/vendor-manifest.json` 为准（可用 `node tools/baseline-check.mjs` 现场复算）；Service Worker 当前为 `sw.js` 的 `CACHE_NAME = 'doc2md-sw-v6'`（自 v4 起采用分段缓存：PRECACHE 覆盖外壳与必需解析/渲染库，wasm core、`langs/` 与 `vendor/cmaps/` 走运行时缓存）。*历史参考（2026-09-12 实测，v0.1.3 时期）*：当时 `index.html` 为 112,194 B（应用 bundle 74,174 B + 内联 fflate 30,163 B + CSS 4,862 B + HTML 骨架 2,995 B），SW 版本为 v4；后续新增预览、历史库、BYO 与移动 UI 后页面体积已演进，切勿将历史拆分数字当作现值。
 
 ## 5. 错误处理策略（全部本地化，中文友好）
 
@@ -173,7 +173,7 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 - [x] tesseract.js：`workerPath`/`corePath`/`langPath` 全部本地（vendor 同源 fetch→blob / langs/ 同源），默认值不指向 CDN
 - [x] 转换结束 Network 面板：**零外域请求**（2026-09-04 浏览器实测：txt/html/docx/xlsx/pdf/图片 OCR + 边界用例全流程仅同源请求、无 console error）
 - [x] 每个分文件库头部注释保留「包名 版本 许可 来源」（vendor/*.js 源文件均含；内联头注释随拆分移除，声明随文件保留）
-- [x] `sw.js` 只缓存/响应同源请求、无外域 `fetch`（v4：外壳 PRECACHE + vendor/langs/cmaps 运行时缓存，断网离线全功能）
+- [x] `sw.js` 只缓存/响应同源请求、无外域 `fetch`（当前 `CACHE_NAME = 'doc2md-sw-v6'`；自 v4 起采用分段缓存：外壳与必需库 PRECACHE，wasm core / `langs/` / `vendor/cmaps/` 运行时缓存，断网离线全功能）
 
 以上清单约束默认转换路径。唯一例外是设置中显式保存并开启的 BYO 图片 OCR。配置保存在本机 `localStorage`，Key 不记入日志或诊断。仅单独导入的图片可在逐张确认目标主机后发送至该端点的 `/chat/completions`。PDF 的本地 OCR 不经过此分支。
 
@@ -184,17 +184,17 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 - `window.__doc2md` 提供 `convert`、`sniff`、`registry` 和 `back()` 等入口。
 - 合同测试断言「转换结果关键内容存在 / 无 console error / 转换 <500ms / 手机视口 390×844」，样例在 `tests/data/`（脱敏，含中文/表格/图片页）。
 
-`back()` 同步处理表中首个打开的层，返回 `'handled'`。转换 Tab 的根层返回 `'exit'`。Android 的 Capacitor App 监听在收到 `'exit'` 后调用一次 `exitApp()`。
+`back()` 按屏幕叠放顺序（Top Layer `#resultErrorDialog` > `z:70` `#clearDialog` / `#actionSheet` > `z:60` `#mdViewer` > `z:50` `#searchPage` > 非转换 Tab，见 `src/ui/shell.js` `BACK_LAYERS`）同步处理表中首个打开的层，返回 `'handled'`。转换 Tab 的根层返回 `'exit'`。Android 的 `@capacitor/app` `backButton` 监听在收到 `'exit'` 后调用 `minimizeApp()` 将应用退到后台（而非 `exitApp()`），并通过 `minimizing` 锁防止退后台过程中的连续返回事件重复触发；锁在收到 `appStateChange` 的 `isActive: true`（重新回到前台）时解除，若 `minimizeApp()` 失败则立即解锁并在状态栏提示「退到后台失败，请重试」（见 `src/app.js`）。
 
 | 顺序 | 层 | 打开入口 | 返回动作 |
 |---:|---|---|---|
-| 1 | 错误对话框 `#resultErrorDialog` | 失败行的「查看错误」或复制失败回退 | 关闭对话框 |
-| 2 | 清除历史确认框 `#clearDialog` | 设置中的「清除历史」 | 取消并回焦触发按钮 |
-| 3 | Markdown 查看器 `#mdViewer` | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
-| 4 | 结果行菜单 `.row-menu` | 结果行的「更多操作」 | 收起菜单并回焦触发按钮 |
-| 5 | 全屏搜索 `#searchPage` | 转换或文件 Tab 的搜索按钮 | 关闭搜索并清空关键词，回到打开搜索的 Tab |
+| 1 | 错误对话框 `#resultErrorDialog`（Top Layer） | 失败行的「查看错误」或复制失败回退 | 关闭对话框 |
+| 2 | 清除历史确认框 `#clearDialog`（`z:70`） | 设置中的「清除历史」 | 取消并回焦触发按钮 |
+| 3 | 操作菜单 `#actionSheet`（`z:70`，高于 `#mdViewer`） | 结果行的「更多操作」 | 收起底部操作表并回焦触发按钮 |
+| 4 | Markdown 查看器 `#mdViewer`（`z:60`） | 结果预览、文件记录、系统打开 | 关闭查看器并恢复原焦点 |
+| 5 | 全屏搜索 `#searchPage`（`z:50`） | 转换或文件 Tab 的搜索按钮 | 关闭搜索并清空关键词，回到打开搜索的 Tab |
 | 6 | 文件或设置 Tab | 底部导航 | 回到转换 Tab |
-| 7 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'` |
+| 7 | 转换根层 | 启动或切回转换 Tab | 返回 `'exit'`（Android 侧触发 `minimizeApp()` 退后台） |
 
 转换页和文件页共用全屏搜索。转换页查当前会话的转换结果，文件页查已保存历史。键盘关闭会恢复搜索入口焦点，触屏和 Android 返回事件会结束搜索焦点。
 
@@ -290,7 +290,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 - `BridgeActivity.load()` 在 bridge 建好后**立刻**把 launch intent 交给 `onNewIntent`（8.5.2 L51）⇒ 此时 JS 可能还没订阅：`load()` 与 `handleOnNewIntent()` **都只发起一次后台读**，按 **action+uri 去重**（同一 intent 只读一次）。
 - **generation**：每次请求自增 `openSeq`；只有最新请求能写 pending（慢的旧请求完成即丢弃）；JS 侧再按 `seq` 丢弃迟到回包（F19）。
 - JS 启动后 `consumePendingOpen()` 取走即清；原生仍在读（`reading=true`）⇒ 退避重试 **≤10 s（40 × 250 ms）**。
-- ⛔ 不引 `@capacitor/app`：现有插件 + `Plugin.handleOnNewIntent` 即可收（`Bridge.java` L1314）。
+- 外部文件打开直接由既有原生插件 `Doc2mdNative` 通过 `Plugin.handleOnNewIntent` 接收（不经 `@capacitor/app` 的 URL 打开监听；`@capacitor/app` 用于 Android 系统返回键与前后台状态监听，见 §7）。
 
 ### 9.5 失败语义（五类 + C5）
 

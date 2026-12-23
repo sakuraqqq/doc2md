@@ -8,7 +8,9 @@
 - 固定样例在 `tests/data/`，文件校验值见 `manifest.json`。测试使用合成样例或具备分发许可的语料。
 - 干净检出与大文件测试的预期计数见 [基线文件](../docs/BASELINE.json)。
 
-## 2. 断言清单（当前状态如实登记）
+## 2. 断言清单（含历史先红记录）
+
+> **状态说明**：下表保留了契约初建时的「先红」记录（标注 `🔴 红` 的条目反映当年实现前的初测基线，**不代表当前失败**）。现行测试预期与通过情况以实时运行 `npm test` 及 [BASELINE.json](../docs/BASELINE.json) 为准（日常干净检出中仅组 Y 按约定跳过，缺少外部 PDF 样例时 B5/C2 跳过）。
 
 契约组 T 在系统临时目录重建产物并进行字节核对，工作树保持只读。
 
@@ -26,13 +28,13 @@
 | B1.*（6） | 每个样例与 manifest 字节级一致（大小 + SHA256；改动 = 改口径） | 静态 | 🟢 绿（生成后） |
 | B2 | 格式特征：txt 头 / html 含 `<table`+`<img` / docx 含 `word/document.xml` / xlsx 含 `xl/worksheets` / pdf 头 `%PDF-` / png 签名 + 尺寸 | 静态 | 🟢 绿（生成后） |
 | B3.*（3） | `real-*` 真实样例可读性：zip 解压成功 + 必需部件（docx 含 `word/document.xml` 且含 `<w:tbl>`；xlsx 含 `xl/workbook.xml` + `xl/worksheets/sheet*.xml`）；**非字节锁、非行为契约**（内容随上游演进） | 静态 | 🟢 绿（2026-09-04 已登记，离线验证通过） |
-| B5 | real-cid-paper.pdf 字节锁与格式特征（t26 新增——**LOCK**；**2026-09-10 口径变更：外部 PDF 样例样例移出公开仓库（本地 `.私档/`），字节锁改为测试内常量，样例缺失时本组 skip**） | 测试内常量一致 + `%PDF-` 头 | 🟢 绿（本地含样例时）/ ⏭️ skip（干净检出无样例——不再是红） |
+| B5 | real-cid-paper.pdf 字节锁与格式特征（t26 新增——**LOCK**；**2026-09-10 口径变更：外部 PDF 样例移出公开仓库（本地 `.私档/`），字节锁改为测试内常量，样例缺失时本组 skip**） | 测试内常量一致 + `%PDF-` 头 | 🟢 绿（本地含样例时）/ ⏭️ skip（干净检出无样例——不再是红） |
 
 ### 契约组 C — 浏览器端转换（双端 × 6 样例 = 12 用例；每用例 5+1 断言）
 
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
-| C1 | 转换结果包含关键内容（keyTokens，逐令牌） | `markdown.includes(tok)` | 🔴 红（见第 7 节：环境 + B 线未实现） |
+| C1 | 转换结果包含关键内容（keyTokens，逐令牌） | `markdown.includes(tok)` | 🔴 红（历史先红记录：初测时实现尚未就绪；现行预期以 `BASELINE.json` 为准） |
 | C2 | 无 console error（`console.error` + `pageerror`） | 集合为空 | 🔴 红 |
 | C3 | 转换耗时（外部计时，convert 调用起止） | `< 500ms` | 🔴 红（口径见约定 T-1；**t23 补充**：image 用例按 T-1 冷启动豁免设 per-case `thresholdMs: 5000` 豁免窗口（lazy-init 本地模型加载无法用外部计时分离；主口径 <500ms 保留——预热后/二次 OCR 计时））· **2026-09-19 改按 T-1「B′」执行（原 5000ms 豁免窗口作废，保留作历史）**：image 用例**同页跑两次** —— 第 1 次冷启动**只判「没卡死」**（防呆 `coldCeilingMs: 20000`，**非性能判据**），第 2 次（**预热后**）按**主口径 `<500ms`** 断言。依据 = 2026-09-18 实测该窗口偶发超时（10,194 ms；Linux 侧控制变量：基线全绿 / 补丁 B1 红 B2 绿 ⇒ flaky，与补丁无关） |
 | C4 | 默认转换零外发，C、N 的非本地请求断言保持不变 | 集合为空 | 默认路径 |
@@ -66,23 +68,23 @@
 
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
-| D1.*（4） | 行内加粗/斜体/代码相邻中英文、ASCII 标点：输出与快照**逐字符相等**（纯函数字符串相等断言；见 §8 快照清单） | `htmlToMarkdown(html) === expected` | 🟢 绿（契约先红 c8d42ad 实测 4/4 不符；c24f8ab 修复后 2026-09-05 独立验收 4/4 命中，见 §7） |
-| D2.*（6） | 嵌套 ol 缩进递归 / li 内行内加粗·链接 / 表格单元格 `<b>`+`<br>` / 多段 blockquote 逐行 `> ` / 锚包图片 / 标题内 `<br>` 软换行（见 §8 快照清单） | 同上 | 🟢 绿（契约先红 c8d42ad 实测 6/6 不符；c24f8ab 修复后 2026-09-05 独立验收 6/6 命中，见 §7） |
+| D1.*（4） | 行内加粗/斜体/代码相邻中英文、ASCII 标点：输出与快照**逐字符相等**（纯函数字符串相等断言；见 §8 快照清单） | `htmlToMarkdown(html) === expected` | 🟢 绿（契约先红 c8d42ad 实测 4/4 不符；c24f8ab 修复后 2026-09-05 独立验收 4/4 命中） |
+| D2.*（6） | 嵌套 ol 缩进递归 / li 内行内加粗·链接 / 表格单元格 `<b>`+`<br>` / 多段 blockquote 逐行 `> ` / 锚包图片 / 标题内 `<br>` 软换行（见 §8 快照清单） | 同上 | 🟢 绿（契约先红 c8d42ad 实测 6/6 不符；c24f8ab 修复后 2026-09-05 独立验收 6/6 命中） |
 
 ### 契约组 E — sniff 精确快照（2026-09-05 新增：契约先红 t1）
 
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
-| E1 | `junk:%PDF-1.4\n1 0 obj\n…\n%%EOF`（垃圾前缀 + 真实 PDF 结构）→ `pdf`（找首个 `%PDF` 位置 ≤1024，architecture §3） | `deepEqual({type:'pdf'})` | 🟢 绿（契约先红 c8d42ad 判 `text`；c24f8ab 修复后 2026-09-05 独立验收 `{type:'pdf'}` 命中，见 §7。**2026-09-14 输入升级（约定）**：原输入仅 `junk:%PDF-1.4\n`（无 obj/%%EOF）= 批 3 B2 要修掉的「裸 %PDF 字样」形态；升级为真实形态后仍判 `pdf`，保留「前置垃圾字节的 PDF 仍判 pdf」意图——口径分工：「裸 %PDF-1.4 字样 → text」由组 V V2-1、「含 obj 无 %%EOF → pdf」由 V2-2 覆盖） |
-| E2 | `MZ…`（exe 魔数 + 控制字节）→ `unknown`(binary)（不得落 `text`） | `deepEqual({type:'unknown',detail:'binary'})` | 🟢 绿（契约先红 c8d42ad 判 `text`；c24f8ab 修复后 2026-09-05 独立验收 `{type:'unknown',detail:'binary'}` 命中，见 §7） |
+| E1 | `junk:%PDF-1.4\n1 0 obj\n…\n%%EOF`（垃圾前缀 + 真实 PDF 结构）→ `pdf`（找首个 `%PDF` 位置 ≤1024，architecture §3） | `deepEqual({type:'pdf'})` | 🟢 绿（契约先红 c8d42ad 判 `text`；c24f8ab 修复后 2026-09-05 独立验收 `{type:'pdf'}` 命中。**2026-09-14 输入升级（约定）**：原输入仅 `junk:%PDF-1.4\n`（无 obj/%%EOF）= 批 3 B2 要修掉的「裸 %PDF 字样」形态；升级为真实形态后仍判 `pdf`，保留「前置垃圾字节的 PDF 仍判 pdf」意图——口径分工：「裸 %PDF-1.4 字样 → text」由组 V V2-1、「含 obj 无 %%EOF → pdf」由 V2-2 覆盖） |
+| E2 | `MZ…`（exe 魔数 + 控制字节）→ `unknown`(binary)（不得落 `text`） | `deepEqual({type:'unknown',detail:'binary'})` | 🟢 绿（契约先红 c8d42ad 判 `text`；c24f8ab 修复后 2026-09-05 独立验收 `{type:'unknown',detail:'binary'}` 命中） |
 | E3 | 普通 zip（PK 魔数，无 word//xl//ppt/ 部件）→ `zip` 或 `unknown`，不得判回 `text` | `type ∈ {zip, unknown}` | 🟢 绿（c8d42ad 已判 `zip`；c24f8ab 后仍 `zip`——zip/unknown 定版待实现确认，见 §8 口径说明） |
 | E4 | 空文件（0 字节）→ `unknown`(empty) | `deepEqual({type:'unknown',detail:'empty'})` | 🟢 绿（c8d42ad 已如此；c24f8ab 后仍如此） |
 
-### 契约组 F — GBK/GB18030 中文解码（2026-09-05 新增：契约先红 t4；审查报告 §1.4）
+### 契约组 F — GBK/GB18030 中文解码（2026-09-05 新增：契约先红）
 
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
-| F1 | `decodeText`(GBK '中文测试') → 输出含「中文测试」（字节 D6D0CEC4B2E2CAD4 = CP936/GB2312 兼容码） | 纯函数 includes | 🟢 绿（契约先红 t4 实测乱码；t5 5707557 GBK 回退后 2026-09-05 独立验收命中，见 §7） |
+| F1 | `decodeText`(GBK '中文测试') → 输出含「中文测试」（字节 D6D0CEC4B2E2CAD4 = CP936/GB2312 兼容码） | 纯函数 includes | 🟢 绿（契约先红 t4 实测乱码；t5 5707557 GBK 回退后 2026-09-05 独立验收命中） |
 | F2 | `convert`(GBK .txt) → markdown 含「中文测试」 | includes | 🟢 绿（同上，convert 全链路命中） |
 | F3 | `convert`(GBK HTML，含 `<meta charset="gbk">`) → markdown 含「中文测试GBK段落」 | includes | 🟢 绿（同上；meta charset 分支重解命中） |
 | F4 | `convert`(Big5 HTML `<meta charset="big5">` + Big5 字节「你好」) → 输出含「你好」 | includes | 🔴 红（**t23 新增·先红**：实测 Big5 字节 A741A66E 被 gb18030 解码误读为乱码——meta 命中后统一 gb18030 解码，**未按 meta charset 选 decoder**（big5 ≠ gb2312 族）；修复方向=t24 按 charset 值分派 TextDecoder('big5')） |
@@ -90,13 +92,13 @@
 | F6 | `convert`(无 meta 短 GBK 'hello world 你好') → 输出无 U+FFFD 且含原串 | !includes \uFFFD | 🔴 红（**t23 新增·先红**：实测 `hello world ���`（含 U+FFFD）——替换字符占比 2/16=12.5% <30% 阈值未触发兜底；修复方向=t24 短文本判定（绝对替换数≥1 或调整阈值/按 CJK 字节特征兜底）） |
 | F7 | UTF-8 文本截掉**最后一个字节**（'你好世界，这是一个测试文档。' 42 B → 41 B；例 sample-truncated.txt）→ 输出含「你好世界，这是一个测试文档」且无 GB18030 mojibake 签名「浣犲ソ」 | includes ×2 | 🔴 红（**t10 新增·先红**：实测整篇 mojibake `浣犲ソ涓栫晫锛岃繖鏄竴涓祴璇曟枃妗ｃ€`——「任意 FFFD → 整篇 GB18030 重解」（1 个坏字节毁掉整篇）；修复方向=FFFD 占比阈值 ≥2% / 双解码评分（报告 §1.4）） |
 
-### 契约组 G — xlsx 多 sheet 截断（2026-09-05 新增：契约先红 t4；审查报告 §1.5）
+### 契约组 G — xlsx 多 sheet 截断（2026-09-05 新增：契约先红）
 
 样例 `real-multisheet.xlsx`（6 sheets 合成，gen-samples 确定性；T-3 新名不动既有锁）。
 
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
-| G1 | `meta.truncated === true`（6 sheets > 上限 5） | strict | 🟢 绿（t5 5707557：xlsxSheetNames 自读 workbook.xml + convert 顶层 `meta.truncated = !!res.truncated` 同步；独立验收实测 true，见 §7） |
+| G1 | `meta.truncated === true`（6 sheets > 上限 5） | strict | 🟢 绿（t5 5707557：xlsxSheetNames 自读 workbook.xml + convert 顶层 `meta.truncated = !!res.truncated` 同步；独立验收实测 true） |
 | G2 | warnings 任一含「前 5 个 sheet」（语义核心词；宽松：不绑定句式） | 子串 | 🟢 绿（独立验收实测「已读取前 5 个 sheet 共 10 行…另有 1 个 sheet 未读取」） |
 | G3 | 输出恰 5 个 `### Sheet:` 分区（只读前 5 个） | 计数 === 5 | 🟢 绿（独立验收实测 5） |
 
@@ -111,7 +113,7 @@
 | L5 | 文案微瑕：单 sheet 无未读时输出/warnings **不含「另有 0 个」** | !includes | 🔴 红（t32 实测：warnings =「已截断：已读取前 1 个 sheet 共 50000 行（每 sheet 保留前 1000 行；**另有 0 个 sheet 未读取**）」——单 sheet 无未读却出「另有 0 个」；修复方向=t33 该子句仅在 `skipped>0` 时拼接） |
 | L6 | inlineStr 单元格文本保留（t35 新增·先红）：`t="inlineStr"`（文本在 `<is><t>`、不在 `<v>`）输出须含「INLINE-STR-OK-2026」「内联中文」（t=`s` 共享串/数值作对照） | includes | 🔴 红（**t35 实测**：输出 `\| 共享文本 \|  \|` / `\|  \| 42 \|`——inlineStr 单元格全空（流式 xlsxParseSheet inlineStr 分支读 `c.v` 而文本在 `<is><t>`），共享串/数值保留；t34 发现项转契约；样例 sample-inlinestr.xlsx（1,973 B / SHA `90DE7256…`）；修复方向=t36 inlineStr 分支改读 `<is><t>`） |
 
-### 契约组 G3 — xlsx sheet 映射错位（第五轮审查报告 §1.1，P1 静默错数据；2026-09-08 契约先红 t7）
+### 契约组 G3 — xlsx sheet 映射错位（P1 静默错数据；2026-09-08 契约先红）
 
 样例 `sample-shuffle-sheets.xlsx`（workbook 顺序 First→rId1、Second→rId2；rels **反指** rId1→sheet2.xml(内容 BBB)、rId2→sheet1.xml(内容 AAA)；两文件均存在——Excel 拖动标签重排/删表后的真实形态；确定性生成 + manifest 字节锁 2,234 B / SHA `6A8C74C3…`）。
 断言语义：sheet 名来自 `xl/workbook.xml` tab 顺序，内容必须按 `xl/_rels/workbook.xml.rels` 的 r:id→Target 映射取——「名 ↔ sheetN.xml」按索引一一对应不成立（当前 `xlsxSelfParse` 按 `sheet{i+1}` 读 → 错位且无 warning = 最危险形态：成功但不正确）。
@@ -123,7 +125,7 @@
 | G3-2 | `### Sheet: First` 段落含 **BBB**、`### Sheet: Second` 段落含 **AAA**（名↔内容按 rels 映射） | includes | 🔴 红（**t7 新增·先红**：实测 First→`\| AAA \|`、Second→`\| BBB \|`——按 sheetN 索引读，名与内容错位；修复方向=读 rels r:id→Target） |
 | G3-3 | 无 error/warnings（当前为**静默**错位——错数据无任何提示） | error=undefined + warnings=[] | 🔴 红（**t7 登记**：实测 error=undefined、warnings=[]——正是「静默给错数据」的定性证据；修复属静默纠错，不警告） |
 
-### 契约组 G4 — 损坏 xlsx 越界防护 + xlsx-self backend（第五轮审查报告 §1.5/§1.7；2026-09-08 契约先红 t10）
+### 契约组 G4 — 损坏 xlsx 越界防护 + xlsx-self backend（2026-09-08 契约先红）
 
 样例 `sample-corrupt-xlsx.xlsx`（113 B / SHA `54F22ECC…`——PK\x03 本地头名 'xl/workbook.xml'（sniff 判 xlsx）+ 中央目录条目 localOff=0x7FFFFF00 **越界** + EOCD count=1；zipEntry 无边界校验 → DataView/typed array 越界）。
 断言语义：G4-1 不得透出**裸实现异常**（`Offset is outside the bounds of the DataView` / `Invalid typed array length` / `RangeError` 类——引擎差异同类，断言按类别匹配不绑定单个文案；修复方向=localOff+30 > n 返回 null）；G4-2 自解析路径 backend=`'xlsx-self'`（用户 2026-09-08 确认 §1.7 枚举扩展：`'builtin'|'mammoth'|'pdfjs'|'tesseract'|'read-excel-file'|'xlsx-self'`——当前恒 'read-excel-file' 信息失真）。
@@ -134,7 +136,7 @@
 | G4-1 | convert(损坏 xlsx) 不得透出裸实现异常（应回退库解析或友好错误） | !match 裸异常类别 | 🔴 红（**t10 新增·先红**：实测 error='转换失败：Invalid typed array length: -2147483309'——本环境 V8 文案与报告实录的 'Offset is outside the bounds of the DataView' 不同（引擎差异），同类裸异常透传；xlsxSheetNames 先于自解析调用未捕获） |
 | G4-2 | convert(sample.xlsx) `meta.backend === 'xlsx-self'`（自解析路径如实报引擎） | equal | 🔴 红（**t10 新增·先红**：实测 backend='read-excel-file'——自解析恒报引擎值失真；既有 C 组断言无 backend 引用（登记：无需改既有断言；docs/architecture.md §2 枚举行同步属实现侧/文档侧批次） |
 
-### 契约组 G5 — xlsx 日期格式化（第六轮审查报告 §2.3，P1；2026-09-08 契约先红 t13）
+### 契约组 G5 — xlsx 日期格式化（P1；2026-09-08 契约先红）
 
 样例 `sample-numfmt-date.xlsx`（2,260 B / SHA `05565B56…`——styles.xml cellXfs → `<xf numFmtId="14" applyNumberFormat="1"/>`（内置日期 id 14）+ 序列号 45123 / 45292.75；gen-samples 确定性 + manifest 字节锁）。
 断言语义（口径 = README「日期/数字格式化」宣称 + 报告「至少 YYYY-MM-DD」）：G5-1 序列号日期输出 `2023-07-16`（45123，报告/Excel 口径确认）与 `2024-01-01`（45292.75 → 2024-01-01T18:00 的日期部分——**任务书「2023-12-02」估值为误**，以 1899-12-30 基准 + 序列号精确计算为准）；G5-2 real-date.xlsx（t="d" ISO）输出含 `2021-06-10` 且不得带时间（当前 `2021-06-10T00:47:45.700Z` 原样 → 红）。实现路径不绑定（numFmt 解析 / 检测日期样式回退库路径 / warning 冒泡——只锁输出形态）。
@@ -145,7 +147,7 @@
 | G5-1 | numFmt=14 序列号 → YYYY-MM-DD（45123 → `2023-07-16`；45292.75 → `2024-01-01`） | includes ×2 | 🔴 红（**t13 新增·先红**：实测输出 `45123` / `45292.75` 原样、warnings=[]——自解析不读 styles.xml numFmt（静默不满足宣称）；修复方向=numFmt 内置日期 id 14-22 等解析或日期样式回退库路径） |
 | G5-2 | t="d" ISO 日期：含 `2021-06-10` 且不得带时间（不得原样 `T00:47:45.700Z`） | includes + !includes | 🔴 红（**t13 新增·先红**：实测输出 `2021-06-10T00:47:45.700Z` 原样带时间——「日期」口径 = 只到天（与 README 表述不符） |
 
-### 契约组 H — corePath 同源 / 零外域字面量 / SW v4 分段缓存（2026-09-05 新增：契约先红 t4；审查报告 §2.1/§2.2，红线相关）
+### 契约组 H — corePath 同源 / 零外域字面量 / SW 分段缓存（2026-09-05 新增：契约先红，红线相关）
 
 > ⭐ **2026-10-18 口径收窄一次**：H2 的判定对象从「全部 URL 字面量」改为「**可被自动请求的** URL 字面量」——
 > `<a href="https://…">` 为用户主动点击的导航（浏览器不预取、页面不自动请求），从扫描中剥离后再生效；
@@ -170,7 +172,7 @@
 | H11 | `docs/licenses.md` 登记 vendor/cmaps 许可（cmaps + Adobe——168 个 .bcmap + LICENSE 随库分发义务） | includes ×2（cmaps/Adobe） | 🔴 红（**t10 新增·先红**：实测 licenses.md 无「cmaps」/「Adobe」——pdf.js 官方 cmaps 资产未登记（「逐库一手证据」纪律缺口；修复=补 1 行条目，注明 Adobe 1990-2009 可再分发条款；报告 §2.1 合规）） |
 | H12 | `.github/workflows/deploy-pages.yml` 不得以 `path: .` 整仓部署（显式站点白名单） | !includes 'path: .' | 🔴 红（**t10 新增·先红**：实测 `path: .`（第 32 行）——tests/data（外部样例）与 docs/ 随 Pages 公开；用户 2026-09-08 确认 §2.2「部署白名单」方案；修复=显式白名单：index.html/vendor/langs/icons/manifest/sw/.nojekyll 等必要项） |
 
-### 契约组 I — docx 图片全抽取 + 导出二选一（2026-09-05 新增：契约先红 t4；审查报告 §2.4；**2026-09-07 口径更新：方案 A 约定**，调研背书）
+### 契约组 I — docx 图片全抽取 + 导出二选一（2026-09-05 新增：契约先红；**2026-09-07 口径更新：方案 A 约定**）
 
 样例 `sample-images.docx`（image1.png **7,982 B <100KB** + image2.png **786,738 B >100KB**；两图大小分居旧阈值两侧 = 「全抽取无残余内嵌」的锚；均无 descr（空 alt → 文件名口径）；文档序 = small 图先、large 图后；确定性生成 + manifest 字节锁 795,623 B / SHA `290192AF…`）。
 **图片导出约定**
@@ -273,10 +275,10 @@ v1 范围不含 .doc（确认红线 6 = PDF/DOCX/XLSX/图片/TXT·HTML 5 类）�
 |---|---|---|---|
 | O1 | `sample-legacy-doc.doc` 存在且与 manifest 字节级一致（512 B / SHA `A899FB44…`）+ 前 8 字节 = OLE2 魔数 | 静态（字节锁 + magic） | 🟢 绿（t4 生成登记；gen:samples 幂等） |
 | O2 | convert(.doc) 失败响应同时包含「另存为」与「docx」（≈“老版 .doc（Word 97-2003）暂不支持，请用 Word/WPS 打开后另存为 .docx 再转换”） | includes ×2 | 🔴 红（**t4 新增·先红**：实测 error='无法识别的文件类型'——无「另存为」/「docx」；sniff 对 OLE2 判 unknown(binary)） |
-| O3 | OLE2 通用口径（第五轮审查报告 §1.6，用户 2026-09-08 确认 B+C 批·**口径更新**）：OLE2 + 命名 `book.xls` → 错误含「另存为」与「.xls」（OLE2 是 .doc/.xls/.ppt/加密 Office 公共容器——不得误导为「老版 .doc…另存 .docx」） | includes ×2 | 🔴 红（**t10 新增·先红**：实测 error='老版 .doc（Word 97-2003）暂不支持，请用 Word/WPS 打开后另存为 .docx 再转换'——含「另存为」但无「.xls」（book.xls 被提示另存为 .docx = 误导）；修复方向=通用文案（报告 §1.6）） |
-| E5（E 组追加） | OLE2 魔数 `D0CF11E0A1B11AE1` 不得判回 text（允许 unknown/doc——机制不绑定） | allowedTypes + notType | 🟢 绿（t4 新增·登记：实测 type='unknown'/detail='binary'——二进制启发式已兜住；守护「乱码成功」回归；**t10 口径补充**：允许集合加入 'ole2'（报告 §1.6 通用类型名路径——实现机制不绑定，已确认 B+C 批）） |
+| O3 | OLE2 通用口径（2026-09-08 口径更新）：OLE2 + 命名 `book.xls` → 错误含「另存为」与「.xls」（OLE2 是 .doc/.xls/.ppt/加密 Office 公共容器——不得误导为「老版 .doc…另存 .docx」） | includes ×2 | 🔴 红（**t10 新增·先红**：实测 error='老版 .doc（Word 97-2003）暂不支持，请用 Word/WPS 打开后另存为 .docx 再转换'——含「另存为」但无「.xls」（book.xls 被提示另存为 .docx = 误导）；修复方向=通用文案） |
+| E5（E 组追加） | OLE2 魔数 `D0CF11E0A1B11AE1` 不得判回 text（允许 unknown/doc——机制不绑定） | allowedTypes + notType | 🟢 绿（t4 新增·登记：实测 type='unknown'/detail='binary'——二进制启发式已兜住；守护「乱码成功」回归；**t10 口径补充**：允许集合加入 'ole2'） |
 
-### 契约组 P — PDF 质量门与 OCR 失败兜底（第五轮审查报告 §1.2；P1 误杀 / P2 兜底；2026-09-08 契约先红 t7）
+### 契约组 P — PDF 质量门与 OCR 失败兜底（P1 误杀 / P2 兜底；2026-09-08 契约先红）
 
 样例：`sample-symbols.pdf`（613 B / SHA `3432DDE2…`——文本层完全有效、纯 ASCII 符号 `~^&*+={}<>|/@#$`×2（26 字符 >10）；当前 textQualityRatio 的 GOOD 集不含符号 → 有效占比 0 → **误触发 OCR** → file:// 下整篇失败）；`sample-lowtext.pdf`（652 B / SHA `0F714EB0…`——Type1 `/Encoding /Differences[ 80 /uniE050 ]` → pdf.js 抽取 **U+E050×8**（私用区 E000-F8FF = 任何质量门（含报告修复方向「只把私用区/替换符/控制符记 garbage」）都判 garbage → 必走 OCR 分支）——「OCR 引擎不可用时保留文本层」的确定性复现场景）。
 
@@ -285,7 +287,7 @@ v1 范围不含 .doc（确认红线 6 = PDF/DOCX/XLSX/图片/TXT·HTML 5 类）�
 | P-0 | 两样例存在且与 manifest 字节级一致 | 静态（字节锁） | 🟢 绿（t7 生成登记；`sample-symbols.pdf` 613 B / `3432DDE2…`；`sample-lowtext.pdf` 652 B / `0F714EB0…`） |
 | P1 | 纯符号文本层不得走 OCR：convert 成功 + backend=`pdfjs` + warnings 无「OCR」+ 符号原文保留 | 状态 + includes | 🔴 红（**t7 新增·先红**：实测 backend=**tesseract**、warning「书中有 1 页无有效文本层，已用 OCR 识别」、输出为 OCR 乱码（`AE +={(}<>|@…`）——纯符号文本层被质量门误判 garbage → OCR 误杀；修复方向=判类改 Unicode 属性/私用区+替换符+控制符记 garbage（报告 §1.2）） |
 | P2 | OCR 引擎不可用兜底：file:// 页面（getOcrWorker 同步 throw）下 convert(sample-lowtext.pdf) 成功 + 文本层原文保留（U+E050）+ warnings 含「保留原文本层」 | error=undefined + 计数 + includes | 🔴 红（**t7 新增·先红**：实测（file:// 宿主页面）error='转换失败：file:// 直接打开时 OCR 不可用……'、markdown 空、warnings=[]——ocrPageToText 未捕获 getOcrWorker throw → 整篇失败；修复方向=每页 OCR try/catch 失败保留文本层 + warning（报告 §1.2）） |
-### 契约组 Q — 预览截断 1MB + 单文件内嵌上限 20MB 自动切 zip（第六轮审查报告 §2.4 + B 组预览项；2026-09-08 约定 T-7；契约先红）
+### 契约组 Q — 预览截断 1MB + 单文件内嵌上限 20MB 自动切 zip（2026-09-08 约定 T-7；契约先红）
 
 口径（约定 T-7）：① **预览截断 1MB**——textarea 只渲染前 1,048,576 字符 + 尾部提示行「（预览已截断，完整内容请复制/下载）」，**不加「查看完整」按钮**；复制/下载仍为完整内容（预览与导出分离，沿用 I 组③）。② **单文件内嵌上限 20MB**——assets 总字节 > 20MB → 「下载 .md（图片内嵌）」**自动改用 zip 下载**（.md + assets 成对）+ 状态提示含「超过内嵌上限」。
 
@@ -298,7 +300,7 @@ v1 范围不含 .doc（确认红线 6 = PDF/DOCX/XLSX/图片/TXT·HTML 5 类）�
 | Q3 | 内嵌上限默认口径：`window.__doc2md.embedMaxBytes === 20 * 1024 * 1024` | 严格相等 | 🔴 红（**先红**：页面无 `embedMaxBytes` 挂钩） |
 | Q4 | 超限自动切 zip：上限调至 1000 B → 单文件导出产物 `.zip`（md + 2 assets 成对）+ 状态提示含「超过内嵌上限」 | 后缀 + readZip + includes | 🔴 红（**先红**：当前无上限判定，产物恒为 .md 内嵌） |
 
-### 契约组 G6 — xlsx rels Target `../` 相对路径（第七轮审查报告 §2.2；2026-09-09 契约先红）
+### 契约组 G6 — xlsx rels Target `../` 相对路径（2026-09-09 契约先红）
 
 口径：OOXML 的 rels Target 以 `xl/` 为基准，允许 `../worksheets/sheet1.xml` 这类相对形态（第三方工具会多带一层 `../`）。实现须先归一化 `./`、`../` 段再按 `xl/` 补全，使自解析路径（流式/日期/截断精度）对该形态同样可用；仍命不中 zip 条目时才回退库路径。
 
@@ -473,7 +475,7 @@ v1 范围不含 .doc（确认红线 6 = PDF/DOCX/XLSX/图片/TXT·HTML 5 类）�
 | U8 | **文档级等宽判据（F1 回归守护）**：单页 `letters = 0` 的注释专用字体子集仍须进围栏 | 等宽字体统计 = **全篇**口径（非按页） | 🟢 绿（**先红后绿已验证**：暂存修复后 ✖ 且能复现裸露原文 → 恢复后 ✔） |
 | U9 | **P1 缩放感知**（`sample-scale-td.pdf`，2026-09-16 补）：`Tm` 缩放 0.05 + **逐字 `TD` 推进**（真机 WPS 形态，同一视觉行两个文本对象）→ 行内顺序**不得交错** | **去空白后**：含 `ONETWO`（书写顺序拼接）、**不得**出现旧交错序 `OTNWEO`；且 `SECONDLINE` 在 `THIRDLINE` 之前 | 🟢 绿（**先红实测** `tests 11 / pass 9 / fail 2`：实际输出 `OSTNEHWECIOORNDDLLIINNEE`；实现 `9b6e9c7` 后 11/11） |
 
-**先红 / 实测证据（指向权威源，不逐条重述）**：A1–A4 的成因与真实语料实测见 `docs/DEV-NOTES.md` 2026-09-14「v0.1.4 缺陷批 · 提交 A」节；
+**先红 / 实测说明**：A1–A4 的 PDF 算子机制见 `src/pdf.js` 注释与 `tests/gen-samples.mjs` 的 `V014_PDF_STREAMS`；
 用例涵盖文本层中孤立符号的提取与保护。
 
 ### 契约组 V — v0.1.4 批 3：嗅探前缀/`%PDF` 误判 + 大写 `META` + docx alt（2026-09-14；契约先红）
@@ -494,16 +496,16 @@ C1 docx 图片 alt 取 `descr`；T3-1 = 脏数字实体登记闭环（V6 + 三�
 | V5-1 | WHATWG C1 映射表 27 项（表驱动逐条） | `&#<0x80–0x9F 已映射码点>;` → 规范映射字符 | 🟢 绿（2026-09-14 captain 实跑 + 2026-09-15 全量复跑；`htmlToMarkdown` 的 `DOMParser` 实现 WHATWG 数字字符引用结束状态） |
 | V5-2 | 未映射 5 项（0x81/8D/8F/90/9D） | 保留对应 C1 码位 | 🟢 绿（同上：未映射码位保留，不吞字） |
 | V6-1 | 数字为 0 / 孤立代理 / 越界（`&#0;` / `&#xD800;` / `&#x110000;`） | `U+FFFD`（WHATWG 数字字符引用结束状态） | 🟢 绿（2026-09-14 captain 实跑 + 2026-09-15 全量复跑；T3-1 锚点） |
-| V6-2 | 输入流 `U+0000`（**现状锁**） | 当前**被丢弃**（`A` + U+0000 + `B` → `AB`）；规范要求 `U+FFFD` | 🟢 现状锁（2026-09-14 captain 实跑真值 = `AB`）；规范偏差 **low** 已登记（§7 ④a），待确认，**本批不修** |
-| V6-3 | `&#x;`（缺失位数）（**现状锁**） | 当前输出 `U+FFFD`（`A` + `&#x;` + `B` → `A` + U+FFFD + `B`）；规范要求原文回填字面 `&#x;` | 🟢 现状锁（2026-09-14 captain 实跑真值 = `A` + U+FFFD + `B`）；规范偏差 **low** 已登记（§7 ④b），待确认，**本批不修** |
+| V6-2 | 输入流 `U+0000`（**现状锁**） | 当前**被丢弃**（`A` + U+0000 + `B` → `AB`）；规范要求 `U+FFFD` | 🟢 现状锁（2026-09-14 实跑真值 = `AB`）；低优先级规范偏差已登记，**本批不修** |
+| V6-3 | `&#x;`（缺失位数）（**现状锁**） | 当前输出 `U+FFFD`（`A` + `&#x;` + `B` → `A` + U+FFFD + `B`）；规范要求原文回填字面 `&#x;` | 🟢 现状锁（2026-09-14 实跑真值 = `A` + U+FFFD + `B`）；低优先级规范偏差已登记，**本批不修** |
 
 **范围说明**：① V1/V2 不绑定实现路径（结构校验写法自由），只锁「负例判 text、正例仍判 image/pdf」；
 ② V3 只要求大写标签/属性命中（不要求扩展 charset 表）；③ V5/V6 走 `htmlToMarkdown`（HTML 引用路径 =
-`DOMParser`）——docx/xlsx 自解析路径的实体语义另由 V6-3 注释与 T3 登记说明，不在本批断言内；
-④ V1–V4 的**先红**由本机离线（`node` 直跑 `src/sniff.js` / `decodeText`）与样例静态推导登记；V5/V6 由 captain **2026-09-14 统一实跑**。
+`DOMParser`）——docx/xlsx 自解析路径的实体语义另由 V6-3 注释说明，不在本批断言内；
+④ V1–V4 的**先红**由本机离线（`node` 直跑 `src/sniff.js` / `decodeText`）与样例静态推导登记；V5/V6 于 **2026-09-14 统一实跑**。
 **批 3 已实现（提交 B `fc6cfa8`）→ 本组现为全绿**：V0 / V1-1 / V1-2 / V2-1 / V2-2 / V3 / V4 / V5-1 / V5-2 / V6-1 全 ✔
 （2026-09-15 全量复跑实测：**233 tests / 231 pass / 0 fail / 2 skip**——2 处 skip 为不入库的第三方样例 real-cid-paper 相关组）；
-V6-2 / V6-3 按实测真值收敛为**现状锁 + 规范偏差登记**（见 §7 ④），**非缺陷**。
+V6-2 / V6-3 按实测真值收敛为**现状锁 + 规范偏差登记**，**非缺陷**。
 
 ### 契约组 W — OCR 输入质量：预缩放 / 版面模式 / 质量信号（v0.1.6，2026-09-15 真机 4 张样张实测驱动；契约先红）
 
@@ -526,7 +528,7 @@ V6-2 / V6-3 按实测真值收敛为**现状锁 + 规范偏差登记**（见 §7
 
 **先红 → 后绿**：**先红** = 只跑组 W → `tests 7 / pass 3 / fail 4`（W1/W2/W4 + 组壳红；W3/W5/W6 按设计保持绿）；**后绿** = 全量 **240 tests / 238 pass / 0 fail / 2 skip**，产物 `119,699 B` / SHA `3D044AA0…4DB0`（blob `4adb0c82…`）。
 **连带修正**：组 R 的 R3 假 worker 需补 `setParameters` 空实现（**测试桩随接口升级，R3 断言期望值一字未动**）。
-**未进快契约（登记）**：真 OCR 的端到端**效果**不入快契约（保确定性与时长 ~51s）——本批口径由 4 张真机样张的**离线网格证据**支撑（证据链目录），契约组只锁「配置 + 行为契约」；端到端由 Linux 侧独立验收覆盖。
+**未进快契约（登记）**：真 OCR 的端到端**效果**不入快契约（保确定性与时长 ~51s）——契约组只锁「配置 + 行为契约」，端到端由离线验证与独立验收覆盖。
 
 ### 契约组 X — OCR 方向重试（v0.1.7，2026-09-15 产品路径实测驱动；契约先红）
 
@@ -564,7 +566,7 @@ V6-2 / V6-3 按实测真值收敛为**现状锁 + 规范偏差登记**（见 §7
 | **Y1** | 四档 md **字节 + SHA256** = 冻结基线（D1：产物逐字节不变） | **先绿守卫** | ✅ **绿**（小档基线 2026-09-18 沿用；**大档 2026-09-19 重冻**，见下「口径变更登记」） |
 | **Y2** | `meta.scan.bytes ≤ 8 MB` 且两档差 ≤ 10%（D2，证明"与规模无关"） | **先红** | ✅ **绿**（2026-09-19 流式化落地；实测两档 `802,816 B`（Node）· 浏览器 3-big `851,968 B`，**差 0%**） |
 | **Y3** | 25 万 / 43.6 万两档 `convert < 5000 ms`（D3） | **先红** | ✅ **绿**（2026-09-19 实测：浏览器 3-big **441–535 ms**、Node 44–85 ms；旧值 55–99 s） |
-| **Y4** | 负对照：切回旧实现后 Y2/Y3 必红，随后完整还原 | 手工 | 已并入 **Linux 独立验收单**（做法见 §7） |
+| **Y4** | 负对照：切回旧实现后 Y2/Y3 必红，随后完整还原 | 手工 | 手工负对照（在隔离环境回退流式实现并复跑 `npm run test:fixtures` 验证 Y2/Y3 必红） |
 
 **冻结基线（2026-09-20 卡 007 再冻：三档变、一档不变）**：
 `1-small` **61,990 B** / `0B48F22474116D5CEFC2D8A615D49C013DB0722F19794AB1409BC0555D8950EE` ·
@@ -891,12 +893,12 @@ Z6-11 冻结深夜天青 V 的 monochrome XML、五档前景 PNG 与两份启动
 
 | 文件 | 类别 | 用途（契约组） | 验证规模（生成器实测） | 登记规则 |
 |---|---|---|---|---|
-| `sample-shuffle-sheets.xlsx` | XLSX（合成） | 契约组 G3——sheet 名与内容错位（workbook 顺序 First→rId1/Second→rId2；rels **反指** rId1→sheet2.xml(BBB)、rId2→sheet1.xml(AAA)——Excel 拖动重排/删表形态；第五轮审查报告 §1.1） | 2,234 B / SHA `6A8C74C3…`；zip 合法，workbook.xml 2×`<sheet>`，rels 映射反指，sheet1/2.xml + sharedStrings 齐 | 字节锁（manifest）；确定性生成（生成而非人工）；新名不动既有 sample.* |
-| `sample-symbols.pdf` | PDF（合成） | 契约组 P1——纯 ASCII 符号文本层（`~^&*+={}<>|/@#$`×2，26 字符 >10；质量门误杀场景——第五轮审查报告 §1.2） | 613 B / SHA `3432DDE2…`；%PDF-1.4 合法，Type1 Helvetica 单 run 文本层 | 字节锁（manifest）；纯拉丁单字节（T-2 口径）；确定性生成 |
-| `sample-lowtext.pdf` | PDF（合成） | 契约组 P2——私用区 U+E050×8 文本层（Type1 `/Encoding /Differences[ 80 /uniE050 ]` → pdf.js 抽取 U+E050——任何质量门都判 garbage → 必走 OCR 分支；OCR 不可用兜底确定性复现——第五轮审查报告 §1.2） | 652 B / SHA `0F714EB0…`；%PDF-1.4 合法；文本层抽取已验证（pdf.js getTextContent → U+E050×8，宿主浏览器实证） | 字节锁（manifest）；确定性生成 |
-| `sample-truncated.txt` | TXT（合成） | 契约组 F7——UTF-8 末尾截断一字节（'你好世界，这是一个测试文档。' 42 B → 41 B；FFFD 过度触发——第五轮审查报告 §1.4） | 41 B / SHA `DBEFD79D…`；UTF-8 合法至结尾残序列（E3 80），正文 13 字完好 | 字节锁（manifest）；确定性生成 |
-| `sample-corrupt-xlsx.xlsx` | XLSX（损坏构造） | 契约组 G4-1——EOCD 中央目录 localOff=0x7FFFFF00 越界（zipEntry 无边界校验 → DataView/typed array 裸异常——第五轮审查报告 §1.5） | 113 B / SHA `54F22ECC…`；PK\x03 本地头（名 'xl/workbook.xml' 供 sniff 判 xlsx）+ CD 条目 + EOCD（count=1） | 字节锁（manifest）；确定性构造（非 zip 打包——纯结构字节） |
-| `sample-numfmt-date.xlsx` | XLSX（合成） | 契约组 G5——numFmt=14 序列号日期（45123=2023-07-16 / 45292.75=2024-01-01T18:00；styles.xml cellXfs 映射——第六轮审查报告 §2.3） | 2,260 B / SHA `05565B56…`；zip 合法，styles.xml 含 cellXfs `numFmtId="14"`，sheet1.xml 含 45123/45292.75 数值单元格（s="0"） | 字节锁（manifest）；确定性生成（生成而非人工） |
+| `sample-shuffle-sheets.xlsx` | XLSX（合成） | 契约组 G3——sheet 名与内容错位（workbook 顺序 First→rId1/Second→rId2；rels **反指** rId1→sheet2.xml(BBB)、rId2→sheet1.xml(AAA)——Excel 拖动重排/删表形态） | 2,234 B / SHA `6A8C74C3…`；zip 合法，workbook.xml 2×`<sheet>`，rels 映射反指，sheet1/2.xml + sharedStrings 齐 | 字节锁（manifest）；确定性生成（生成而非人工）；新名不动既有 sample.* |
+| `sample-symbols.pdf` | PDF（合成） | 契约组 P1——纯 ASCII 符号文本层（`~^&*+={}<>|/@#$`×2，26 字符 >10；质量门误杀场景） | 613 B / SHA `3432DDE2…`；%PDF-1.4 合法，Type1 Helvetica 单 run 文本层 | 字节锁（manifest）；纯拉丁单字节（T-2 口径）；确定性生成 |
+| `sample-lowtext.pdf` | PDF（合成） | 契约组 P2——私用区 U+E050×8 文本层（Type1 `/Encoding /Differences[ 80 /uniE050 ]` → pdf.js 抽取 U+E050——任何质量门都判 garbage → 必走 OCR 分支；OCR 不可用兜底确定性复现） | 652 B / SHA `0F714EB0…`；%PDF-1.4 合法；文本层抽取已验证（pdf.js getTextContent → U+E050×8，宿主浏览器实证） | 字节锁（manifest）；确定性生成 |
+| `sample-truncated.txt` | TXT（合成） | 契约组 F7——UTF-8 末尾截断一字节（'你好世界，这是一个测试文档。' 42 B → 41 B；FFFD 过度触发） | 41 B / SHA `DBEFD79D…`；UTF-8 合法至结尾残序列（E3 80），正文 13 字完好 | 字节锁（manifest）；确定性生成 |
+| `sample-corrupt-xlsx.xlsx` | XLSX（损坏构造） | 契约组 G4-1——EOCD 中央目录 localOff=0x7FFFFF00 越界（zipEntry 无边界校验 → DataView/typed array 裸异常） | 113 B / SHA `54F22ECC…`；PK\x03 本地头（名 'xl/workbook.xml' 供 sniff 判 xlsx）+ CD 条目 + EOCD（count=1） | 字节锁（manifest）；确定性构造（非 zip 打包——纯结构字节） |
+| `sample-numfmt-date.xlsx` | XLSX（合成） | 契约组 G5——numFmt=14 序列号日期（45123=2023-07-16 / 45292.75=2024-01-01T18:00；styles.xml cellXfs 映射） | 2,260 B / SHA `05565B56…`；zip 合法，styles.xml 含 cellXfs `numFmtId="14"`，sheet1.xml 含 45123/45292.75 数值单元格（s="0"） | 字节锁（manifest）；确定性生成（生成而非人工） |
 
 ### v0.1.4 缺陷批样例（契约组 U；2026-09-14 真机实测驱动，合成·确定性·进 manifest 字节锁）
 
@@ -914,7 +916,7 @@ Z6-11 冻结深夜天青 V 的 monochrome XML、五档前景 PNG 与两份启动
 > 的 `setTextMatrix` **一律 d = −1**（1324 个/首样本页），阅读顺序（内容流顺序）对应 **cy 递增**，行切换一律
 > `moveText`（Td，0 次 `nextLine`）；而既有 `sample-spacing.pdf` 是 d = +1（cy 递减）——两者行序方向相反，
 > 即 A1 根因（判决口径 = 按 Tm 的 d 符号统一方向）。`TL`/`T*` 在真实样例中未出现，故 A2 的符号口径由
-> 合成样例 + PDF 规范共同约束（见 `src/pdf.js` 注释与 docs/DEV-NOTES.md 2026-09-14 节）。
+> 合成样例 + PDF 规范共同约束（见 `src/pdf.js` 注释与 `tests/gen-samples.mjs`）。
 
 ### v0.1.4 批 3 契约组 V 样例（2026-09-14，合成·确定性·进 manifest 字节锁）
 
@@ -974,7 +976,7 @@ npm run test:contract
 npm run test:fixtures
 ```
 
-日常入口跳过组 Y。大文件入口需要本地四档夹具。缺少外部 PDF 样例时，B5 和 C2 按约定跳过。定向运行可用 `--test-name-pattern`，请核对实际运行与跳过的用例。
+日常入口跳过组 Y。大文件入口需要本地四档夹具（默认读取 `.local/big-fixtures`，可通过 `DOC2MD_BIG_FIXTURES` 环境变量覆盖，显式参数优先）。缺少外部 PDF 样例时，B5 和 C2 按约定跳过。定向运行可用 `--test-name-pattern`，请核对实际运行与跳过的用例。
 
 ## 6. 行为约定与历史变更
 
@@ -987,13 +989,13 @@ npm run test:fixtures
 | T-5 | docx 保留 GFM 表格 | 已确认（2026-09-04）：docx 转换保留 GFM 表格，路径 = **mammoth→HTML→复用 HTML→MD 转换器** | 已落地为 C6 断言（docx 用例附加）：表格行 ≥2 + `| --- |` 分隔行 + 表头单元格文本「项目」「状态」；样例 sample.docx 已含 2×2 中文表格（无需改样例）；先红后绿：B 线 t10 按此路径实现后转绿 |
 | T-6 | H2 白名单口径（2026-09-05 约定，t10 发现 esbuild 常量折叠） | 已确认：断言语义改为「index.html 中 **fetchable 外域 URL ⊆ 白名单**」——白名单登记**解析性命名空间标识符**（域名级：`schemas.openxmlformats.org`、`www.w3.org`；理由注释：xmlns/DTD/schemaLocation 声明符，非网络请求、从不出现在 fetch/URL 构造）；运行时零外发由 C4（请求监听）兜底 | **已落地**（t11）：H2 改为域名级白名单判定（`H_URL_WHITELIST_HOSTS`）+ fetchable 语义注释；eee7ca1 构建产物实测复绿。**口径变更记录**：t10 发现 t6 的拆串（`'http'+'://schemas…'`）被 esbuild 常量折叠回完整 URL 字面量——语义未变（仍非网络请求），仅源码形态变化 → 白名单定版（域名级）；新增白名单域名须先在此确认 |
 | T-8 | **H2 口径收窄：只豁免 `<a href>`**（2026-10-18 约定「选 1」；起因 = 卡 056 门面三 Tab 的设置页外链） | 已确认：H2 的判定对象从「index.html 中**全部** URL 字面量」收窄为「**可被自动请求的** URL 字面量」—— `<a href="https://…">` 是**用户主动点击的导航**（浏览器不预取、页面不自动请求），实现上先剥离锚点 href 再扫；同一 URL 若出现在 href 之外（fetch / import / src / 普通字符串）**照样判违约**。⛔ **不是放宽**：白名单域名集**一个没加**；零外发仍由 C4（运行时请求监听）与 sw.js 同源门兜底 | H2 换成新实现（剥离 → 扫描）；本表加本行；H 组标题与 H2 行同步改写 |
-| T-7 | 导出/预览护栏阈值（2026-09-08 约定，第六轮审查 §2.4 + B 组预览项） | 已确认：① 单文件内嵌上限 **20MB**——超限**自动切 zip 下载**（不报错、不静默）；② 预览截断 **1MB** + 固定提示文案「（预览已截断，完整内容请复制/下载）」，**不加「查看完整」按钮**（复制/下载仍为完整内容） | 落地为契约组 Q；上限经 `window.__doc2md.embedMaxBytes` 读写（测试调低上限验证超限分支，默认值 20MB 由 Q3 锁）；预览提示文案与阈值同属断言，调整即改口径 |
+| T-7 | 导出/预览护栏阈值（2026-09-08 约定） | 已确认：① 单文件内嵌上限 **20MB**——超限**自动切 zip 下载**（不报错、不静默）；② 预览截断 **1MB** + 固定提示文案「（预览已截断，完整内容请复制/下载）」，**不加「查看完整」按钮**（复制/下载仍为完整内容） | 落地为契约组 Q；上限经 `window.__doc2md.embedMaxBytes` 读写（测试调低上限验证超限分支，默认值 20MB 由 Q3 锁）；预览提示文案与阈值同属断言，调整即改口径 |
 
 ## 7. 大文件与交互测试
 
 ### 契约组 Y
 
-使用 `DOC2MD_BIG_FIXTURES` 指定样例目录。运行 `npm run test:fixtures`，核对组壳与 Y1–Y3 的实际结果及输出、扫描量和耗时。日常命令通过不能证明本组通过。
+使用 `DOC2MD_BIG_FIXTURES` 指定样例目录（未设置时默认查找 `.local/big-fixtures`；`tools/measure-xlsx-peak.mjs` 支持 `--fixtures <dir>`，显式参数优先于环境变量和默认目录）。运行 `npm run test:fixtures`，核对组壳与 Y1–Y3 的实际结果及输出、扫描量和耗时。日常命令通过不能证明本组通过。
 
 - **实现口径**：**够 `XLSX_ROW_LIMIT`(1000) 行即停**（工作表 XML 逐块解压、边解边停）+ `sharedStrings` **只解到被引用的 `maxS`**；`meta.scan = { bytes, rows }` **只进 meta**，**绝不写进用户下载的 `.md`**（2026-09-18 约定 ④）。
 
@@ -1027,7 +1029,7 @@ npm run test:fixtures
 > 与 B 组字节锁流程解耦，改动面最小（只加断言与文档）。
 > 基线（登记时实测）：`c8d42ad`（工作树干净）。红绿：D1×4/D2×6/E1/E2 = 🔴；E3/E4 = 🟢。
 
-### D1 — 行内拼接（审查报告 §1.1；4 例）
+### D1 — 行内拼接（4 例）
 
 | 编号 | 输入 HTML | 期望输出 | 要点 |
 |---|---|---|---|
@@ -1038,7 +1040,7 @@ npm run test:fixtures
 | d1-5 | `<p>foo<span>bar</span>baz</p>` | `foobarbaz` | **第六轮 §1.2（t13 新增·先红）**：行内 span 拆分拉丁词——「前后可见字符均 [A-Za-z0-9] 就补空格」凭空造空格；原文无空格保持贴靠 |
 | d1-6 | `<p>IP<sub>v6</sub>地址</p>` | `IPv6地址` | **第六轮 §1.2（t13 新增·先红）**：行内 sub 拆词同根因（`IP v6地址` → 应为 `IPv6地址`） |
 
-### D2 — 结构（审查报告 §1.2；6 例）
+### D2 — 结构（6 例）
 
 | 编号 | 输入 HTML | 期望输出 | 要点 |
 |---|---|---|---|
@@ -1105,7 +1107,7 @@ line2
 ```
 ```
 
-### E — sniff（审查报告 §1.3；4 例）
+### E — sniff（4 例）
 
 | 编号 | 输入字节 | 期望 | 要点 |
 |---|---|---|---|
@@ -1116,7 +1118,7 @@ line2
 
 > **口径说明（登记时定稿，归属 §6 约定之外的细则）**：
 > 1. **嵌套缩进宽度**（d2-1）：每层缩进 = 父级标记宽度（`1. `=3 空格、`- `=2 空格）——CommonMark 嵌套列表最小缩进规则，GFM 渲染一致；深层混合列表若实现需要不同规则 → 走确认。
-> 2. **单元格 `<br>`**（d2-3）：按空格处理（审查报告 §1.2 建议 #2），快照即「`**重点** A B`」。
+> 2. **单元格 `<br>`**（d2-3）：按空格处理，快照即「`**重点** A B`」。
 > 3. **引用段间空行**（d2-4）：以裸 `>` 行标记（单一引用块内多段落，「逐行 `> `」口径）。
 > 4. **标题 `<br>`**（d2-6）：字面 `<br>` 保留（GFM 在标题内渲染为换行，语义等价「软换行保留」）。
 > 5. **E3 的 zip/unknown 定版**：本表允许两者（核心断言 = 不得判回 text）；实现定版后回填精确期望。
@@ -1270,13 +1272,13 @@ line2
 | 094-A5/A6 | 1.0×/1.5×/2.0× 三档与宽字体（渲染宽度 ≥+10%）下，`navLabel`/`appbarTitle`/`rowName`/`meta`/`preview`/`seg`/`row` 7 探针 `clipX`/`clipY` 全为 `false`，`.row-name` 列宽 ≥ 40px，1.0× `.seg-btn` 高度保持 48px；负例将 `.meta` 退回 `nowrap + min-width: auto` 在 1.5× 下必触发 `clipX=true`。 |
 | 094-A7 | 320×640 视口下转换（空态/结果态）、文件、设置、阅读器五场景 `documentElement.scrollWidth <= 320`（无整页横向滚动）。 |
 
-### 卡 095 UI 收尾：验证面四项、Splash 专用资源与图标回滚 v8（`B063` + `B064` + `A11` + `A0`）
+### 卡 095 UI 收尾：验证面四项、Splash 专用资源与图标回滚 v8（`B063` + `B064` + `A11`）
 
-覆盖 A0（`docs/DEV-NOTES.md` 时效横幅 + 4 个结论块时点标注 + 收录规则纯增）、A11（桌面图标五档与 monochrome 采用深夜天青 V，恢复 5 档 `ic_launcher_background.png`、`@mipmap/ic_launcher_background` 与 `#FFFFFF` 原值；v9 候选留档不采用）、A2/A3（B063+B064 浅色 288dp 专用矢量 `drawable/ic_splash_mark.xml` `#2F5EA8` on `#FFFFFF` 6.39:1 与深色原生 288dp@xxxhdpi `drawable-night-nodpi/ic_splash_mark.png` 1152×1152 `#FFFFFF` on `#0F1115` 18.90:1，规避 vivo StartingWindow 矢量反色并消除 108dp 栅格 2.67× 放大）、A4（全量 icon-only 控件 `aria-label`、复选/开关态与 `role="status"` + 删属性负例）、A5（360×800 / 800×360 / 673×841 零横滚、零重叠、底栏不遮末项）、A6（200 条历史记录完整渲染与往返滚动无报错无塌陷）、A7（键盘避让与 `scroll-padding-bottom` 焦点防遮挡）及 A10（Z6-11 过户负例与回滚成对验证）。
+覆盖 A11（桌面图标五档与 monochrome 采用深夜天青 V，恢复 5 档 `ic_launcher_background.png`、`@mipmap/ic_launcher_background` 与 `#FFFFFF` 原值；v9 候选留档不采用）、A2/A3（B063+B064 浅色 288dp 专用矢量 `drawable/ic_splash_mark.xml` `#2F5EA8` on `#FFFFFF` 6.39:1 与深色原生 288dp@xxxhdpi `drawable-night-nodpi/ic_splash_mark.png` 1152×1152 `#FFFFFF` on `#0F1115` 18.90:1，规避 vivo StartingWindow 矢量反色并消除 108dp 栅格 2.67× 放大）、A4（全量 icon-only 控件 `aria-label`、复选/开关态与 `role="status"` + 删属性负例）、A5（360×800 / 800×360 / 673×841 零横滚、零重叠、底栏不遮末项）、A6（200 条历史记录完整渲染与往返滚动无报错无塌陷）、A7（键盘避让与 `scroll-padding-bottom` 焦点防遮挡）及 A10（Z6-11 过户负例与回滚成对验证）。原 A0 针对 `docs/DEV-NOTES.md` 固定日期/文案/30 行历史数字的文档形态锁已退役，现况数字防漂移改由 `docs/BASELINE.json`、生成器与 `tools/baseline-check.mjs` 承担。
 
 | 编号 | 断言 |
 |---|---|
-| 095-A11/A2/A3/A10 | `values/ic_launcher_background.xml === '#FFFFFF'`，两份 `mipmap-anydpi-v26/*.xml` 引用 `@mipmap/ic_launcher_background` / `@mipmap/ic_launcher_foreground` / `@drawable/ic_launcher_monochrome`，5 档 `ic_launcher_background.png` 完整恢复，xxxhdpi 前景与 monochrome SHA256 精确匹配深夜天青 V 冻结值且不残留 v9 指纹；浅色 `drawable/ic_splash_mark.xml` 为 288dp 矢量（首色 12.02:1 ≥3:1）、深色 `drawable-night-nodpi/ic_splash_mark.png` 为 1152×1152 原生 288dp PNG（18.90:1 ≥4.5:1）；A10 负例禁止退回 `@mipmap/ic_launcher_foreground`；A0 校验 `docs/DEV-NOTES.md` 时效横幅、4 个结论块时点标注与历史门禁数未删。 |
+| 095-A11/A2/A3/A10 | `values/ic_launcher_background.xml === '#FFFFFF'`，两份 `mipmap-anydpi-v26/*.xml` 引用 `@mipmap/ic_launcher_background` / `@mipmap/ic_launcher_foreground` / `@drawable/ic_launcher_monochrome`，5 档 `ic_launcher_background.png` 完整恢复，xxxhdpi 前景与 monochrome SHA256 精确匹配深夜天青 V 冻结值且不残留 v9 指纹；浅色 `drawable/ic_splash_mark.xml` 为 288dp 矢量（首色 12.02:1 ≥3:1）、深色 `drawable-night-nodpi/ic_splash_mark.png` 为 1152×1152 原生 288dp PNG（18.90:1 ≥4.5:1）；A10 负例禁止退回 `@mipmap/ic_launcher_foreground`。 |
 | 095-A4 | 全量巡检 15 类 icon-only 控件（含 `#filesSearchBtn`/`#selectAll`/`.row-select`/`.row-menu-btn`/`#batchClose`/`.file-share`/`.row-action.icon-only`/`#hapticSwitch`/`#keepHistorySwitch`/搜索页与查看器按钮）均有非空 `aria-label`；复选框原生 `checked` 与开关 `role="switch"`/`aria-checked` 可读；`#status` 与 `#toast` 均带 `role="status"`；删掉 `#filesSearchBtn` 的 `aria-label` 负例必红。 |
 | 095-A5 | `360×800`、`800×360`（横屏）与 `673×841`（折叠展开）三视口下，转换/文件/设置/查看器四场景 `documentElement.scrollWidth <= innerWidth`、可见卡片/行/控件两两零重叠、滚到底时末个可点元素不被 `.navbar`/`#dropzone` 遮挡。 |
 | 095-A6 | 注入 200 条历史记录后完整渲染 200 行 `.file-row`，滚至底部再滚回顶部无 `pageerror`、首尾行高度 ≥60px 无塌陷。 |
@@ -1376,7 +1378,7 @@ B145 在 `src/ui/notice.js` 的 `copyText()` 中抽出 `flashCopiedButton()`，�
 | 108-2 | 360×800（DPR 4 / 1440×3200）打开全屏 `.md-viewer` 且底层 `#dropzone` 仍在 DOM 中，触发复制成功、保存成功、复制失败三种 Toast，均贴近 `.md-viewer-foot` 顶边（间隙 8–24px、不压 footer、不被底层 `#dropzone` 顶高）；关闭查看器后普通页面避让 `#dropzone`/`.navbar` 与 `#batchBar` 打开避让均不回归。 |
 | 108-3 | 混合成功与失败行进入全屏搜索：① 输入查询命中部分成功行与失败行，点 `#selectAllBtn` 只勾选可见成功行，失败行永不选，隐藏已选行不变；② 取消全选只取消可见成功行，隐藏已选行保留；③ 批量复制按全部已选成功行（含隐藏已选行）统计；④ 清空查询后 `#selectAll`（indeterminate）与全量已选一致；⑤ 仅命中失败行或 0 命中时点 `#selectAllBtn`/`#selectAll` 均不误选任何行。 |
 
-## 卡 114 转换完整性与 DOCX 图文保真
+### 卡 114 转换完整性与 DOCX 图文保真
 
 - B142-A1/A3 按 architecture §2 的类别表检查成功返回的 `meta.integrity`。完整为 `{status:'complete', issues:[]}`，部分成功为 `{status:'partial', issues:[{code,message,...}]}`，已知数量和位置随项提供。失败有 error、空 warnings、无 integrity。PDF 全跳失败，部分跳页与 OCR 不可用时保留文本层为降级。正常转换、样式近似、附件信息、性能回退不得误报。卡 103 仅增加 integrity 键。
 - B142-A2 用 360×800 单件结果验证默认可见提示、展开详情与可用操作，混合批次分别统计部分成功和失败。XLSX 的 count 是精确差额，流式截断仅报 atLeast 下界和 kept，保留截断首行注释。

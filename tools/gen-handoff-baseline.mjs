@@ -97,7 +97,7 @@ export function buildBlock(baseline) {
   for (const [name, v] of bytesOnly) {
     L.push(`>   - ${name}：**${thousands(v.bytes)} B**`)
   }
-  L.push('> - 📍 **本机口径与线上现状不在此块** ⇒ 见 `docs/BASELINE.json` 与 `docs/RELEASE-CHECKLIST.md` §3/§4（本块**不写它们的数字**）。')
+  L.push('> - 📍 **本机口径与线上现状不在此块** ⇒ 见 `docs/BASELINE.json` 与 `docs/RELEASE-CHECKLIST.md` §3（本块**不写它们的数字**）。')
 
   return L
 }

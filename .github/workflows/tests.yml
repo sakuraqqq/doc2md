@@ -82,7 +82,7 @@ jobs:
         if: always()
         env:
           PRIVACY_DENYLIST: ${{ secrets.PRIVACY_DENYLIST }}
-          EXTERNAL_PR: ${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.fork || github.actor == 'dependabot[bot]') }}
+          EXTERNAL_PR: ${{ github.event_name == 'pull_request' && ((github.event.pull_request.head.repo.full_name != null && github.event.pull_request.head.repo.full_name != '' && github.repository != '' && github.event.pull_request.head.repo.full_name != github.repository) || github.actor == 'dependabot[bot]') }}
         run: |
           set -euo pipefail
           BASE="${{ github.event.pull_request.base.sha || github.event.before }}"

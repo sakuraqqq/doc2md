@@ -4641,13 +4641,13 @@ test('契约组 Z：R9-1 批量失败隔离（读文件失败不得中断整批�
 //
 // ⚠️ **夹具不入库**（35.9 MB / 47.4 MB；同 real-cid-paper.pdf 先例，2026-09-10 拍板）：
 //    日常入口固定跳过本组。专用入口必须提供四档，缺任一档都无法验证完整基线。
-//    可用 DOC2MD_BIG_FIXTURES 指向本地样例目录。
+//    可用 DOC2MD_BIG_FIXTURES 指向本地样例目录（未设置时默认查找 .local/big-fixtures）。
 // ⚠️ **D4（内存）不在本组**：其指名口径 `performance.measureUserAgentSpecificMemory()` 需
 //    `crossOriginIsolated`（COOP/COEP 响应头），而 `tests/lib/server.mjs` 未开 ⇒ D4 按「修后再测」处理。
 // ⚠️ **Y1 基线为「本构建」产物**：含首行截断注释（L4c 形态①）。实测**跨环境确定**——
 //    手机侧旧构建产物 = 本基线**剥离首行注释后**逐字节相同（115 B 差，已完证）。
 // ---------------------------------------------------------------------------
-const Y_FIXTURES = process.env.DOC2MD_BIG_FIXTURES || nodePath.join(ROOT, '.私档', '传输-手机-20260918');
+const Y_FIXTURES = process.env.DOC2MD_BIG_FIXTURES || nodePath.join(ROOT, '.local', 'big-fixtures');
 const Y_SCAN_LIMIT = 8 * 1024 * 1024; // D2：解析量与 1000 行 × ~390 B × 20× 余量相称
 const Y_SCAN_SPREAD = 0.1; // D2：两档差 ≤ 10%
 const Y_CONVERT_MS = 5000; // D3：绝对耗时上界（与 8 MB 相称）
@@ -12912,7 +12912,7 @@ test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）',
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   };
 
-  await t.test('095-A11/A2/A3/A10 图标深夜天青 V、双主题 288dp Splash 对比度、A10 负例与 A0 守卫', () => {
+  await t.test('095-A11/A2/A3/A10 图标深夜天青 V、双主题 288dp Splash 对比度与 A10 负例', () => {
     // A11: 桌面图标采用深夜天青 V，恢复 5 档背景 PNG、@mipmap/ic_launcher_background 引用与 #FFFFFF 原值
     const bgColorXml = fs.readFileSync(nodePath.join(RES, 'values', 'ic_launcher_background.xml'), 'utf8');
     const bgHex = (bgColorXml.match(/name="ic_launcher_background">([^<]+)</) || [])[1]?.trim();
@@ -12956,15 +12956,6 @@ test('卡 095 UI 收尾：验证面与图标/Splash 资源（B063+B064+B069）',
     // A10 负例：Splash 不可退回旧 108dp 栅格引用
     assert.equal(/@mipmap\/ic_launcher_foreground</.test(lightStyles), false, 'A10 负例：浅色 Splash 不可退回 108dp 栅格');
     assert.equal(/@mipmap\/ic_launcher_foreground</.test(darkStyles), false, 'A10 负例：深色 Splash 不可退回 108dp 栅格');
-
-    // A0（docs/DEV-NOTES.md 漂移源治理）：时效横幅 + 4 个结论块时点标注 + 收录规则 + 历史数字未删
-    const devNotes = fs.readFileSync(nodePath.join(ROOT, 'docs', 'DEV-NOTES.md'), 'utf8');
-    const devLines = devNotes.split(/\r?\n/);
-    assert.ok(devNotes.includes('时效横幅（最后更新：2026-11-19'), 'A0-1：DEV-NOTES.md 缺顶部时效横幅');
-    assert.ok(devNotes.includes('不再写入会过期的现况数字'), 'A0-3：DEV-NOTES.md 收录规则缺禁写现况数字条');
-    assert.equal(devLines.filter((l) => /^> 以下为当时实测（\d{4}-\d{2}-\d{2}），非现况，引用前请现算$/.test(l)).length, 4, 'A0-2：4 个 ### 结论块均须带时点标注');
-    assert.equal(devLines.filter((l) => /\d+\/\d+\/\d+\/\d+/.test(l)).length, 30, 'A0-4：历史门禁数行不可删改（期望 30）');
-    assert.equal(devLines.filter((l) => /^### 结论/.test(l)).length, 4, 'A0-4：历史 ### 结论块数不可变（期望 4）');
   });
 
   const { chromium } = await import('playwright');

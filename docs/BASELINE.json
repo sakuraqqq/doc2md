@@ -30,33 +30,49 @@
     }
   },
   "released": {
-    "version": "0.3.0",
-    "tag": "v0.3.0",
-    "tag_sha": "3764f9da6d80576b8fb2dee0bdb64a3ea40c753a",
+    "version": "0.3.1",
+    "tag": "v0.3.1",
+    "tag_sha": "c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8",
     "index_html": {
       "bytes": 413527,
-      "sha256": "5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F"
+      "sha256": "96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158"
     },
     "measured": {
-      "at": "2026-12-16",
-      "source": "发行记录（docs/RELEASE.md v0.3.0 节）：PR #142 squash 3764f9da6d80576b8fb2dee0bdb64a3ea40c753a；tag v0.3.0 指向该提交（2026-12-16 重打纠正后）；index.html 413,527 B / 5137C09F…（tag blob 现算与仓库产物一致）。"
+      "at": "2026-12-23",
+      "source": "git rev-parse v0.3.1^{commit} = c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8；git show v0.3.1:index.html 实算 413,527 B / 96C58236…；gh release view v0.3.1 核实为正式 Release（publishedAt 2026-12-19T07:55:00Z，非草稿、非预发布），附件元数据 app-release.apk 为 20,176,512 B / 10F2D3D9…（平台元数据，未本地下载复算或验证签名）。详见 docs/RELEASE.md。"
     },
-    "scope": "已发布产物 = tag 指向提交的 index.html blob；守卫现算比对 tag_sha / 字节 / SHA256 三者（页脚串等长 ⇒ 字节数不变而哈希必变，一律以 SHA256 为准）"
+    "scope": "已发布产物 = tag 指向提交的 index.html blob；守卫现算比对 tag_sha / 字节 / SHA256 三者（页脚串等长 ⇒ 字节数不变而哈希必变，一律以 SHA256 为准）。"
   },
   "online": {
     "url": "https://sakuraqqq.github.io/doc2md/",
     "index_html": {
       "bytes": 413527,
-      "sha256": "5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F"
+      "sha256": "96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158"
     },
-    "source_commit": "3764f9da6d80576b8fb2dee0bdb64a3ea40c753a",
-    "consistency_note": "线上 == 发布物：2026-12-16 08:40:08 GMT Pages 部署完成（deploy-pages run 49755548098 success，tag v0.3.0 → 3764f9da），页脚 doc2md v0.3.0；verify-release-online 实测 413,527 B / 5137C09F… 逐字节一致。",
+    "source_commit": "c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8",
+    "consistency_note": "线上 == 发布物：2026-12-23 实测 node tools/verify-release-online.mjs --from-release-md 返回 0，线上原始字节 413,527 B / 96C58236…，页脚 doc2md v0.3.1，Last-Modified Sat, 19 Dec 2026 07:49:23 GMT，与 v0.3.1 标签提交 c4c4d6cdaa7e 逐字节一致。",
     "measured": {
-      "at": "2026-12-16",
-      "source": "2026-12-16 实测 node tools/verify-release-online.mjs --expect 5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F --expect-bytes 413527 ⇒ 绿；线上原始字节 413,527 B / 5137C09F…；页脚 doc2md v0.3.0；Last-Modified Wed, 16 Dec 2026 08:40:08 GMT；source_commit = PR #142 squash 3764f9da…（deploy-pages run 49755548098 success）。"
+      "at": "2026-12-23",
+      "source": "2026-12-23 实测 node tools/verify-release-online.mjs --from-release-md ⇒ 绿（exit 0）；线上原始字节 413,527 B / 96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158；页脚 doc2md v0.3.1；Last-Modified Sat, 19 Dec 2026 07:49:23 GMT；source_commit = v0.3.1 指向提交 c4c4d6cdaa7eb6353da9aa690fc0d260e1f376a8。"
     },
-    "scope": "线上现状（外部状态）：脚本不联网核对现状，只现算 source_commit 的 blob 以证明该数字来自真实提交；线上现状由 RELEASE-CHECKLIST §3/§4 人工核对。⚠️ 与 released 不一致时 divergence_reason 必填；本版两者一致 ⇒ 用 consistency_note 记录核对方式"
+    "scope": "线上现状（外部状态）：脚本不联网核对现状，只现算 source_commit 的 blob 以证明该数字来自真实提交；线上现状由 docs/RELEASE-CHECKLIST.md §3 人工核对。与 released 不一致时 divergence_reason 必填；本版两者一致，用 consistency_note 记录核对方式。"
   },
+  "release_history": [
+    {
+      "version": "0.3.0",
+      "tag": "v0.3.0",
+      "tag_sha": "3764f9da6d80576b8fb2dee0bdb64a3ea40c753a",
+      "index_html": {
+        "bytes": 413527,
+        "sha256": "5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F"
+      },
+      "measured": {
+        "at": "2026-12-16",
+        "source": "历史发布记录（docs/RELEASE.md Web 产物表）：PR #142 squash 3764f9da6d80576b8fb2dee0bdb64a3ea40c753a；tag v0.3.0 指向该提交（2026-12-16 重打纠正后）；index.html 413,527 B / 5137C09F…；2026-12-16 08:40:08 GMT Pages 部署完成（deploy-pages run 49755548098 success），verify-release-online 实测逐字节一致。"
+      },
+      "scope": "历史发布留档（前序版本 v0.3.0 的标签提交与当时线上核对记录，不代表当前线上状态）。"
+    }
+  ],
   "delivery": {
     "vendor_dir": {
       "files": 189,

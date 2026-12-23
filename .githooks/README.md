@@ -1,6 +1,8 @@
 # 提交前的隐私检查
 
-在项目根目录执行 `node tools/install-hooks.mjs` 可安装本仓库的 Git 钩子。先阅读脚本，确认本地已有钩子的配置。规则自检用 `node tools/privacy-gate.mjs --selftest`，集成测试用 `node tools/guard-selftest.mjs`。
+在项目根目录执行 `node tools/install-hooks.mjs` 可安装本仓库的 Git 钩子。先阅读脚本，确认本地已有钩子的配置。**注意**：未提供有效私有词表时，`pre-push` 钩子（`--stdin-refs`）会按 fail-closed 退出 2 并阻断推送，不会自动降级。规则自检用 `node tools/privacy-gate.mjs --selftest`，集成测试用 `node tools/guard-selftest.mjs`。
+
+没有私有词表的外部贡献者无需安装依赖词表的推送钩子，可直接运行公开规则自检：暂存区用 `node tools/privacy-gate.mjs --staged`，提交范围用 `node tools/privacy-gate.mjs --range <base>..HEAD --public-only`，全仓报告用 `node tools/privacy-gate.mjs --all`。
 
 | 命令参数 | 范围 | 词表缺失时 |
 |---|---|---|

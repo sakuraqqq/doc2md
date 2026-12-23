@@ -30,15 +30,16 @@
 
 ## Android 产物
 
-以下数值来自对应版本的发布记录，供已下载的文件比对。核对 APK 时还要校验签名与实际版本。特别注意 v0.2.2 的早期包曾包含额外原生资源，核对替换后的产物。
+以下数值供已下载文件比对。历史版本数值来自对应版本的发布记录；**v0.3.1 数值来自 GitHub Release 平台附件元数据**（[v0.3.1](https://github.com/sakuraqqq/doc2md/releases/tag/v0.3.1)，2026-12-19 07:55:00 UTC，非草稿、非预发布），**不等于本地实际下载文件的复算哈希，也不构成 APK 签名核验**。安装或验收前须对实际下载文件另行计算 SHA256，并用 `apksigner verify` 与版本检查脚本核验签名和版本号。特别注意 v0.2.2 的早期包曾包含额外原生资源，核对替换后的产物。
 
-| 版本 | 文件 | 大小 | SHA256 |
-|---|---|---:|---|
-| v0.1.11 | app-release.apk | 17,456,945 B | `9C8439B036120B2A19438D8C0C5D702E0163893E6DFFDD7FE9D0099F59F5BAFC` |
-| v0.2.0 | app-release.apk | 20,286,652 B | `1751F195C89750C3A4347E6BE60851953D449A6BF2E2FCA456144810401FDFE4` |
-| v0.2.1 | app-release.apk | 20,287,612 B | `D0E705FD0528E9D85E6F2121A969A1B6F339A6E17127E7A2E5593F98C38DA44F` |
-| v0.2.2 | app-release.apk | 20,359,048 B | `32EEFD071F3F2333A020217A09147453F72255190D5AAA6D2DBC28AEA559ADC9` |
-| v0.3.0 | app-release.apk | 20,357,432 B | `968EFC62505A4EB3F6ACBB414C3313ECE9AB7B2F13438C3FBC37B7E93EB75EE9` |
+| 版本 | 文件 | 大小 | SHA256 | 证据来源 |
+|---|---|---:|---|---|
+| v0.1.11 | app-release.apk | 17,456,945 B | `9C8439B036120B2A19438D8C0C5D702E0163893E6DFFDD7FE9D0099F59F5BAFC` | 版本发布记录 |
+| v0.2.0 | app-release.apk | 20,286,652 B | `1751F195C89750C3A4347E6BE60851953D449A6BF2E2FCA456144810401FDFE4` | 版本发布记录 |
+| v0.2.1 | app-release.apk | 20,287,612 B | `D0E705FD0528E9D85E6F2121A969A1B6F339A6E17127E7A2E5593F98C38DA44F` | 版本发布记录 |
+| v0.2.2 | app-release.apk | 20,359,048 B | `32EEFD071F3F2333A020217A09147453F72255190D5AAA6D2DBC28AEA559ADC9` | 版本发布记录 |
+| v0.3.0 | app-release.apk | 20,357,432 B | `968EFC62505A4EB3F6ACBB414C3313ECE9AB7B2F13438C3FBC37B7E93EB75EE9` | 版本发布记录 |
+| [v0.3.1](https://github.com/sakuraqqq/doc2md/releases/tag/v0.3.1) | app-release.apk | 20,176,512 B | `10F2D3D9149EA3C7EA17EE604CE896E05E948C324F8581F7BE676343397D81A9` | GitHub Release 附件元数据（未本地下载复算/验签） |
 
 ## 版本说明
 

@@ -23,7 +23,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { openSync, closeSync, readFileSync, mkdtempSync, rmSync, existsSync } from 'node:fs'
-import { join, dirname, basename } from 'node:path'
+import { join, dirname, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 
@@ -67,9 +67,24 @@ function isSigningFilePath(filePath) {
   return base === 'keystore.properties' || base.endsWith('.jks') || base.endsWith('.keystore')
 }
 
-function checkForbiddenPath(filePath, commit) {
-  const path = stripOuterQuotes(filePath).replaceAll('\\', '/').toLowerCase()
-  if (path === 'agents.local.md' || path === 'tests/data/real-cid-paper.pdf' || path.startsWith('.dsh/') || path.startsWith('.私档/')) {
+function normalizeRepoPath(filePath) {
+  let out = stripOuterQuotes(filePath).replaceAll('\\', '/').trim()
+  while (out.startsWith('./')) out = out.slice(2)
+  while (out.startsWith('/')) out = out.slice(1)
+  return out
+}
+
+function isLocalOnlyPath(normPath) {
+  const lower = normPath.toLowerCase()
+  if (lower === 'agents.local.md' || lower === 'tests/data/real-cid-paper.pdf' || lower.startsWith('.dsh/')) {
+    return true
+  }
+  return normPath.split('/').includes('.私档')
+}
+
+export function checkForbiddenPath(filePath, commit) {
+  const normPath = normalizeRepoPath(filePath)
+  if (isLocalOnlyPath(normPath)) {
     return { rule: 'local-only', desc: '本地配置或私档', fix: '从暂存区移除并留在本地', file: '<local>', line: 0, commit }
   }
   if (!isSigningFilePath(filePath)) return null
@@ -545,15 +560,28 @@ const POSITIVE = [
   ['signing-password', J('"', 'key', 'Password": "', 'synthetic-json-pass', '"')],
 ]
 const PATH_POSITIVE = [
-  'android/synth.jks',
-  'release.keystore',
-  'android/keystore.properties',
-  'keystore.properties',
+  ['signing-keystore-file', 'android/synth.jks'],
+  ['signing-keystore-file', 'release.keystore'],
+  ['signing-keystore-file', 'android/keystore.properties'],
+  ['signing-keystore-file', 'keystore.properties'],
+  ['local-only', '.私档/sample.md'],
+  ['local-only', 'docs/.私档/nested.md'],
+  ['local-only', 'a/b/.私档/中文 空格.bin'],
+  ['local-only', 'docs\\.私档\\win-sep.md'],
+  ['local-only', '"docs/.私档/含空格 中文.md"'],
+  ['local-only', 'AGENTS.local.md'],
+  ['local-only', '.dsh/skills/demo/SKILL.md'],
+  ['local-only', 'tests/data/real-cid-paper.pdf'],
 ]
 const PATH_NEGATIVE = [
   'android/app/build.gradle',
   'docs/RELEASE-CHECKLIST.md',
   'android/keystore.properties.example',
+  'docs/.私档说明/note.md',
+  'docs/私档/note.md',
+  'docs/a.私档/note.md',
+  '.私档-archive/note.md',
+  'sub/AGENTS.local.md',
 ]
 const NEGATIVE = [
   ['win-user-path', '报告里写 <工作区> 而不是本机路径'],
@@ -596,29 +624,44 @@ function runCases(cases, wantHit, header, missNote) {
   return bad
 }
 
+const SELF_PATH = fileURLToPath(import.meta.url)
+const REPO_ROOT = dirname(dirname(SELF_PATH))
+export const SELF_CLEAN_TARGETS = [SELF_PATH, join(REPO_ROOT, '.githooks', 'README.md')]
+
+function displaySelfTarget(p) {
+  const rel = relative(REPO_ROOT, p).replaceAll('\\', '/')
+  return rel && !rel.startsWith('..') ? rel : p
+}
+
 /** 一个文件被自己命中的处置：打印结论，返回**不合格条数**（0 或 1） */
-function reportSelfHits(p, hits) {
+function reportSelfHits(p, hits, quiet) {
+  const label = displaySelfTarget(p)
   if (hits.length === 0) {
-    console.log(`  ✓ ${basename(p)} 未被自己命中`)
+    if (!quiet) console.log(`  ✓ ${label} 未被自己命中`)
     return 0
   }
-  console.log(`  ✗ ${basename(p)} 被自己命中 ${hits.length} 处：`)
-  for (const h of hits.slice(0, 20)) console.log(`        L${h.line}  [${h.rule}]`)
+  if (!quiet) {
+    console.log(`  ✗ ${label} 被自己命中 ${hits.length} 处：`)
+    for (const h of hits.slice(0, 20)) console.log(`        L${h.line}  [${h.rule}]`)
+  }
   return 1
 }
 
 /**
- * ⭐ 自清洁断言：门禁**不许在自己的源码 / 文档上命中**。
+ * ⭐ 自清洁断言：门禁**不许在自己的源码 / 文档上命中**，且必要文件缺失不得静默跳过。
  *    2026-09-30 首次提交门禁自己时 14 处命中全来自本文件的测试样本与 README 的举例，
  *    差点让"安装门禁"这一步永远过不去。这条就是那次事故的回归测试。
  */
-function selfCleanCheck() {
-  console.log('— 自清洁（源码与文档不得被自己命中）—')
-  const selfDir = dirname(fileURLToPath(import.meta.url))
+export function selfCleanCheck(targets = SELF_CLEAN_TARGETS, { quiet = false } = {}) {
+  if (!quiet) console.log('— 自清洁（源码与文档不得被自己命中）—')
   let bad = 0
-  for (const p of [fileURLToPath(import.meta.url), join(selfDir, 'README.md')]) {
-    if (!existsSync(p)) continue
-    bad += reportSelfHits(p, scanText(readFileSync(p, 'utf8'), p))
+  for (const p of targets) {
+    if (!existsSync(p)) {
+      if (!quiet) console.log(`  ✗ 缺少必要自清洁文件：${displaySelfTarget(p)}`)
+      bad += 1
+      continue
+    }
+    bad += reportSelfHits(p, scanText(readFileSync(p, 'utf8'), p), quiet)
   }
   return bad
 }
@@ -627,38 +670,66 @@ const PATCH_PATH_CASES = [
   [
     'patch-binary-add',
     true,
+    'signing-keystore-file',
     'android/synth.jks',
     'diff --git a/android/synth.jks b/android/synth.jks\nnew file mode 100644\nBinary files /dev/null and b/android/synth.jks differ\n',
   ],
   [
     'patch-binary-delete',
     false,
+    'signing-keystore-file',
     'android/synth.jks',
     'diff --git a/android/synth.jks b/android/synth.jks\ndeleted file mode 100644\nBinary files a/android/synth.jks and /dev/null differ\n',
   ],
+  [
+    'patch-nested-private-bin-add',
+    true,
+    'local-only',
+    'docs/子目录/.私档/中文 资料.bin',
+    'diff --git a/docs/子目录/.私档/中文 资料.bin b/docs/子目录/.私档/中文 资料.bin\nnew file mode 100644\nBinary files /dev/null and b/docs/子目录/.私档/中文 资料.bin differ\n',
+  ],
+  [
+    'patch-nested-private-bin-del',
+    false,
+    'local-only',
+    'docs/子目录/.私档/中文 资料.bin',
+    'diff --git a/docs/子目录/.私档/中文 资料.bin b/docs/子目录/.私档/中文 资料.bin\ndeleted file mode 100644\nBinary files a/docs/子目录/.私档/中文 资料.bin and /dev/null differ\n',
+  ],
 ]
 
-function runPathCases(paths, wantHit, missNote) {
+function runPathPositiveCases(cases) {
+  let bad = 0
+  for (const [wantRule, p] of cases) {
+    const hit = checkForbiddenPath(p)
+    const ok = hit?.rule === wantRule
+    if (!ok) bad += 1
+    console.log(`  ${ok ? '✓' : '✗'} ${wantRule.padEnd(21)} ${ok ? '' : '← 未命中！'} ${p}`)
+  }
+  return bad
+}
+
+function runPathNegativeCases(paths) {
   let bad = 0
   for (const p of paths) {
-    const hit = Boolean(checkForbiddenPath(p))
-    const ok = wantHit ? hit : !hit
+    const hit = checkForbiddenPath(p)
+    const ok = !hit
     if (!ok) bad += 1
-    console.log(`  ${ok ? '✓' : '✗'} signing-keystore-file ${ok ? '' : missNote} ${p}`)
+    const note = ok ? '' : `← 误伤[${hit.rule}]！`
+    console.log(`  ${ok ? '✓' : '✗'} path-allow            ${note} ${p}`)
   }
   return bad
 }
 
 function runPathSelftest() {
   console.log('— 敏感文件路径与二进制补丁头（正例必红 / 负例必绿）—')
-  let bad = runPathCases(PATH_POSITIVE, true, '← 未命中！')
-  bad += runPathCases(PATH_NEGATIVE, false, '← 误伤！')
-  for (const [label, wantHit, target, patch] of PATCH_PATH_CASES) {
-    const hit = scanPatch(patch).some((h) => h.rule === 'signing-keystore-file')
+  let bad = runPathPositiveCases(PATH_POSITIVE)
+  bad += runPathNegativeCases(PATH_NEGATIVE)
+  for (const [label, wantHit, wantRule, target, patch] of PATCH_PATH_CASES) {
+    const hit = scanPatch(patch).some((h) => h.rule === wantRule)
     const ok = wantHit ? hit : !hit
     const missNote = wantHit ? '← 未命中！' : '← 误伤！'
     if (!ok) bad += 1
-    console.log(`  ${ok ? '✓' : '✗'} ${label.padEnd(21)} ${ok ? '' : missNote} ${target}`)
+    console.log(`  ${ok ? '✓' : '✗'} ${label.padEnd(28)} ${ok ? '' : missNote} ${target}`)
   }
   return bad
 }
@@ -704,6 +775,9 @@ function selftest() {
   console.log('— 已知抓不到的形状（这是边界，不是承诺）—')
   for (const [what, why] of KNOWN_GAPS) console.log(`  ⚠️  ${what} —— ${why}`)
   bad += selfCleanCheck()
+  const missingFailed = selfCleanCheck([join(REPO_ROOT, 'tools', 'README.md')], { quiet: true }) > 0
+  console.log(`  ${missingFailed ? '✓' : '✗'} selfCleanCheck 缺失必要文件时按预期失败（不静默跳过）`)
+  if (!missingFailed) bad += 1
   console.log(bad === 0 ? '\n✅ 自检全绿' : `\n✗ 自检 ${bad} 项不合格`)
   process.exit(bad === 0 ? 0 : 1)
 }
@@ -716,6 +790,8 @@ const opt = (f) => {
   return i >= 0 ? argv[i + 1] : undefined
 }
 
+const invokedDirectly = process.argv[1] && SELF_PATH === resolve(process.argv[1])
+if (invokedDirectly) {
 if (has('--selftest')) selftest()
 
 const cwd = process.cwd()
@@ -881,3 +957,4 @@ if (advisoryOnly) {
 }
 console.error('\n请核对命中位置并修复后重新检查。')
 process.exit(1)
+}
