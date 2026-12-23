@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告（防屎山 ①/③）
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-20T05:34:40.694Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-23T03:30:05.159Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：56；函数总数：1532；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：57；函数总数：1537；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1532 个，超限 0 个。
+重构后当前：函数 1537 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -29,6 +29,7 @@
 | src/pdf-layout.js | readingOrder | 77 | 10 | 14 |
 | tools/metrics.mjs | loadIgnoreFilter | 72 | 10 | 13 |
 | src/pdf-layout.js | repeatedMargins | 103 | 10 | 12 |
+| src/sniff.js | isGif | 194 | 10 | 12 |
 | tools/deploy-smoke.mjs | checkManifest | 112 | 10 | 12 |
 | src/ui/tabs.js | onNavKey | 229 | 10 | 11 |
 | src/ui/viewer.js | copyExternalOriginalNative | 237 | 10 | 10 |
@@ -38,6 +39,7 @@
 | src/app.js | consumePendingOpen | 207 | 10 | 9 |
 | src/history-store.js | normalizeRecord | 67 | 10 | 9 |
 | src/ocr-byo.js | localV4 | 76 | 10 | 9 |
+| src/sniff.js | gifFrameEnd | 226 | 10 | 9 |
 | src/ui/files.js | keepDialogKey | 524 | 10 | 9 |
 | src/ui/tabs.js | swipeBlocked | 275 | 10 | 9 |
 | src/ui/tabs.js | endSwipe | 472 | 10 | 9 |
@@ -89,6 +91,7 @@
 | src/xlsx.js | xlsxByLib | 865 | 8 | 9 |
 | tools/measure-xlsx-peak.mjs | measureTier | 234 | 8 | 9 |
 | tools/metrics.mjs | checkSpawnResult | 294 | 8 | 9 |
+| src/sniff.js | gifExtensionEnd | 238 | 8 | 8 |
 | src/ui/files.js | openMdRecord | 466 | 8 | 8 |
 | src/ui/results.js | onSheetTouchMove | 393 | 8 | 8 |
 | src/ui/tabs.js | syncTabButtons | 180 | 8 | 8 |
@@ -168,7 +171,6 @@
 | src/pdf.js | pdfConvert | 458 | 7 | 6 |
 | src/sniff.js | charsetLabelOf | 62 | 7 | 6 |
 | src/sniff.js | isBmp | 186 | 7 | 6 |
-| src/sniff.js | isGif | 194 | 7 | 6 |
 | src/ui/files.js | paintEmptyStates | 60 | 7 | 6 |
 | src/ui/files.js | closeSearchPage | 368 | 7 | 6 |
 | src/ui/files.js | batchDetailText | 559 | 7 | 6 |
@@ -232,7 +234,7 @@
 | src/convert.js | runOrExplain | 152 | 6 | 6 |
 | src/ocr.js | prepareOcrImage | 62 | 6 | 6 |
 | src/sniff.js | decodeText | 15 | 6 | 6 |
-| src/sniff.js | ctrlRatio | 222 | 6 | 6 |
+| src/sniff.js | ctrlRatio | 268 | 6 | 6 |
 | src/ui/save.js | persistBatchWithAssets | 86 | 6 | 6 |
 | src/ui/save.js | assetsTotalBytes | 277 | 6 | 6 |
 | src/xlsx.js | findEocd | 11 | 6 | 6 |
@@ -376,8 +378,8 @@
 | src/pdf.js | asciiWordEdge | 137 | 5 | 4 |
 | src/sniff.js | decodeBom | 34 | 5 | 4 |
 | src/sniff.js | trimMetaValue | 76 | 5 | 4 |
-| src/sniff.js | isPdfHead | 202 | 5 | 4 |
-| src/sniff.js | isZipHead | 209 | 5 | 4 |
+| src/sniff.js | isPdfHead | 248 | 5 | 4 |
+| src/sniff.js | isZipHead | 255 | 5 | 4 |
 | src/ui/files.js | emptyKind | 75 | 5 | 4 |
 | src/ui/files.js | paintKeep | 102 | 5 | 4 |
 | src/ui/files.js | removeRecord | 156 | 5 | 4 |
@@ -518,7 +520,7 @@
 | src/ocr.js | rotateImage90 | 86 | 4 | 3 |
 | src/pdf.js | ocrPageToText | 8 | 4 | 3 |
 | src/pdf.js | layoutPage | 387 | 4 | 3 |
-| src/sniff.js | zipKind | 214 | 4 | 3 |
+| src/sniff.js | zipKind | 260 | 4 | 3 |
 | src/ui/files.js | unsupportedNote | 53 | 4 | 3 |
 | src/ui/files.js | paintSearchButton | 92 | 4 | 3 |
 | src/ui/files.js | staggerFilesIfNeeded | 223 | 4 | 3 |
@@ -621,6 +623,7 @@
 | src/pdf.js | documentMonospaceFonts | 311 | 3 | 3 |
 | src/sniff.js | countFffd | 104 | 3 | 3 |
 | src/sniff.js | countNonAscii | 109 | 3 | 3 |
+| src/sniff.js | gifSubBlocksEnd | 217 | 3 | 3 |
 | src/ui/files.js | paintSearchSummary | 328 | 3 | 3 |
 | src/ui/results.js | setRowSelected | 148 | 3 | 3 |
 | src/ui/results.js | copyResultError | 257 | 3 | 3 |
@@ -851,6 +854,7 @@
 | src/sniff.js | swapUtf16be | 41 | 2 | 1 |
 | src/sniff.js | tryDecode | 83 | 2 | 1 |
 | src/sniff.js | utf16leInterleaved | 125 | 2 | 1 |
+| src/sniff.js | gifPaletteBytes | 212 | 2 | 1 |
 | src/ui/diag.js | buildDiagLog | 20 | 2 | 1 |
 | src/ui/files.js | showOnly | 50 | 2 | 1 |
 | src/ui/files.js | paintMeta | 88 | 2 | 1 |
@@ -1429,12 +1433,13 @@
 | tools/guard-selftest.mjs | (anonymous) | 79 | 1 | 0 |
 | tools/guard-selftest.mjs | (anonymous) | 122 | 1 | 0 |
 | tools/guard-selftest.mjs | (anonymous) | 134 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 148 | 1 | 0 |
-| tools/guard-selftest.mjs | (anonymous) | 159 | 1 | 0 |
-| tools/guard-selftest.mjs | gitIn | 180 | 1 | 0 |
-| tools/guard-selftest.mjs | writeDoc | 186 | 1 | 0 |
-| tools/guard-selftest.mjs | runGateArgs | 203 | 1 | 0 |
-| tools/guard-selftest.mjs | runGate | 204 | 1 | 0 |
+| tools/guard-selftest.mjs | runY | 141 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 162 | 1 | 0 |
+| tools/guard-selftest.mjs | (anonymous) | 173 | 1 | 0 |
+| tools/guard-selftest.mjs | gitIn | 194 | 1 | 0 |
+| tools/guard-selftest.mjs | writeDoc | 200 | 1 | 0 |
+| tools/guard-selftest.mjs | runGateArgs | 217 | 1 | 0 |
+| tools/guard-selftest.mjs | runGate | 218 | 1 | 0 |
 | tools/measure-xlsx-peak.mjs | sha256 | 54 | 1 | 0 |
 | tools/measure-xlsx-peak.mjs | loadChromium | 111 | 1 | 0 |
 | tools/measure-xlsx-peak.mjs | launch | 119 | 1 | 0 |
