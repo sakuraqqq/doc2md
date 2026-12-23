@@ -316,6 +316,8 @@ async function actOnSavedMarkdown(row, action) {
 function openResultViewer(row, trigger) {
   const assets = row.result.meta.assets;
   const state = { fileName: row.file.name, text: row.text, entry: 'convert' };
+  // 图片 OCR 输出是逐行纯文本，预览保留行界；复制和下载仍使用原文。
+  if (row.result.meta.type === 'image') state.breaks = true;
   if (assets?.length) {
     state.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
   }

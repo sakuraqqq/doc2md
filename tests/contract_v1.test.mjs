@@ -15808,3 +15808,492 @@ test('卡 114 转换完整性与 DOCX 图文保真', async t => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// 预览结构保真：图片 OCR 逐行记录、4 MB 截断边界与超长单表分段
+// ---------------------------------------------------------------------------
+const PREVIEW_TEXT_LIMIT = 4 * 1024 * 1024;
+
+function buildOcrRecordFixture() {
+  const lines = ['合成学习情况记录', '序号|姓名|编号|应修学时|已修学时|是否完成|模考成绩', ''];
+  for (let i = 1; i <= 64; i += 1) {
+    const n = String(i).padStart(2, '0');
+    lines.push('第' + n + '条|记录甲' + n + '|编号乙' + n + '|22.00|' + (i % 5) + (i % 3 === 0 ? '未完成' : '未开始') + '|' + (60 + i) + '|' + (60 + i));
+  }
+  return lines.join('\n');
+}
+
+function buildTableBoundaryFixture() {
+  const head = '表前说明文字。\n\n| 列甲 | 列乙 |\n| --- | --- |\n';
+  const beforeMarker = '| 跨界 | ';
+  const marker = 'CUT-TABLE-MARKER';
+  const filler = '填'.repeat(2000);
+  let text = head;
+  let rows = 0;
+  while (text.length + 2400 < PREVIEW_TEXT_LIMIT - 80) {
+    rows += 1;
+    text += '| 行' + String(rows).padStart(4, '0') + ' | ' + filler + ' |\n';
+  }
+  const padPrefix = '| 行补 | ';
+  const padSuffix = ' |\n';
+  const pad = PREVIEW_TEXT_LIMIT - 80 - text.length - padPrefix.length - padSuffix.length;
+  assert.ok(pad > 0, '表格夹具填充不足');
+  rows += 1;
+  text += padPrefix + '填'.repeat(pad) + padSuffix;
+  // 跨界行从 4 MB 前 80 字符处开始，边界落在该行内部。
+  text += beforeMarker + marker + ' | ' + '跨界后续'.repeat(80) + ' |\n';
+  text += '| 行尾 | 边界之后 |\n' + '尾后说明。'.repeat(20) + '\n';
+  return { md: text, marker, completeRows: rows };
+}
+
+function buildFenceBoundaryFixture() {
+  const head = '围栏前正文。\n\n\u0060\u0060\u0060js\n';
+  const marker = 'CUT-FENCE-MARKER';
+  const line = (n) => 'const v' + n + ' = ' + n + '; // ' + '填充'.repeat(4) + '\n';
+  const lead = 'const boundary = ';
+  let text = head;
+  let i = 0;
+  while (text.length + line(i + 1).length + 200 < PREVIEW_TEXT_LIMIT - 80) {
+    i += 1;
+    text += line(i);
+  }
+  const pad = PREVIEW_TEXT_LIMIT - 80 - text.length;
+  assert.ok(pad > lead.length, '围栏夹具填充不足');
+  text += lead + 'x'.repeat(pad - lead.length) + marker + 'y'.repeat(120) + ' = 1;\n';
+  const lastCompleteLine = 'const v' + i + ' = ' + i + '; // ' + '填充'.repeat(4);
+  for (let k = 0; k < 8; k += 1) text += 'const z' + k + ' = ' + k + ';\n';
+  text += '\u0060\u0060\u0060\n\n围栏后正文不应出现在预览。\n';
+  return { md: text, marker, lastCompleteLine, partialPrefix: lead };
+}
+
+function buildSurrogateBoundaryFixture() {
+  const head = '代理对测试开头\n\n';
+  const pad = PREVIEW_TEXT_LIMIT - 1 - head.length;
+  return head + '中'.repeat(pad) + '😀尾' + '后'.repeat(64);
+}
+
+function buildLongTableFixture(rows) {
+  const lines = ['| 列甲 | 列乙 |', '| --- | --- |'];
+  for (let i = 1; i <= rows; i += 1) lines.push('| 长表行' + String(i).padStart(4, '0') + ' | 值' + String(i).padStart(4, '0') + ' |');
+  return lines.join('\n') + '\n';
+}
+
+test('图片 OCR 逐行记录预览保留行界且导出原文不变', async (t) => {
+  assert.ok(fs.existsSync(PAGE), 'index.html 不存在');
+  let chromium;
+  try { chromium = await loadPlaywright(); } catch (e) { assert.fail(e.message); return; }
+  const server = await startServer(ROOT);
+  try {
+    let browser;
+    try { browser = await launchBrowser(chromium); } catch (e) { assert.fail(e.message); return; }
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 412, height: 892 }, acceptDownloads: true });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(String(e.message)));
+      await page.addInitScript(() => {
+        window.__clip = '';
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { writeText: async (text) => { window.__clip = text; } },
+        });
+      });
+      await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded', timeout: 15000 });
+
+      const fixture = buildOcrRecordFixture();
+      const recordCount = fixture.split('\n').filter((line) => line.startsWith('第')).length;
+      assert.ok(recordCount >= 60, '测试夹具逐行记录不足 60 条：' + recordCount);
+      await page.evaluate((text) => {
+        window.Tesseract = {
+          createWorker: async () => ({
+            setParameters: async () => {},
+            recognize: async () => ({ data: { text, confidence: 98 } }),
+            terminate: async () => {},
+          }),
+        };
+      }, fixture);
+
+      await t.test('逐行记录在预览中逐条可辨，顺序与原文一致', async () => {
+        const png = Buffer.from(PNG_1PX.split(',')[1], 'base64');
+        await page.setInputFiles('input[type=file]', {
+          name: 'ocr-records.png',
+          mimeType: 'image/png',
+          buffer: png,
+        });
+        await page.waitForSelector('.result-row:not(.failed)', { timeout: 15000 });
+        await page.waitForFunction(() => !document.body.classList.contains('is-busy'), null, { timeout: 15000 });
+        const raw = await page.evaluate(() => document.querySelector('.result-row textarea.md').value);
+        assert.equal(raw, fixture, 'OCR 转换输出被意外改写');
+        await page.locator('.result-row .row-preview').click();
+        await page.waitForSelector('#mdViewer:not([hidden]) .md-preview', { timeout: 5000 });
+        const view = await page.evaluate(() => {
+          const box = document.querySelector('#mdViewerBody .md-preview');
+          return {
+            innerText: box.innerText,
+            textContent: box.textContent,
+            br: box.querySelectorAll('br').length,
+            paragraphs: box.querySelectorAll('p').length,
+          };
+        });
+        const lines = view.innerText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const expected = fixture.split('\n').map((line) => line.trim()).filter(Boolean);
+        assert.equal(lines.length, expected.length, '预览视觉行数与原文不一致：' + lines.length + ' / ' + expected.length);
+        assert.ok(view.br >= expected.length - 2, '预览未生成逐行边界（<br> 不足）：' + view.br);
+        assert.deepEqual(lines, expected, '预览逐行内容或顺序与原文不一致');
+        const records = lines.filter((line) => line.startsWith('第'));
+        assert.equal(records.length, recordCount, '预览中可辨记录条数不符');
+        for (let i = 0; i < recordCount; i += 1) {
+          assert.ok(records[i].includes('记录甲' + String(i + 1).padStart(2, '0')), '记录顺序错乱：' + records[i]);
+        }
+        assert.ok(!view.textContent.includes('\uFFFD'), '预览出现替换字符');
+      });
+
+      await t.test('预览态复制与下载仍为完整原文', async () => {
+        const raw = await page.evaluate(() => document.querySelector('#mdViewerBody .md-preview')
+          ? document.querySelector('.result-row textarea.md').value : '');
+        await page.click('#mdViewerCopy');
+        await page.waitForFunction((text) => window.__clip === text, raw, { timeout: 5000 });
+        assert.equal(await page.evaluate(() => window.__clip), raw, '预览态复制改变了原文');
+        const [dl] = await Promise.all([
+          page.waitForEvent('download', { timeout: 5000 }),
+          page.click('#mdViewerDownload'),
+        ]);
+        assert.match(dl.suggestedFilename(), /\.md$/);
+        assert.equal(fs.readFileSync(await dl.path(), 'utf8'), raw, '预览态下载改变了原文');
+        await page.click('#mdViewerRaw');
+        const rawView = await page.evaluate(() => {
+          const ta = document.querySelector('#mdViewerBody textarea.md-viewer-raw');
+          return ta ? ta.value : null;
+        });
+        assert.equal(rawView, raw, '原文视图与转换原文不一致');
+        await page.click('#mdViewerClose');
+      });
+
+      await t.test('普通 Markdown 段落软换行保持默认合并语义', async () => {
+        await page.evaluate(() => { document.getElementById('results').innerHTML = ''; });
+        await page.setInputFiles('input[type=file]', {
+          name: 'soft-lines.md',
+          mimeType: 'text/markdown',
+          buffer: Buffer.from('普通段落第一行\n普通段落第二行\n'),
+        });
+        await page.waitForSelector('.result-row:not(.failed)', { timeout: 15000 });
+        await page.locator('.result-row .row-preview').click();
+        await page.waitForSelector('#mdViewer:not([hidden]) .md-preview', { timeout: 5000 });
+        const soft = await page.evaluate(() => {
+          const box = document.querySelector('#mdViewerBody .md-preview');
+          return {
+            br: box.querySelectorAll('br').length,
+            paragraphs: box.querySelectorAll('p').length,
+            text: box.textContent,
+          };
+        });
+        assert.equal(soft.paragraphs, 1, '普通软换行被拆成多个段落');
+        assert.equal(soft.br, 0, '普通软换行被错误改成硬换行');
+        assert.ok(soft.text.includes('普通段落第一行') && soft.text.includes('普通段落第二行'));
+        await page.click('#mdViewerClose');
+      });
+
+      await t.test('标准 GFM 表格与 DOMPurify 安全清洗不回退', async () => {
+        await page.evaluate(() => {
+          document.getElementById('results').innerHTML = '';
+          window.__xss = undefined;
+          window.__purifyCalls = 0;
+          if (!window.__purifySpy) {
+            const orig = window.DOMPurify.sanitize;
+            window.DOMPurify.sanitize = function () {
+              window.__purifyCalls += 1;
+              return orig.apply(this, arguments);
+            };
+            window.__purifySpy = true;
+          }
+        });
+        const md = [
+          '| 项目 | 状态 |',
+          '| --- | --- |',
+          '| 甲 | 完成 |',
+          '| 乙 | 进行中 |',
+          '',
+          '<img src="x" onerror="window.__xss=1">',
+          '',
+          '<script>window.__xss=2</script>',
+          '',
+          '[链接](javascript:window.__xss=3)',
+        ].join('\n');
+        await page.setInputFiles('input[type=file]', {
+          name: 'table-safety.md',
+          mimeType: 'text/markdown',
+          buffer: Buffer.from(md),
+        });
+        await page.waitForSelector('.result-row:not(.failed)', { timeout: 15000 });
+        await page.locator('.result-row .row-preview').click();
+        await page.waitForSelector('#mdViewer:not([hidden]) .md-preview', { timeout: 5000 });
+        const out = await page.evaluate(() => {
+          const box = document.querySelector('#mdViewerBody .md-preview');
+          const html = box.innerHTML;
+          return {
+            html,
+            th: box.querySelectorAll('table th').length,
+            td: box.querySelectorAll('table td').length,
+            xss: window.__xss,
+            calls: window.__purifyCalls,
+            dangerous: /<script\b|<iframe\b|\son[a-z]+\s*=|javascript:/i.test(html),
+          };
+        });
+        assert.equal(out.th, 2, '标准 GFM 表格表头丢失');
+        assert.equal(out.td, 4, '标准 GFM 表格数据单元格丢失');
+        assert.equal(out.dangerous, false, '预览仍含未消毒的危险面：' + out.html.slice(0, 240));
+        assert.equal(out.xss, undefined, '预览触发了 XSS');
+        assert.ok(out.calls > 0, 'DOMPurify 未在预览链路上调用');
+        await page.click('#mdViewerClose');
+      });
+
+      assert.deepEqual(errs, [], '页面有 JS 错误：' + JSON.stringify(errs));
+      await ctx.close();
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test('预览 4 MB 截断保持表格、代码围栏与代理对结构完整', async (t) => {
+  assert.ok(fs.existsSync(PAGE), 'index.html 不存在');
+  let chromium;
+  try { chromium = await loadPlaywright(); } catch (e) { assert.fail(e.message); return; }
+  const server = await startServer(ROOT);
+  try {
+    let browser;
+    try { browser = await launchBrowser(chromium); } catch (e) { assert.fail(e.message); return; }
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 412, height: 892 } });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(String(e.message)));
+      await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded', timeout: 15000 });
+
+      const mountSummary = (text, mode, extra) => page.evaluate(({ md, kind, opt }) => {
+        const old = document.getElementById('probe-boundary');
+        if (old) old.remove();
+        const d = document.createElement('div');
+        d.id = 'probe-boundary';
+        document.body.appendChild(d);
+        window.__doc2md.mountPreview(d, md);
+        let clicks = 0;
+        while (d.querySelector('.md-more') && clicks < 100) {
+          d.querySelector('.md-more').click();
+          clicks += 1;
+        }
+        const checkBroken = (s) => {
+          if (s.includes('\uFFFD')) return true;
+          for (let i = 0; i < s.length; i += 1) {
+            const code = s.charCodeAt(i);
+            if (code >= 0xd800 && code <= 0xdbff) {
+              const next = s.charCodeAt(i + 1);
+              if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+              i += 1;
+            } else if (code >= 0xdc00 && code <= 0xdfff) {
+              return true;
+            }
+          }
+          return false;
+        };
+        const base = {
+          cut: !!d.querySelector('.md-cut'),
+          cutInPre: !!d.querySelector('pre .md-cut, .md-cut pre'),
+          clicks,
+          moreLeft: !!d.querySelector('.md-more'),
+          brokenUnicode: checkBroken(d.textContent),
+        };
+        let out = base;
+        if (kind === 'table') {
+          const tables = [...d.querySelectorAll('table')];
+          const headCounts = tables.map((table) => table.querySelectorAll('thead th').length);
+          const badRows = [];
+          let dataRows = 0;
+          let sawPadRow = false;
+          for (const table of tables) {
+            for (const tr of table.querySelectorAll('tbody tr')) {
+              dataRows += 1;
+              const cells = [...tr.querySelectorAll('td')].map((td) => td.textContent);
+              if (cells[0] === '行补') sawPadRow = true;
+              if (cells.length !== 2 || !/^行(?:\d{4}|补)$/.test(cells[0] || '') || !cells[1]) {
+                if (badRows.length < 5) badRows.push(cells);
+              }
+            }
+          }
+          const text = d.textContent;
+          out = {
+            ...base,
+            tableCount: tables.length,
+            headCounts,
+            dataRows,
+            badRows,
+            sawPadRow,
+            hasMarker: text.includes(opt.marker),
+            hasCross: text.includes('跨界'),
+            hasTail: text.includes('尾后说明'),
+          };
+        } else if (kind === 'fence') {
+          const codes = [...d.querySelectorAll('pre code')];
+          const codeHas = (needle) => codes.some((code) => code.textContent.includes(needle));
+          const text = d.textContent;
+          out = {
+            ...base,
+            preCount: d.querySelectorAll('pre').length,
+            codeHasLastLine: codeHas(opt.lastCompleteLine),
+            codeHasPartial: codeHas(opt.partialPrefix) || codeHas(opt.marker),
+            codeHasCutHint: codeHas('渲染预览已截断'),
+            textHasMarker: text.includes(opt.marker),
+            textHasAfter: text.includes('围栏后正文不应出现在预览'),
+          };
+        } else if (kind === 'surrogate') {
+          out = { ...base, hasHead: d.textContent.includes('代理对测试开头') };
+        }
+        d.remove();
+        return out;
+      }, { md: text, kind: mode, opt: extra || {} });
+
+      await t.test('边界落在表格行中间：保留完整表格行，不出现半行', async () => {
+        const fixture = buildTableBoundaryFixture();
+        assert.ok(fixture.md.length > PREVIEW_TEXT_LIMIT, '表格夹具未超过 4 MB');
+        const out = await mountSummary(fixture.md, 'table', { marker: fixture.marker });
+        assert.equal(out.cut, true, '>4 MB 未出现截断提示');
+        assert.equal(out.cutInPre, false, '截断提示被包进代码块');
+        assert.equal(out.moreLeft, false, '截断内容未全部渲染完成');
+        assert.ok(out.tableCount >= 1, '截断后未渲染出表格');
+        assert.equal(out.hasMarker, false, '截断行残片出现在预览：' + fixture.marker);
+        assert.equal(out.hasCross, false, '不完整表格行出现在预览');
+        assert.equal(out.hasTail, false, '4 MB 之后的正文未被截断');
+        assert.equal(out.sawPadRow, true, '边界前的完整表格行缺失');
+        assert.deepEqual(out.badRows, [], '出现不完整或截断的表格行：' + JSON.stringify(out.badRows));
+        assert.equal(out.dataRows, fixture.completeRows, '完整表格行数量不符：' + out.dataRows + ' / ' + fixture.completeRows);
+        assert.ok(out.headCounts.every((n) => n === 2), '续段表格表头不完整：' + JSON.stringify(out.headCounts));
+        assert.equal(out.brokenUnicode, false, '截断后出现破损字符或孤立代理项');
+      });
+
+      await t.test('边界落在代码围栏中间：保留完整代码行并关闭围栏', async () => {
+        const fixture = buildFenceBoundaryFixture();
+        assert.ok(fixture.md.length > PREVIEW_TEXT_LIMIT, '围栏夹具未超过 4 MB');
+        const out = await mountSummary(fixture.md, 'fence', {
+          marker: fixture.marker,
+          lastCompleteLine: fixture.lastCompleteLine,
+          partialPrefix: fixture.partialPrefix,
+        });
+        assert.equal(out.cut, true, '>4 MB 未出现截断提示');
+        assert.equal(out.cutInPre, false, '截断提示被包进代码块');
+        assert.ok(out.preCount >= 1, '围栏内容未渲染为代码块');
+        assert.equal(out.textHasMarker, false, '不完整代码行残片出现在预览：' + fixture.marker);
+        assert.equal(out.codeHasPartial, false, '跨界代码行残片留在代码块中');
+        assert.equal(out.codeHasLastLine, true, '截断前完整代码行缺失');
+        assert.equal(out.codeHasCutHint, false, '截断提示落入未闭合代码围栏');
+        assert.equal(out.textHasAfter, false, '4 MB 之后的正文未被截断');
+        assert.equal(out.moreLeft, false, '截断内容未全部渲染完成');
+        assert.equal(out.brokenUnicode, false, '截断后出现破损字符或孤立代理项');
+      });
+
+      await t.test('边界落在代理对之间：不产生孤立代理项或替换字符', async () => {
+        const source = buildSurrogateBoundaryFixture();
+        assert.ok(source.length > PREVIEW_TEXT_LIMIT, '代理对夹具未超过 4 MB');
+        const out = await mountSummary(source, 'surrogate');
+        assert.equal(out.cut, true, '>4 MB 未出现截断提示');
+        assert.equal(out.brokenUnicode, false, '代理对被切开或出现替代字符');
+        assert.equal(out.hasHead, true, '截断前正文缺失');
+        assert.equal(out.moreLeft, false, '截断内容未全部渲染完成');
+      });
+
+      assert.deepEqual(errs, [], '页面有 JS 错误：' + JSON.stringify(errs));
+      await ctx.close();
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test('超长单表分段续渲染保持有效表格结构与首屏预算', async (t) => {
+  assert.ok(fs.existsSync(PAGE), 'index.html 不存在');
+  let chromium;
+  try { chromium = await loadPlaywright(); } catch (e) { assert.fail(e.message); return; }
+  const server = await startServer(ROOT);
+  try {
+    let browser;
+    try { browser = await launchBrowser(chromium); } catch (e) { assert.fail(e.message); return; }
+    try {
+      const ctx = await browser.newContext({ viewport: { width: 412, height: 892 } });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on('pageerror', (e) => errs.push(String(e.message)));
+      await page.goto(server.base + '/index.html', { waitUntil: 'domcontentloaded', timeout: 15000 });
+
+      const rowCount = 900;
+      const table = buildLongTableFixture(rowCount);
+      const first = await page.evaluate((md) => {
+        const d = document.createElement('div');
+        d.id = 'probe-long-table';
+        document.body.appendChild(d);
+        window.__doc2md.mountPreview(d, md);
+        const tables = [...d.querySelectorAll('table')];
+        return {
+          more: !!d.querySelector('.md-more'),
+          tables: tables.length,
+          rows: tables.reduce((n, table) => n + table.querySelectorAll('tbody tr').length, 0),
+          paragraphsWithPipes: [...d.querySelectorAll('p')].filter((p) => p.textContent.includes('|')).length,
+          firstTokens: (d.textContent.match(/长表行\d{4}/g) || []).length,
+        };
+      }, table);
+      assert.equal(first.more, true, '超长单表未触发分段');
+      assert.equal(first.tables, 1, '首段应渲染为表格');
+      assert.equal(first.paragraphsWithPipes, 0, '首段出现带竖线的纯文本');
+      assert.ok(first.rows >= 240 && first.rows <= 400, '首屏表格行预算被取消或放宽：' + first.rows);
+      assert.ok(first.firstTokens < rowCount, '首段已包含全表，未分段');
+
+      const all = await page.evaluate(async (md) => {
+        const d = document.createElement('div');
+        d.id = 'probe-long-table-all';
+        document.body.appendChild(d);
+        window.__doc2md.mountPreview(d, md);
+        let clicks = 0;
+        while (d.querySelector('.md-more') && clicks < 50) {
+          d.querySelector('.md-more').click();
+          clicks += 1;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        const tables = [...d.querySelectorAll('table')];
+        const rowsPerTable = tables.map((table) => table.querySelectorAll('tbody tr').length);
+        const headCounts = tables.map((table) => table.querySelectorAll('thead th').length);
+        const tokens = [...d.querySelectorAll('td')].map((td) => td.textContent)
+          .filter((text) => text.startsWith('长表行'));
+        return {
+          clicks,
+          moreLeft: !!d.querySelector('.md-more'),
+          tables: tables.length,
+          rowsPerTable,
+          headCounts,
+          tokens,
+          paragraphsWithPipes: [...d.querySelectorAll('p')].filter((p) => p.textContent.includes('|')).length,
+          done: d.textContent.includes('已全部渲染'),
+        };
+      }, table);
+      assert.ok(all.clicks > 0, '未发生续渲染');
+      assert.equal(all.moreLeft, false, '续渲染后仍余继续渲染按钮');
+      assert.equal(all.done, true, '续渲染完成后缺少完成标记');
+      assert.ok(all.tables >= 2, '续段未保持表格结构，表格数：' + all.tables);
+      assert.equal(all.paragraphsWithPipes, 0, '续段退化为带竖线的纯文本');
+      assert.ok(all.rowsPerTable.every((n) => n > 0 && n <= 400), '分段表格行数超出首屏预算：' + JSON.stringify(all.rowsPerTable));
+      assert.ok(all.headCounts.every((n) => n === 2), '续段表格表头缺失或不完整：' + JSON.stringify(all.headCounts));
+      assert.equal(all.tokens.length, rowCount, '续渲染后表格行数不完整：' + all.tokens.length + ' / ' + rowCount);
+      for (let i = 0; i < rowCount; i += 1) {
+        assert.equal(all.tokens[i], '长表行' + String(i + 1).padStart(4, '0'), '续渲染后表格行顺序或内容错乱');
+      }
+
+      assert.deepEqual(errs, [], '页面有 JS 错误：' + JSON.stringify(errs));
+      await ctx.close();
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    await server.close();
+  }
+});

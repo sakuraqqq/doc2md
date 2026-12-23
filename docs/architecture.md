@@ -41,7 +41,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 | `convert.js` | 注册表/统一入口 | registry = { pdf, docx, xlsx, image, text }、convert()（护栏/嗅探调度/meta 同步） |
 | `preflight.js` | 解析前提示 | UI 直接注册提示钩子，避免反向导入转换器。原入口 `convert.js` 继续导出 `setPreflightHook` |
 | `ui/index.js` | UI | 重导出 setStatus/fmtSize/renderResult/downloadMd/downloadZip 等，导入 `ui/shell.js` 初始化界面 |
-| `markdown-preview.js` | Markdown 渲染预览（卡 058） | renderMarkdown / mountPreview（marked + DOMPurify 消毒）；结构预算 SEGMENT_BLOCKS / SEGMENT_TABLE_ROWS / SEGMENT_INLINE_MARKS；findSegmentEnd / scanSegment / consumeSegmentLine / forceInlineBoundary；collectRefDefinitions 跨段引用定义；splitNote 切分限制说明 |
+| `markdown-preview.js` | Markdown 渲染预览（卡 058） | renderMarkdown / mountPreview（marked + DOMPurify 消毒）；breaks 选项保留 OCR 逐行文本行界；结构预算 SEGMENT_BLOCKS / SEGMENT_TABLE_ROWS / SEGMENT_INLINE_MARKS；findSegmentEnd / scanSegment / consumeSegmentLine / forceInlineBoundary；表格续段补回表头；collectRefDefinitions 跨段引用定义；splitNote 切分限制说明；4 MB 截断退到安全行界并在围栏内补闭合 |
 | `app.js` | 入口 | 事件接线（拖放/选择）、__doc2md 测试挂钩、SW 注册 |
 
 - **构建流程**：`npm run build`（= `node tools/build.mjs`）→ esbuild bundle `src/app.js`（IIFE，无压缩）→ 注入 `src/template.html` 的 `<!-- __APP_BUNDLE__ -->` 标记 → 输出 `index.html`。
