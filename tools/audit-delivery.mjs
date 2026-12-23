@@ -11,7 +11,7 @@
  *   node tools/audit-delivery.mjs <audit.json>   # 离线：读 `npm audit --json` 的产物（CI 取证/离线复算）
  * 退出码：0 通过 · 1 未豁免的 high/critical / 交付面缺包 / vendor 清单漂移 / 数据不可得（**宁可红，不假绿**）· 2 用法错误
  *
- * 2026-09-17 加固（来源：docs/doc2md-第九轮审查报告-2026-09-17.md §2.3；三类洞均已复现）：
+ * 依赖清单校验：
  *   ① 交付面**缺包必须红**（原 `if (version)` 静默跳过 → 改名/嵌套安装即静默少审）
  *   ② **`tools/vendor-manifest.json` 交叉校验**：vendor 资产的存在性 + 大小 + SHA256 + 版本 ↔ lock
  *      （原 `mammoth` 完全不在自动门禁内 —— 本次交叉校验当场抓到它内联的是 **1.13.1** 而

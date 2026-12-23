@@ -1,5 +1,5 @@
 ﻿# tools/gen-sample-image.ps1 — 生成契约样例图像 tests/data/sample.png（真实字体 Arial 渲染）
-# 用途：用户拍板（2026-09-04）弃点阵位图字体，改用真实无衬线字体渲染，保证 tesseract OCR
+# 用途：项目约定（2026-09-04）弃点阵位图字体，改用真实无衬线字体渲染，保证 tesseract OCR
 #       可识别 HELLO/DOC2MD/2026 全部令牌。仅 Windows 环境需要运行一次（产出提交进仓库，
 #       tests/gen-samples.mjs 从 tests/lib/assets/sample-image.png 复制，字节确定性）。
 # 运行：powershell -NoProfile -ExecutionPolicy Bypass -File tools\gen-sample-image.ps1

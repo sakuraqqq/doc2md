@@ -35,7 +35,7 @@ const DELIVERY_MAP = {
   manifest_json: { rel: 'manifest.json', kind: 'file' },
   sw_js: { rel: 'sw.js', kind: 'file' },
 };
-const GIT_BASE = ['-c', 'safe.directory=*', '-c', 'core.autocrlf=false'];
+const GIT_BASE = ['-c', 'core.autocrlf=false'];
 const nonEmpty = (v) => typeof v === 'string' && v.trim().length > 0;
 
 let tmpSeq = 0;
@@ -335,7 +335,7 @@ const TAP_PAIRS = [
   ['skip', 'skipped'],
 ];
 const TAP_HINT =
-  '（两侧都可能该改：① 测试确实增减 ⇒ 改 JSON 应然值 = **改口径 ⇒ 需用户拍板**（本守卫不自动改）；' +
+  '（两侧都可能该改：① 测试确实增减 ⇒ 改 JSON 应然值 = **改口径 ⇒ 需维护者确认**（本守卫不自动改）；' +
   '② 测试未变 ⇒ 查 reporter / 口径是否用对 —— 组 Y 仅由 npm run test:fixtures 执行，日常全量整组跳过）';
 const TAP_NOT_TAP =
   'TAP 摘要解析失败：未找到 `# tests/# pass/# fail/# skipped` 四行 —— 请确认用了 `node --test --test-reporter=tap`' +

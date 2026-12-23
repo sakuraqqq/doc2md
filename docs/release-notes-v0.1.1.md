@@ -11,7 +11,7 @@
 
 ## v0.1.1 变更（相对 v0.1.0，2026-09-05 ~ 09-07，共 25+ commit）
 
-### 🐛 内容正确性修复（Codex 审查 P0 三件，已闭环）
+### 🐛 内容正确性修复
 
 - **行内空格注入**：HTML→Markdown 由全局加空格改为**片段流 + 相邻规则**（`{t, vStart, vEnd}` 材料包）——修复「重 点」「world .」类错误粘连；
 - **结构化丢失**：列表/表格/引用/锚点不再 textContent 平铺——嵌套列表递归缩进、单元格内行内格式保留、锚包图片 `[![alt](src)](href)`；
@@ -35,7 +35,7 @@
 
 ### ✅ 质量门
 
-- 契约测试 **106/106 全绿**（A/B/C/D/E/G/H/I/J/K/L + N 组，含真实文档样例：CID 论文 / OMML 多公式 / 多 sheet / inlineStr / BLNS 语料）；
+- 契约测试 **106/106 全绿**（A/B/C/D/E/G/H/I/J/K/L + N 组，含真实文档样例：CID PDF / OMML 多公式 / 多 sheet / inlineStr / BLNS 语料）；
 - PWA 审计 48/48；离线 OCR 实证（HELLO / DOC2MD / 2026 全命中，置信度 93%）；CI：lint → test → audit → ocr → build-consistency 全链路绿。
 
 ## 已知限制（欢迎 issue）

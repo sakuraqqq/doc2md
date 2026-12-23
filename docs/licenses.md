@@ -38,7 +38,7 @@
 | 依赖 | 告警 | 判定 | 缓解 / 处置 |
 |---|---|---|---|
 | `pdfjs-dist@3.11.174`（`vendor/pdfjs.pdf.min.js` + worker） | **HIGH** · CVE-2024-4367 / GHSA-wgrm-67xf-hhpq（恶意 PDF → 任意 JS 执行） | **受影响区间内，但本仓配置不可触发** —— 官方说明：仅当 `isEvalSupported` 为 `true`（默认值）时可利用；Workaround = 设为 `false` | `src/pdf.js` 的 `getDocument` 显式 `isEvalSupported: false`；**契约组 H13 守卫该行**（谁删谁红）。随 pdfjs-dist 大版本升级（需重打包 vendor + 本表复核 + `CACHE_NAME` bump + 等价性台）一并消除 |
-| `tar@6.2.1`（`pdfjs-dist → canvas@2.11.2`（dev + optional）`→ @mapbox/node-pre-gyp@1.0.11`） | CRITICAL（多条 node-tar 路径穿越/DoS） | **非交付面** —— 不进 `vendor/`，且 canvas 的 install script 受 npm allow-scripts 管控 | **2026-09-16 用户拍板：接受现状（wontfix）** —— `npm audit fix` 实测零改动（修复版 tar 只在 7.x，而 node-pre-gyp 声明 `^6` ⇒ semver 内无解）。**复查触发条件**：pdfjs-dist 大版本升级（届时 canvas 链自然更新）或该链进入交付面时重评 |
+| `tar@6.2.1`（`pdfjs-dist → canvas@2.11.2`（dev + optional）`→ @mapbox/node-pre-gyp@1.0.11`） | CRITICAL（多条 node-tar 路径穿越/DoS） | **非交付面** —— 不进 `vendor/`，且 canvas 的 install script 受 npm allow-scripts 管控 | **2026-09-16 项目约定：接受现状（wontfix）** —— `npm audit fix` 实测零改动（修复版 tar 只在 7.x，而 node-pre-gyp 声明 `^6` ⇒ semver 内无解）。**复查触发条件**：pdfjs-dist 大版本升级（届时 canvas 链自然更新）或该链进入交付面时重评 |
 
 ## 红线关联
 
@@ -65,7 +65,7 @@
 | BLNS（`tests/data/corpus/blns.txt`） | github.com/minimaxir/big-list-of-naughty-strings | commit `db33ec7`（2026-09-05 获取） | **MIT** | 上游 `LICENSE` 原文（"MIT License / Copyright (c) 2015-2020 Max Woolf"）已随语料存放于 `tests/data/corpus/blns.LICENSE` | ✅ 可商用；MIT 分发义务已履行（附版权声明与许可文本副本） |
 | `real-tables.docx`（`tests/data/`） | mammoth 官方测试集（github.com/mwilliamson/mammoth.js） | 随 v0.1.0 引入（2026-09-04 登记） | **BSD-2-Clause**（随 mammoth 同许可） | 与上表第 4 行 mammoth 同源许可（官方 LICENSE 原文已查证） | ✅ 可再分发（保留版权声明）；仅作本地测试输入 |
 | `real-schema.xlsx` / `real-date.xlsx`（`tests/data/`） | read-excel-file 官方测试集（gitlab.com/catamphetamine/read-excel-file） | 随 v0.1.0 引入（2026-09-04 登记） | **MIT**（随 read-excel-file 同许可） | 与上表第 5 行 read-excel-file 同源许可（npm 包 `license` 字段已查证） | ✅ 可再分发（保留版权声明）；仅作本地测试输入 |
-| `real-cid-paper.pdf` | 第三方期刊论文 | — | **未获授权** | — | ❌ **2026-09-10 起不再随仓库分发**：移入本地 `.私档/`；`tests/data/manifest.json` 不再登记；契约组 B5/C2 在样例缺失时 skip（详见 `tests/CONTRACT.md` §7） |
+| `real-cid-paper.pdf` | 第三方 PDF 样例 | — | **未获授权** | — | ❌ **2026-09-10 起不再随仓库分发**：移入本地 `.私档/`；`tests/data/manifest.json` 不再登记；契约组 B5/C2 在样例缺失时 skip（详见 `tests/CONTRACT.md` §7） |
 
 - 语料只用于**本地测试输入**，不进入运行时产物（index.html/vendor/ 不含 BLNS 内容）。
 - 升级语料 = 改口径：同步 `tests/data/corpus/README.md`（提交号/大小/SHA）与契约组 N1。

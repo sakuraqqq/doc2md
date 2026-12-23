@@ -147,7 +147,7 @@ function buildPdf() {
 }
 
 /* ---------------- PNG 样例（真实字体资产） ----------------
- * 用户拍板（2026-09-04，DD-10）：弃点阵位图字体，改真实无衬线字体（Arial）渲染，保证 OCR 可识别
+ * 设计约定（2026-09-04，DD-10）：弃点阵位图字体，改真实无衬线字体（Arial）渲染，保证 OCR 可识别
  * HELLO/DOC2MD/2026 全部令牌。图像由 tools/gen-sample-image.ps1（Windows GDI+）生成一次，
  * 提交为固定资产 tests/lib/assets/sample-image.png；本生成器只做确定性字节复制（无公式漂移空间）。
  */
@@ -438,7 +438,7 @@ function buildMultiOmmlDocx() {
 }
 
 /* ---------------- v0.1.4 PDF 缺陷样例族（5 个；契约组 U 先红） ----------------
- * 依据：2026-09-14 真机 7 篇 PDF 实测（Chromium 打印的 Jupyter 导出）+ 三方对比材料（本地 .私档/）。
+ * 覆盖 Chromium 打印 PDF 中常见的文本定位模式。
  * 机制（node 侧 pdfjs-dist 算子级取证，2026-09-14）：真实 PDF 的 setTextMatrix 一律 d = -1
  *   （内容流写 `1 0 0 -1 x y Tm`），阅读顺序（自上而下）对应 **cy 递增**，行切换用 `0 20 Td` 正步进；
  *   既有 sample-spacing.pdf 是 d = +1（`1 0 0 1 ... Tm`）→ 阅读顺序对应 cy 递减。两者方向相反，
@@ -472,7 +472,7 @@ const V014_PDF_STREAMS = {
 
 /* ---------------- sample-scale-td.pdf（P1 · 文本空间位移未乘 Tm 缩放；2026-09-16，契约组 U 续号 U9） ----------------
  * 由来：真机 WPS 导出 PDF（9 页通知）实测「字符全对、顺序错乱、零警告」+ 电脑侧算子级取证
- *   （`.私档/项目/复盘/20260916-P1根因-电脑侧.md`：故障 PDF 用 `TD`（dy≡0）3229 次、`Td` 0 次、
+ *   对照样例使用 `TD` 3229 次、`Td` 0 次，
  *   `Tm.a ∈ {0.03,0.045,0.05}`；对照 Chromium 打印 PDF 的 `Tm.a` 恒 1、用 `Td`）。
  * 形态（照抄 WPS 的真实算子形态，缩到最小）：
  *   页面级 `cm` 翻转 + `Tm` 缩放 0.05（Tf 280 → 真实 14pt）+ **逐字 `TD` 推进**（dx=280 = 1em）
@@ -491,7 +491,7 @@ const P1_SCALE_TD_STREAM = [
   `BT /F1 280 Tf 0.05 0 0 -0.05 72 780 Tm ${tdGlyphs('THIRDLINE')} ET`,
 ].join('\n');
 
-/* ---------------- sample-scale-multipage.pdf（P1 同构件 · 多页；2026-09-17 用户拍板 D，契约组 U 续号 U10） ----------------
+/* ---------------- sample-scale-multipage.pdf（P1 同构件 · 多页；2026-09-17 设计约定 D，契约组 U 续号 U10） ----------------
  * 由来：手机侧整合报告 §5.6 建议把野生素材（真机 WPS 9 页通知）入库当第 20 个对照样例；
  *   但野生素材是**真实公文**（真实单位名 + 文号 + 个人路径）⇒ 撞隐私红线与 tests/data 公开性（红线 11），
  *   **不能直接入库**。改为按同一**结构特征**合成同构件（虚构文字、确定性字节、生成而非拷贝）：
@@ -503,7 +503,7 @@ const P1_SCALE_TD_STREAM = [
  *   P1 `NA`(x72→) 接 `NB`(x100) · P2 `QA` 接 `QB`(x97.2) · P3 `RA` 接 `RB`(x88.8)；每页另有 PC/PD、QC/QD、RC/RD。
  * 修前（位移未缩放 ⇒ 每字推进 280）：同行两对象按 x 排序后**交错**（U10 判据即抓此形态）。
  * 局限（如实标注）：合成件用 Helvetica ⇒ **不含中文**（中文需内嵌 CID 字体，非本夹具范围）；
- *   真机那份的中文形态由 `.私档/` 野生素材承担，其**几何特征**由本夹具长期守护。 */
+ *   使用合成字形复现相同的几何特征。 */
 const multiPageScaled = (scale, x2, tags) =>
   [
     '1 0 0 -1 0 842 cm',
@@ -711,17 +711,12 @@ put('sample-omml-parenfrac.docx', buildParenFracDocx());
 put('sample-omml-multi.docx', buildMultiOmmlDocx());
 put('sample-spacing.pdf', buildSpacingPdf());
 
-/* ---------------- real-cid-paper.pdf（用户提供真实中文，t26 样例登记——只锁不生成） ----------------
- * 来源：用户提供的《第三方论文（标题略）》（4 页学术综述，公开性质；无个人敏感信息——
- * 2026-09-05 人工检查标题/作者/正文均为学术内容）。
- * 生成器只做字节登记（manifest 字节锁：CID 中文 PDF 内容随来源不可重生成——若字节变化 = 样例被改动，
- * 由 B5 + C 组 cid-paper 断言生命周期暴露）；文件本身由人工从 Downloads 复制进 tests/data/。
- */
+// 外部 PDF 没有再分发许可，仅允许在本地核对。公开清单应在干净检出中生成。
 const cidPdf = path.join(OUT, 'real-cid-paper.pdf');
 if (fs.existsSync(cidPdf)) {
   put('real-cid-paper.pdf', fs.readFileSync(cidPdf));
 } else {
-  console.log('  （real-cid-paper.pdf 缺失——跳过登记；用户重新提供后重跑 gen:samples）');
+  console.log('  （real-cid-paper.pdf 缺失——跳过登记；不影响公开样例）');
 }
 put('real-big.xlsx', buildBigXlsx());
 put('sample-inlinestr.xlsx', buildInlineStrXlsx());
@@ -1148,7 +1143,7 @@ function buildNumFmtDateXlsx() {
 const manifest = {
   label: 'doc2md 契约测试固定样例 v1',
   generator: 'tests/gen-samples.mjs（确定性输出，可复现）',
-  note: '脱敏合成数据；PDF 样例为纯拉丁文本层（拍板点 T-2）；PNG 为真实字体（Arial）OCR 样例（HELLO DOC2MD 2026，图像资产 tests/lib/assets/sample-image.png，DD-10）；real-multisheet.xlsx/sample-images.docx/sample-math.docx 为 P1 契约组 G/I/J 的合成样例（契约先红 t4）；sample-omml-noe.docx/sample-spacing.pdf 为复审契约组 L/K（k6）的合成样例（契约先红 t14，第三方复审报告 §1.5/§1.6）；sample-omml-parenfrac.docx 为 L2（括号内分数：m:d > m:e > m:f）样例（契约先红 t20，ZCode A 批 ②）；sample-omml-multi.docx 为 L3（oMathPara 双公式）样例（契约先红 t23）；real-cid-paper.pdf 为第三方中文期刊论文（标题/作者略、未授权、不入库）；sample-legacy-doc.doc 为 .doc 老格式（OLE2 魔数 D0CF11E0A1B11AE1，512 B 确定性填充）友好提示样例（契约组 O，真实用户反馈 2026-09-08）；sample-shuffle-sheets.xlsx 为 sheet 映射错位样例（workbook 顺序 ≠ 文件顺序，第五轮审查报告 §1.1——契约组 G3）；sample-symbols.pdf 为纯 ASCII 符号文本层样例（第五轮审查报告 §1.2 质量门误杀——契约组 P）；sample-lowtext.pdf 为私用区 U+E050 文本层样例（第五轮审查报告 §1.2 OCR 失败兜底——契约组 P）；sample-truncated.txt 为 UTF-8 末尾截断样例（第五轮审查报告 §1.4 FFFD 过度触发——契约组 F7）；sample-corrupt-xlsx.xlsx 为损坏 xlsx 越界样例（EOCD localOff 越界，第五轮审查报告 §1.5——契约组 G4）；sample-numfmt-date.xlsx 为 numFmt=14 序列号日期样例（45123/45292.75，第六轮审查报告 §2.3——契约组 G5）；sample-rels-dotdot.xlsx 为 rels Target 用 `../` 相对路径样例（第七轮审查报告 §2.2——契约组 G6）；sample-flipped-tm.pdf / sample-monospace-code.pdf / sample-tl-leading.pdf / sample-quote-ops.pdf / sample-overprint.pdf 为 v0.1.4 缺陷批合成样例（契约组 U 先红；由来 = 2026-09-14 真机 7 篇 Chromium 打印 PDF 实测 + 算子级取证：A1 翻转 Tm 行序反向 / A2 缺 `TL`(36) 算子 / A3 等宽代码围栏 / A4 同位置叠印去重；全部自造合成、纯拉丁文本层、确定性字节）；sample-bmw-text.txt / sample-gif8-text.txt / sample-pdf-mention.txt / sample.bmp / sample.gif / sample-big5-upper-meta.html / sample-image-alt.docx 为 v0.1.4 批 3 契约组 V 样例（2026-09-14：B1 `BM*`·`GIF8*` 前缀误判的纯文本负例 + 1×1 真 BMP/GIF 正例、B2 正文提及 `%PDF` 的纯文本负例、B3 大写 `<META CHARSET="big5">` 的 Big5 编码 HTML、C1 docx 图片 alt 取 `descr`；全部自造合成、确定性生成、manifest 字节锁）；sample-scale-td.pdf 为 **P1（PDF 文本层顺序错乱）**合成样例（契约组 U 续号 **U9**；2026-09-16 真机 WPS 导出 PDF 实测 + 电脑侧算子级取证驱动：文本空间位移未乘 Tm 缩放 ⇒ 同一视觉行的两个文本对象按 x 排序后交错；样例形态 = 页面级 cm 翻转 + Tm 缩放 0.05 + 逐字 TD 推进 + 同一行两对象）',
+  note: '固定回归样例，覆盖文本编码、PDF 字体和坐标、DOCX 公式与图片、XLSX 表格及 OCR。外部 PDF 和大文件夹具不随仓库分发。',
   files: outFiles,
 };
 /* ---------------- 卡 045（`A7.4`）：OLE2 分型夹具（最小 CFB 壳；合成·确定性·进 manifest 字节锁）
@@ -1198,22 +1193,14 @@ put('ole2-excel.dat', buildOle2('Workbook'));
 put('ole2-ppt.dat', buildOle2('PowerPoint Document'));
 put('ole2-encrypted.dat', buildOle2('EncryptedPackage'));
 
-/* ---------------- 卡 045：先红夹具（手机侧确定性生成 —— **只锁不生成**） ----------------
- * 来源：调度线 `队列/045-附件-先红夹具/夹具/`（2026-10-06 手机侧 `生成-先红夹具.py` 产出，
- * 外部确定性产物）。⛔ 本生成器**不重生成**它们（源在另一个工作区）——只做字节登记；
- * 文件由人工复制进 `tests/data/`（同 `real-cid-paper.pdf` 先例，L711 那段）。改名映射：
- *   先红-A3-代理对-U20000.pdf        → sample-nonbmp-u20000.pdf    （V1：pdfjs 读作 `𠀀中`）
- *   先红-A3v2-简单字体-ToUnicode.pdf → sample-nonbmp-tounicode.pdf （V2：pdfjs 读作 `中𠀀😀`）
- *   先红-A3v3-Type0-3码位.pdf        → sample-nonbmp-type0.pdf     （V3：pdfjs 给两个**孤立代理项**）
- *   先红-A4-注音rPh.xlsx             → sample-rph-ruby.xlsx         （`<rPh>` 注音混入正文）
- */
+// 这四个样例固定了非 BMP 字符、孤立代理项及注音元素的原始字节，仅登记，不重建。
 for (const n of ['sample-nonbmp-u20000.pdf', 'sample-nonbmp-tounicode.pdf', 'sample-nonbmp-type0.pdf', 'sample-rph-ruby.xlsx']) {
   const f = path.join(OUT, n);
   if (fs.existsSync(f)) put(n, fs.readFileSync(f));
   else console.log(`  （${n} 缺失——跳过登记；复制进 tests/data/ 后重跑 gen:samples）`);
 }
 
-manifest.note += '；卡 045（2026-10-06）新增：ole2-word.dat / ole2-excel.dat / ole2-ppt.dat / ole2-encrypted.dat 为**最小 CFB 壳**（合法 CFB v3：512 B 头 + FAT + 目录扇区，共 1536 B；目录项放真实流名 UTF-16LE，文件名中性 `.dat` ⇒ 专证「OLE2 分型由**内容**定、不看扩展名」——`A7.4`）；sample-nonbmp-u20000.pdf / sample-nonbmp-tounicode.pdf / sample-nonbmp-type0.pdf / sample-rph-ruby.xlsx 为**手机侧确定性生成的先红夹具**（调度线 `队列/045-附件-先红夹具/`，2026-10-06；**只锁不生成**，人工复制入 `tests/data/`，同 real-cid-paper.pdf 先例——`A.3` 非 BMP 代理对 / `A.4` `<rPh>` 注音）。';
+manifest.note += 'OLE2 样例使用最小 CFB 结构测试按内容分型。非 BMP 字符和注音样例只核对字节，不由本脚本重新生成。';
 
 // 卡 114：同一 PNG 关系有两个独立描述。WMF 只测试透传，使用合成的空图元文件。
 function buildMixedDocx() {

@@ -2,18 +2,13 @@
 /**
  * privacy-gate.mjs —— 隐私门禁引擎（零依赖，纯 Node）
  *
- * ┌─ 它是什么层？───────────────────────────────────────────────────────────┐
- * │ 它扫的是**产物**（要提交/要推送的文件内容），不是**命令字符串**。        │
- * │ ⇒ 不存在"同一意图无限种编码"那种必败结构：敏感值写进文件就是写进去了。   │
- * │ 但它的绕过是**离散且可审计**的：--no-verify / 删钩子 / 网页端提交 /      │
- * │ 另一个没装钩子的克隆。⇒ **本机钩子只防"手滑"，不防"有意绕过"。**        │
- * │ 真正挡得住绕过的只有服务端（required status check / ruleset）。          │
- * └────────────────────────────────────────────────────────────────────────┘
+ * 钩子检查暂存区或待推送提交。CI 独立检查提交范围。
+ * 缺少词表时只能运行明确标记的公开规则检查，详见 .githooks/README.md。
  *
  * 模式：
  *   --staged           扫暂存区新增行           （pre-commit 用）
  *   --stdin-refs       扫 stdin 给的推送范围     （pre-push 用）
- *   --range <a>..<b>   扫指定提交范围
+ *   --range <a>..<b>   扫指定提交范围，外部贡献无私有词表时可显式指定 --public-only
  *   --all              体检：全量扫已跟踪文件（**只报告不拦**，除非加 --strict）
  *   --selftest         规则自检：正例必红 / 白名单必绿
  *
@@ -73,6 +68,10 @@ function isSigningFilePath(filePath) {
 }
 
 function checkForbiddenPath(filePath, commit) {
+  const path = stripOuterQuotes(filePath).replaceAll('\\', '/').toLowerCase()
+  if (path === 'agents.local.md' || path === 'tests/data/real-cid-paper.pdf' || path.startsWith('.dsh/') || path.startsWith('.私档/')) {
+    return { rule: 'local-only', desc: '本地配置或私档', fix: '从暂存区移除并留在本地', file: '<local>', line: 0, commit }
+  }
   if (!isSigningFilePath(filePath)) return null
   return {
     rule: 'signing-keystore-file',
@@ -169,7 +168,7 @@ const RULES = [
     desc: '设备序列号 / IMEI / 机型（带上下文）',
     // ⚠️ 下限 {5,31}（总长 ≥6）不是随手写的：实测 `{3,31}` 会在 doc2md 命中 6 处
     //    **长度恰好为 5** 的误报（tests/ 里的普通标识符）。真序列号 ≥8 位、IMEI 15 位、
-    //    机型如 V2573A 是 6 位 ⇒ 5 位不可能是设备标识。**别再把下限调回去。**
+    //    机型如 M1234X 是 6 位 ⇒ 5 位不可能是设备标识。**别再把下限调回去。**
     // 分隔符和后面的空白一起可选。若只让分隔符可选，两侧无界空白会引起超线性回溯。
     // 这类写法实测卡住过事件循环，不能只关掉 sonarjs/super-linear-regex 告警。
     find: /(?:序列号|设备序列号|IMEI|设备号|机型)\s*(?:[:：=]\s*)?[`"']{0,2}([A-Za-z0-9][A-Za-z0-9_-]{5,31})/g,
@@ -247,13 +246,25 @@ function loadDenylist(repoRoot) {
     if (v && !v.startsWith('#')) set.add(v)
   }
   for (const e of String(process.env.PRIVACY_DENYLIST || '').split(/\r?\n/)) push(e)
-  const p = join(repoRoot, '.私档', '隐私-denylist.txt')
   try {
-    if (existsSync(p)) for (const e of readFileSync(p, 'utf8').split(/\r?\n/)) push(e)
-  } catch {
-    /* 读不到就当没有：denylist 是补强层，不替代形状规则 */
+    const data = readFileSync(join(repoRoot, '.私档', '隐私-denylist.txt'))
+    for (const e of new TextDecoder('utf-8', { fatal: true }).decode(data).split(/\r?\n/)) push(e)
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      console.error('本地隐私词表读取失败，请检查文件类型、权限及 UTF-8 编码。')
+      process.exit(2)
+    }
   }
   DENY = [...set]
+}
+
+function verifyCoverage() {
+  if (DENY.length) return
+  if (has('--strict') || has('--stdin-refs') || (has('--range') && !has('--public-only'))) {
+    console.error('缺少有效隐私词表。请提供 PRIVACY_DENYLIST 或本地词表，拒绝将不完整检查标记为通过。')
+    process.exit(2)
+  }
+  console.error('仅公开规则：未加载私有词表，不代表完整隐私检查。')
 }
 
 /**
@@ -380,7 +391,7 @@ function gitToFile(args, outPath, cwd) {
   const fd = openSync(outPath, 'w')
   try {
     // eslint-disable-next-line sonarjs/no-os-command-from-path -- 命令名是固定字面量 `git`（不接受外部输入）；本仓 tools/ 只在 CI 与开发者本机受控环境运行，PATH 不含不可信目录
-    const res = spawnSync('git', args, { cwd, stdio: ['ignore', fd, 'inherit'] })
+    const res = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd, stdio: ['ignore', fd, 'inherit'] })
     if (res.error) return { ok: false, err: String(res.error) }
     return { ok: res.status === 0, err: `git exit ${res.status}` }
   } catch (e) {
@@ -493,7 +504,7 @@ const KNOWN_GAPS = [
   ['真实姓名 / 学号 / 单位', '无法可靠正则 ⇒ 只能靠评审 + `.私档/` 隔离'],
   ['图片 / PDF / 截图里的路径', '`--all` 跳过含 NUL 的文件 ⇒ 图里的字它看不见'],
   ['已提交的历史', '`--all` 只报告、不阻断、不清理；清史是另一件事'],
-  ['手机机型（如 V2573A）', '**公众机型号不是设备标识**，不算个人数据；唯一标识是序列号，那个会拦'],
+  ['手机机型（如 M1234X）', '**公众机型号不是设备标识**，不算个人数据；唯一标识是序列号，那个会拦'],
 ]
 
 // ── 自检：正例必红、白名单必绿、源码自清洁 ────────────────────────────────
@@ -507,7 +518,7 @@ const KNOWN_GAPS = [
 //    真实泄漏值只能进 `--explain` 的哈希，绝不能进源码。
 const J = (...p) => p.join('')
 const POSITIVE = [
-  ['win-user-path', J('见 C:\\Users\\', 'zhangsan', '\\dsh-workspace\\doc2md 下的文件')],
+  ['win-user-path', J('见 C:\\Users\\', 'zhangsan', '\\example-workspace\\doc2md 下的文件')],
   ['posix-home-path', J('路径 /home/', 'zhangsan', '/project/x 不存在')],
   ['lan-ipv4', J('服务跑在 ', '10.20.30', '.40:8099')],
   ['lan-ipv4', J('校园网 ', '172.16.9', '.9 与 ', '192.168.1', '.100')],
@@ -546,7 +557,7 @@ const PATH_NEGATIVE = [
 ]
 const NEGATIVE = [
   ['win-user-path', '报告里写 <工作区> 而不是本机路径'],
-  ['win-user-path', 'C:\\Users\\<用户名>\\dsh-workspace'],
+  ['win-user-path', 'C:\\Users\\<用户名>\\example-workspace'],
   ['win-user-path', 'C:/Users/someone/ws/pastes/x.txt'],
   ['win-user-path', '文档里说「无 C:\\Users」这句本身'],
   ['posix-home-path', 'Emscripten 虚拟路径 /home/web_user'],
@@ -709,7 +720,8 @@ if (has('--selftest')) selftest()
 
 const cwd = process.cwd()
 ALLOW = loadAllowlist(cwd) // 允许清单只在真跑时读；--selftest 不读
-loadDenylist(cwd) // 私有 denylist 同理：--selftest 用合成样本
+loadDenylist(cwd)
+verifyCoverage()
 let findings = []
 let mode = ''
 let legacyExempted = 0
@@ -792,23 +804,23 @@ try {
     }
     findings = scanPatch(patchText, { trackCommit: true })
   } else if (has('--all')) {
-    mode = 'all（全量体检，只报告不拦）'
+    mode = has('--strict') ? '全仓严格检查' : '全仓报告'
     const listFile = join(tmp, 'files.txt')
-    const r = gitToFile(['ls-files'], listFile, cwd)
+    const r = gitToFile(['ls-files', '-z'], listFile, cwd)
     if (!r.ok) {
       console.error(`✗ 隐私门禁：读不到文件清单（${r.err}）⇒ fail-closed。`)
       process.exit(2)
     }
-    for (const rel of readFileSync(listFile, 'utf8').split('\n').map((s) => s.trim()).filter(Boolean)) {
+    for (const rel of readFileSync(listFile, 'utf8').split('\0').filter(Boolean)) {
       const pathHit = checkForbiddenPath(rel)
       if (pathHit) findings.push(pathHit)
       const abs = join(cwd, rel)
-      if (!existsSync(abs)) continue
       let buf
       try {
         buf = readFileSync(abs)
       } catch {
-        continue
+        console.error('跟踪文件读取失败，无法完成全仓检查。')
+        process.exit(2)
       }
       if (buf.includes(0)) continue
       findings.push(...scanText(buf.toString('utf8'), rel))
@@ -833,7 +845,11 @@ try {
 
 // ── 报告（只出类别与位置，绝不回显命中值）────────────────────────────────
 if (findings.length === 0) {
-  const notes = []
+  if (!DENY.length) {
+    console.log('仅公开规则未发现违规。')
+    process.exit(0)
+  }
+  const notes = ['私有词表已加载']
   if (legacyExempted > 0) notes.push(`存量基线豁免 ${legacyExempted} 处`)
   if (legacySlack.length > 0) notes.push(`可收紧 ${legacySlack.length} 项：${legacySlack.join('、')}`)
   const suffix = notes.length > 0 ? `；${notes.join('；')}` : ''
@@ -863,5 +879,5 @@ if (advisoryOnly) {
   console.error('\n（--all 为体检模式：只报告，不阻断。）')
   process.exit(0)
 }
-console.error('\n（确需绕过：git commit/push --no-verify。**绕过会被 git 记录在案，请勿默认使用。**）')
+console.error('\n请核对命中位置并修复后重新检查。')
 process.exit(1)

@@ -2,7 +2,7 @@
  *
  * 为什么需要它：这两个守卫分别出现过「假绿」（deploy-smoke：单引号引用、`..` 逃逸）
  * 与「假红」（audit-delivery：把传递链告警记到交付包头上）。**守卫自己必须能被测红**，
- * 否则「修好了」只是又一次口头承诺。来源：docs/doc2md-第九轮审查报告-2026-09-17.md §2.2/§2.3。
+ * 否则「修好了」只是又一次口头承诺。
  *
  * 用法：node tools/guard-selftest.mjs   → 全部断言通过 exit 0；任一失败 exit 1
  * 夹具写在 `.tmp/guard-selftest/`（gitignored，每次运行重建 → 幂等）。
@@ -189,7 +189,7 @@ ok(
 const NEG_DIR = path.join(TMP, 'privacy-range');
 fs.rmSync(NEG_DIR, { recursive: true, force: true });
 fs.mkdirSync(NEG_DIR, { recursive: true });
-const gitSafeEnv = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.directory', GIT_CONFIG_VALUE_0: '*' };
+const gitSafeEnv = { ...process.env, PRIVACY_DENYLIST: 'synthetic-deny-term' };
 /* eslint-disable-next-line sonarjs/no-os-command-from-path -- 命令名是固定字面量 `git`（不接受外部输入）；本仓 tools/ 只在 CI 与开发者本机受控环境运行 */
 const gitIn = (...args) => spawnSync('git', args, { cwd: NEG_DIR, encoding: 'utf8', env: gitSafeEnv });
 gitIn('init', '-q');
@@ -216,6 +216,39 @@ gitIn('commit', '-q', '--no-verify', '-m', 'add-synthetic-email-and-mobile');
 const gatePath = path.join(ROOT, 'tools', 'privacy-gate.mjs');
 const runGateArgs = (...args) => spawnSync(process.execPath, [gatePath, ...args], { cwd: NEG_DIR, encoding: 'utf8', env: gitSafeEnv });
 const runGate = (range) => runGateArgs('--range', range);
+
+// 隔离宿主词表，测试缺失、加载失败及外部贡献场景。
+const withoutList = (...args) => spawnSync(process.execPath, [gatePath, ...args], {
+  cwd: NEG_DIR, encoding: 'utf8', env: { ...gitSafeEnv, PRIVACY_DENYLIST: ' # comment only' },
+});
+const cleanRange = ['--range', 'HEAD~2..HEAD~1'];
+const missing = withoutList(...cleanRange);
+ok('隐私检查：提交范围缺词表时阻断', missing.status === 2 && missing.stderr.includes('PRIVACY_DENYLIST'));
+ok('隐私检查：严格全仓缺词表时阻断', withoutList('--all', '--strict').status === 2);
+ok('隐私检查：推送缺词表时阻断', withoutList('--stdin-refs').status === 2);
+const limited = withoutList(...cleanRange, '--public-only');
+ok('外部贡献仅检查公开规则，不能声称完整通过', limited.status === 0 && limited.stderr.includes('仅公开规则') && !limited.stdout.includes('隐私门禁通过'));
+ok('仅公开规则仍拦截违规', withoutList('--range', 'HEAD~1..HEAD', '--public-only').status === 1);
+const localList = path.join(NEG_DIR, '.私档', '隐私-denylist.txt');
+fs.mkdirSync(path.dirname(localList), { recursive: true });
+fs.writeFileSync(localList, '# empty');
+ok('本地空词表不能充当完整检查', withoutList(...cleanRange).status === 2);
+fs.writeFileSync(localList, '再加一行完全干净的内容');
+const denied = withoutList(...cleanRange);
+ok('本地词表命中并且不回显', denied.status === 1 && denied.stderr.includes('[private-denylist]') && !(denied.stdout + denied.stderr).includes('再加一行完全干净的内容'));
+fs.unlinkSync(localList);
+fs.mkdirSync(localList);
+ok('本地词表读取异常不能静默降级', runGateArgs(...cleanRange).status === 2);
+fs.rmdirSync(localList);
+for (const name of ['AGENTS.local.md', '.dsh/skills/sample/SKILL.md', '.私档/sample.md', 'tests/data/real-cid-paper.pdf']) {
+  const target = path.join(NEG_DIR, name);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, Buffer.from([0, 1]));
+  gitIn('add', '-f', '--', name);
+  const check = runGateArgs('--staged');
+  ok('强制暂存也须阻止本地文件 ' + name, check.status === 1 && check.stderr.includes('[local-only]'));
+  gitIn('rm', '--cached', '--', name);
+}
 
 let g = runGate('HEAD~2..HEAD~1');
 ok('privacy-gate 正例：干净区间 exit 0（红不是环境噪声）', g.status === 0, `status=${g.status} ${g.stderr.trim()}`);

@@ -11,11 +11,7 @@ out/
 *.tgz
 *.tar.gz
 
-# --- Capacitor 阶段 0（卡 008）：webDir 暂存目录 ---
-#   为什么是精选副本而不是仓库根：Capacitor 的 `npx cap sync/copy` 是**整目录拷贝、无 ignore 机制**
-#   ⇒ 用仓库根会把 `.私档/`（红线 9 私人策略文档）与 node_modules 一起打进 APK。
-#   内容 = 交付面（index.html + vendor/ + langs/ + icons/ + manifest.json + sw.js + assets/）。
-#   见 docs/ANDROID-CAPACITOR-阶段0.md §2。
+# Android 打包只使用构建出的 Web 资源。
 www/
 
 # --- 本地开发配置 ---
@@ -32,23 +28,18 @@ pastes/
 *.log
 .pw-browsers/
 
-# --- Linux 侧本机测试环境（含本机绝对路径，永不入库；2026-09-14 实测补入）---
-#   .env.sh 内是 /home/<user>/... 绝对路径；.venv-markitdown 为 markitdown 对比用 Python venv
-#   （约 340MB 第三方包）；.home/.debs 为免 root 方案的假 HOME 与解包系统库；_cmp 为临时对比目录
+# 本地环境与工具缓存
 .env.sh
 .env.sh.bak-*
 .home/
 .debs/
 .venv-markitdown/
 _cmp/
-
-# --- AgentTeams 团队运行时状态（含 inbox 会话数据，不入库）---
 .agent-teams/
 
-# --- 私人/策略文档（永不入库：毕设策略/导师沟通/商业化攻略）---
+# 本地资料与辅助脚本
 .私档/
-
-# --- 软著/商业化材料与脚本存档（红线 9：永不入库；2026-09-08 第六轮 §1.1）---
+/tests/data/real-cid-paper.pdf
 docs/copyright/
 tools/gen-copyright.mjs
 tools/_verify-clean.mjs
@@ -56,27 +47,20 @@ tools/_pdf-pages.mjs
 .script-archive/
 
 # --- 本地工作记录 ---
-#   ⚠️ 只管【新文件】；docs/ 里已入库的存量属【有意保留】(grandfather)，⛔ 不搬不删
 docs/*回执*.md
 docs/*交接*.md
 docs/*会话总结*.md
-docs/任务台账-NEW*.md
+docs/任务台账*.md
 # --- 系统 / 编辑器 ---
 Thumbs.db
 .DS_Store
 .idea/
 .vscode/
 
-# tesseract.js node 版缓存残留（写在 process.cwd() 而非 langPath；tools/verify-ocr.mjs 与一次性台架脚本
-# 中断/漏清理时会留在仓库根目录）
-# 2026-09-11 用户拍板：先忽略，verify:ocr 通过后再删除该文件
-# 2026-09-15 补 chi_sim —— 当天真机 OCR 台架脚本漏清理，实产 2,471,033 B 缓存（未跟踪，但会被 git add -A 带走）
-# 锚定到根目录，避免误伤 langs/ 下的正式资产（两者均已入库，ignore 规则对已跟踪文件无影响）
+# OCR 语言缓存
 /eng.traineddata
 /chi_sim.traineddata
 
-# --- 本地运行态与发布下载（2026-12-16 · 卡 109 同批卫生项）---
-#   .local/ : gh CLI 设备登录状态（state/gh/device-id）—— 凭据类，永不入库
-#   /release-dl/ : 维护者从 release-build artifact 下载的发布件（app-release.apk + SHA256SUMS.txt），只在本机核对用
+# 本地工具状态与下载产物
 .local/
 /release-dl/
