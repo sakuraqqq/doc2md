@@ -209,6 +209,43 @@ function lineIsTable(line) {
   return /^\s*\|/.test(line);
 }
 
+function isTableDelimiter(line) {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|')) return false;
+  const cells = trimmed.replace(/^\|/, '').replace(/\|$/, '').split('|');
+  return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell.trim()));
+}
+
+function lineAt(source, start) {
+  const end = source.indexOf('\n', start);
+  return source.slice(start, end < 0 ? source.length : end);
+}
+
+function tableBlockStart(source, start) {
+  let blockStart = start;
+  let prevEnd = start - 1;
+  while (prevEnd > 0) {
+    const prevStart = source.lastIndexOf('\n', prevEnd - 1) + 1;
+    if (!lineIsTable(source.slice(prevStart, prevEnd))) break;
+    blockStart = prevStart;
+    prevEnd = prevStart - 1;
+  }
+  return blockStart;
+}
+
+/** 分段从表格数据行开始时，向前找回同一张表的表头与分隔行。 */
+function tableHeaderBefore(source, start) {
+  if (start <= 0 || source.charCodeAt(start - 1) !== 10) return '';
+  if (!lineIsTable(lineFrom(source, start))) return '';
+  const blockStart = tableBlockStart(source, start);
+  if (blockStart >= start) return '';
+  const header = lineAt(source, blockStart);
+  const sepStart = blockStart + header.length + 1;
+  if (sepStart >= start) return '';
+  const sep = lineAt(source, sepStart);
+  return isTableDelimiter(sep) ? header + '\n' + sep + '\n' : '';
+}
+
 function lineIsListItem(line) {
   return /^\s*(?:[-*+]|\d+[.)])\s+/.test(line);
 }
@@ -340,17 +377,71 @@ function humanSize(chars) {
   return chars + ' 字符';
 }
 
-/** 截断位置按 UTF-16 码元计算，不能拆开代理对。调用方根据 cut 显示截断提示。 */
-function truncateSource(source) {
-  if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
+function fenceStateAt(source, end) {
+  let fence = null;
+  let i = 0;
+  while (i < end) {
+    let lineEnd = source.indexOf('\n', i);
+    if (lineEnd < 0 || lineEnd > end) lineEnd = end;
+    fence = fenceStateOf(source.slice(i, lineEnd), fence);
+    i = lineEnd + 1;
+  }
+  return fence;
+}
+
+function safeTruncateEnd(source) {
   let end = MAX_SOURCE_CHARS;
   const code = source.charCodeAt(end - 1);
   if (code >= 0xd800 && code <= 0xdbff) end -= 1;
-  return { text: source.slice(0, end), cut: true };
+  return end;
+}
+
+function lineStartBefore(source, pos, need) {
+  let prev = pos >= 2 ? source.lastIndexOf('\n', pos - 2) : -1;
+  while (prev >= 0 && prev + 1 + need > MAX_SOURCE_CHARS) {
+    prev = prev > 0 ? source.lastIndexOf('\n', prev - 1) : -1;
+  }
+  return prev >= 0 ? prev + 1 : 0;
+}
+
+function fitClosingFence(source, cut, closeText) {
+  if (!closeText || cut + closeText.length <= MAX_SOURCE_CHARS) return { cut, closeText };
+  let next = cut;
+  let need = closeText.length;
+  while (next > 0) {
+    next = lineStartBefore(source, next, need);
+    if (next <= 0) break;
+    const fence = fenceStateAt(source, next);
+    const activeClose = fence ? fence.char.repeat(fence.len) + '\n' : '';
+    if (next + activeClose.length <= MAX_SOURCE_CHARS) return { cut: next, closeText: activeClose };
+    need = activeClose.length;
+  }
+  return { cut: 0, closeText: '' };
+}
+
+function shouldDropPartialLine(lineStart, atLineEnd, fence, partial) {
+  if (atLineEnd || lineStart <= 0) return false;
+  return Boolean(fence) || Boolean(fenceMark(partial)) || lineIsTable(partial);
+}
+
+/** 截断点按 UTF-16 码元计算，不拆开代理对；落在表格行或代码围栏中间时退到行首并补闭合围栏。 */
+function truncateSource(source) {
+  if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
+  const end = safeTruncateEnd(source);
+  const atLineEnd = source.charCodeAt(end - 1) === 10;
+  const lineStart = atLineEnd ? end : source.lastIndexOf('\n', end - 1) + 1;
+  const partial = atLineEnd ? '' : source.slice(lineStart, end);
+  const fence = fenceStateAt(source, lineStart);
+  let cut = shouldDropPartialLine(lineStart, atLineEnd, fence, partial) ? lineStart : end;
+  let closeText = fence ? fence.char.repeat(fence.len) + '\n' : '';
+  const fitted = fitClosingFence(source, cut, closeText);
+  cut = fitted.cut;
+  closeText = fitted.closeText;
+  return { text: source.slice(0, cut) + closeText, cut: true };
 }
 
 /** 先处理图片，再清洗 HTML 并检查剩余资源属性。 */
-function renderSegmentHtml(segmentText, defsText) {
+function renderSegmentHtml(segmentText, defsText, breaks) {
   const marked = markedApi();
   const purifier = purifyApi();
   if (!marked || typeof marked.parse !== 'function') throw new Error('Markdown 渲染器未加载（vendor/marked.min.js）');
@@ -358,7 +449,7 @@ function renderSegmentHtml(segmentText, defsText) {
   installSanitizeHook(purifier);
   const body = defsText ? defsText + '\n' + segmentText : segmentText;
   const template = document.createElement('template');
-  template.innerHTML = String(marked.parse(body, { gfm: true, breaks: false, async: false }));
+  template.innerHTML = String(marked.parse(body, { gfm: true, breaks: breaks === true, async: false }));
   replaceImages(template.content);
   // 直接在 DOM 片段上检查，省去中间的序列化和重新解析。
   const clean = purifier.sanitize(template.content, PURIFY_DOM_CONFIG);
@@ -371,7 +462,7 @@ function renderSegmentHtml(segmentText, defsText) {
 /**
  * 渲染 Markdown 为已消毒 HTML（只渲染首段；余下内容由 mountPreview 的「继续渲染」追加）。
  * @param {string} text Markdown 原文
- * @param {{segmentChars?: number}} [opts]
+ * @param {{segmentChars?: number, breaks?: boolean}} [opts]
  * @returns {string}
  */
 export function renderMarkdown(text, opts) {
@@ -379,9 +470,10 @@ export function renderMarkdown(text, opts) {
   if (!raw.trim()) return EMPTY_HTML;
   const limited = truncateSource(raw);
   const budget = (opts && opts.segmentChars) || SEGMENT_TEXT_CHARS;
+  const breaks = Boolean(opts && opts.breaks);
   const defs = collectRefDefinitions(limited.text);
   const end = findSegmentEnd(limited.text, 0, budget);
-  let html = renderSegmentHtml(limited.text.slice(0, end), defs);
+  let html = renderSegmentHtml(limited.text.slice(0, end), defs, breaks);
   if (end < limited.text.length) {
     html +=
       '<p class="md-more-note">（已渲染前 ' +
@@ -409,7 +501,8 @@ function moreLabel(state) {
 
 function renderNextSegment(state) {
   const end = findSegmentEnd(state.source, state.pos, state.budget);
-  const html = renderSegmentHtml(state.source.slice(state.pos, end), state.defs);
+  const header = tableHeaderBefore(state.source, state.pos);
+  const html = renderSegmentHtml(header + state.source.slice(state.pos, end), state.defs, state.breaks);
   state.pos = end;
   state.note = splitNote(state.source, end);
   return html;
@@ -456,7 +549,7 @@ function makeMoreControl(state) {
 /** 先挂载首段，剩余内容由继续渲染按钮逐段追加。原文超限时另行显示截断提示。
  * @param {Element} el
  * @param {string} text
- * @param {{segmentChars?: number}} [opts]
+ * @param {{segmentChars?: number, breaks?: boolean}} [opts]
  * @returns {string} 初次挂载后的 innerHTML
  */
 export function mountPreview(el, text, opts) {
@@ -469,7 +562,14 @@ export function mountPreview(el, text, opts) {
   }
   const limited = truncateSource(raw);
   const budget = (opts && opts.segmentChars) || SEGMENT_TEXT_CHARS;
-  const state = { source: limited.text, budget: budget, pos: 0, defs: collectRefDefinitions(limited.text), note: '' };
+  const state = {
+    source: limited.text,
+    budget: budget,
+    pos: 0,
+    defs: collectRefDefinitions(limited.text),
+    note: '',
+    breaks: Boolean(opts && opts.breaks),
+  };
   el.innerHTML = renderNextSegment(state);
   if (state.pos < state.source.length) el.appendChild(makeMoreControl(state));
   if (limited.cut) {

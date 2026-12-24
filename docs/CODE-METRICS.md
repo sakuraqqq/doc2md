@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-23T15:53:28.219Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-23T19:11:23.357Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：57；函数总数：1556；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：57；函数总数：1566；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1556 个，超限 0 个。
+重构后当前：函数 1566 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -65,13 +65,14 @@
 | tools/measure-xlsx-peak.mjs | main | 282 | 9 | 9 |
 | tools/privacy-gate.mjs | loadDenylist | 257 | 9 | 9 |
 | src/convert.js | isOcrHash | 211 | 9 | 8 |
+| src/markdown-preview.js | mountPreview | 555 | 9 | 8 |
 | src/ocr-byo.js | byoEndpoint | 93 | 9 | 8 |
 | src/ui/files.js | wireSearchPage | 386 | 9 | 8 |
 | src/ui/files.js | recordHistory | 613 | 9 | 8 |
 | src/ui/notice.js | visibleObstacleTop | 75 | 9 | 8 |
 | src/ui/results.js | initResultsControls | 226 | 9 | 8 |
-| src/ui/results.js | onSheetTouchEnd | 407 | 9 | 8 |
-| src/ui/results.js | toggleRowMenu | 428 | 9 | 8 |
+| src/ui/results.js | onSheetTouchEnd | 409 | 9 | 8 |
+| src/ui/results.js | toggleRowMenu | 430 | 9 | 8 |
 | src/ui/viewer.js | openMarkdownViewer | 104 | 9 | 8 |
 | src/ui/viewer.js | handleSavedOriginal | 278 | 9 | 8 |
 | tools/apk-artifact-check.mjs | checkApkArtifact | 107 | 9 | 8 |
@@ -81,7 +82,7 @@
 | src/xlsx.js | parseRowCells | 231 | 8 | 14 |
 | src/ui/save.js | buildEmbedMap | 283 | 8 | 13 |
 | tools/privacy-gate.mjs | loadAllowlist | 230 | 8 | 12 |
-| src/ui/results.js | buildRowMenuItems | 325 | 8 | 11 |
+| src/ui/results.js | buildRowMenuItems | 327 | 8 | 11 |
 | src/html2md.js | joinFrags | 12 | 8 | 10 |
 | src/ui/save.js | saveZipNative | 165 | 8 | 10 |
 | tools/baseline-check.mjs | checkContract | 186 | 8 | 10 |
@@ -94,7 +95,7 @@
 | tools/metrics.mjs | checkSpawnResult | 294 | 8 | 9 |
 | src/sniff.js | gifExtensionEnd | 238 | 8 | 8 |
 | src/ui/files.js | openMdRecord | 466 | 8 | 8 |
-| src/ui/results.js | onSheetTouchMove | 393 | 8 | 8 |
+| src/ui/results.js | onSheetTouchMove | 395 | 8 | 8 |
 | src/ui/tabs.js | syncTabButtons | 180 | 8 | 8 |
 | src/ui/theme.js | refreshNativeTheme | 31 | 8 | 8 |
 | src/xlsx.js | parseRelsMap | 127 | 8 | 8 |
@@ -105,7 +106,7 @@
 | src/history-store.js | relTime | 140 | 8 | 7 |
 | src/history-store.js | buildRecord | 358 | 8 | 7 |
 | src/history-store.js | checkNative | 476 | 8 | 7 |
-| src/markdown-preview.js | mountPreview | 462 | 8 | 7 |
+| src/markdown-preview.js | renderMarkdown | 468 | 8 | 7 |
 | src/sniff.js | sniff | 151 | 8 | 7 |
 | src/ui/diag.js | diagBoot | 12 | 8 | 7 |
 | src/ui/files.js | openZipRecord | 442 | 8 | 7 |
@@ -128,13 +129,14 @@
 | tools/check-pages-allowlist.mjs | parseArgs | 25 | 7 | 11 |
 | tools/privacy-gate.mjs | runPathSelftest | 723 | 7 | 11 |
 | tools/verify-release-online.mjs | parseArgs | 23 | 7 | 11 |
-| src/markdown-preview.js | forceInlineBoundary | 221 | 7 | 9 |
+| src/markdown-preview.js | fitClosingFence | 407 | 7 | 10 |
+| src/markdown-preview.js | forceInlineBoundary | 258 | 7 | 9 |
 | src/ui/tabs.js | hasHorizontalScroller | 264 | 7 | 9 |
 | tools/baseline-check.mjs | reachabilityOf | 83 | 7 | 9 |
 | tools/deploy-smoke.mjs | checkSite | 135 | 7 | 9 |
 | tools/privacy-gate.mjs | selftestLegacyBaseline | 738 | 7 | 9 |
 | src/docx.js | ommlEnclosingPara | 189 | 7 | 8 |
-| src/markdown-preview.js | consumeSegmentLine | 270 | 7 | 8 |
+| src/markdown-preview.js | consumeSegmentLine | 307 | 7 | 8 |
 | src/pdf-layout.js | mergeRuns | 6 | 7 | 8 |
 | src/pdf.js | pageTextWithOcr | 339 | 7 | 8 |
 | src/ui/notice.js | setStatus | 42 | 7 | 8 |
@@ -163,7 +165,7 @@
 | src/history-store.js | appendNow | 401 | 7 | 6 |
 | src/html2md.js | linkFrag | 70 | 7 | 6 |
 | src/integrity.js | isEmbeddableAsset | 13 | 7 | 6 |
-| src/markdown-preview.js | renderMarkdown | 377 | 7 | 6 |
+| src/markdown-preview.js | tableHeaderBefore | 237 | 7 | 6 |
 | src/ocr-byo.js | readConfig | 106 | 7 | 6 |
 | src/ocr-byo.js | saveConfig | 200 | 7 | 6 |
 | src/ocr-byo.js | recognizeByo | 341 | 7 | 6 |
@@ -219,7 +221,7 @@
 | src/xlsx.js | xlsxDegradeWarnings | 847 | 6 | 8 |
 | tools/audit-delivery.mjs | judged | 186 | 6 | 8 |
 | src/history-store.js | __setBackend | 272 | 6 | 7 |
-| src/markdown-preview.js | collectRefDefinitions | 311 | 6 | 7 |
+| src/markdown-preview.js | collectRefDefinitions | 348 | 6 | 7 |
 | src/ocr-byo.js | requestVision | 322 | 6 | 7 |
 | src/pdf.js | groupRunsIntoLines | 153 | 6 | 7 |
 | src/pdf.js | monospaceFontsOf | 209 | 6 | 7 |
@@ -231,6 +233,7 @@
 | tools/metrics.mjs | runSelftest | 621 | 6 | 7 |
 | src/app.js | handleFiles | 65 | 6 | 6 |
 | src/convert.js | runOrExplain | 152 | 6 | 6 |
+| src/markdown-preview.js | lineStartBefore | 399 | 6 | 6 |
 | src/ocr.js | prepareOcrImage | 62 | 6 | 6 |
 | src/sniff.js | decodeText | 15 | 6 | 6 |
 | src/sniff.js | ctrlRatio | 268 | 6 | 6 |
@@ -255,8 +258,9 @@
 | src/history-store.js | check | 490 | 6 | 5 |
 | src/html2md.js | codeFrag | 55 | 6 | 5 |
 | src/html2md.js | liTailToLines | 231 | 6 | 5 |
-| src/markdown-preview.js | trackLine | 261 | 6 | 5 |
-| src/markdown-preview.js | renderSegmentHtml | 353 | 6 | 5 |
+| src/markdown-preview.js | trackLine | 298 | 6 | 5 |
+| src/markdown-preview.js | truncateSource | 428 | 6 | 5 |
+| src/markdown-preview.js | renderSegmentHtml | 444 | 6 | 5 |
 | src/ocr-byo.js | syncPresetUi | 56 | 6 | 5 |
 | src/ocr-byo.js | validAuthority | 86 | 6 | 5 |
 | src/pdf.js | countAsciiGlyph | 31 | 6 | 5 |
@@ -319,7 +323,7 @@
 | src/pdf.js | textContentFallback | 294 | 5 | 7 |
 | src/sniff.js | charsetLabels | 48 | 5 | 7 |
 | src/sniff.js | ole2SubtypeOf | 130 | 5 | 7 |
-| src/ui/results.js | appendResultNotices | 478 | 5 | 7 |
+| src/ui/results.js | appendResultNotices | 480 | 5 | 7 |
 | src/xlsx.js | colIndexOfRef | 569 | 5 | 7 |
 | src/xlsx.js | pullRowUnit | 786 | 5 | 7 |
 | tools/gen-handoff-baseline.mjs | reportSelftest | 353 | 5 | 7 |
@@ -347,8 +351,8 @@
 | src/convert.js | tesseractConvert | 39 | 5 | 5 |
 | src/docx.js | docxInjectLatex | 286 | 5 | 5 |
 | src/docx.js | (anonymous) | 288 | 5 | 5 |
-| src/markdown-preview.js | findSegmentEnd | 296 | 5 | 5 |
-| src/markdown-preview.js | advanceSegment | 425 | 5 | 5 |
+| src/markdown-preview.js | findSegmentEnd | 333 | 5 | 5 |
+| src/markdown-preview.js | advanceSegment | 518 | 5 | 5 |
 | src/ocr-byo.js | showPrivacy | 161 | 5 | 5 |
 | src/ui/notice.js | createSvgIcon | 12 | 5 | 5 |
 | src/ui/notice.js | toastBottomOffset | 90 | 5 | 5 |
@@ -378,7 +382,8 @@
 | src/markdown-preview.js | sanitizeAnchor | 98 | 5 | 4 |
 | src/markdown-preview.js | installSanitizeHook | 170 | 5 | 4 |
 | src/markdown-preview.js | fenceStateOf | 195 | 5 | 4 |
-| src/markdown-preview.js | splitNote | 327 | 5 | 4 |
+| src/markdown-preview.js | splitNote | 364 | 5 | 4 |
+| src/markdown-preview.js | shouldDropPartialLine | 422 | 5 | 4 |
 | src/ocr-byo.js | setPresetMenuOpen | 47 | 5 | 4 |
 | src/ocr-byo.js | readContent | 310 | 5 | 4 |
 | src/pdf-layout.js | (anonymous) | 60 | 5 | 4 |
@@ -406,7 +411,7 @@
 | src/ui/results.js | syncSelectAll | 80 | 5 | 4 |
 | src/ui/results.js | copySelected | 173 | 5 | 4 |
 | src/ui/results.js | revealResultsTail | 212 | 5 | 4 |
-| src/ui/results.js | onSheetTouchStart | 378 | 5 | 4 |
+| src/ui/results.js | onSheetTouchStart | 380 | 5 | 4 |
 | src/ui/save.js | persistBatchItem | 96 | 5 | 4 |
 | src/ui/save.js | assetFailSlot | 137 | 5 | 4 |
 | src/ui/save.js | fallbackZip | 310 | 5 | 4 |
@@ -455,11 +460,11 @@
 | tools/race-059.mjs | assertCommit | 183 | 5 | 4 |
 | src/xlsx.js | stripBracketed | 440 | 4 | 7 |
 | src/pdf.js | isCodeLine | 224 | 4 | 6 |
-| src/ui/results.js | syncResultEnterClock | 549 | 4 | 6 |
+| src/ui/results.js | syncResultEnterClock | 551 | 4 | 6 |
 | src/xlsx.js | parseSheetTagsLoose | 684 | 4 | 6 |
 | tools/gen-icons.mjs | (anonymous) | 114 | 4 | 6 |
 | tools/metrics.mjs | analyzeTargets | 216 | 4 | 6 |
-| src/markdown-preview.js | scanSegment | 282 | 4 | 5 |
+| src/markdown-preview.js | scanSegment | 319 | 4 | 5 |
 | src/xlsx.js | findTagStartInfo | 202 | 4 | 5 |
 | src/xlsx.js | probeSheetArea | 796 | 4 | 5 |
 | tools/baseline-check.mjs | walkDir | 114 | 4 | 5 |
@@ -474,6 +479,7 @@
 | src/html2md.js | collectFrags | 24 | 4 | 4 |
 | src/html2md.js | (anonymous) | 25 | 4 | 4 |
 | src/markdown-preview.js | dropMediaContainers | 125 | 4 | 4 |
+| src/markdown-preview.js | fenceStateAt | 380 | 4 | 4 |
 | src/ocr-byo.js | persist | 176 | 4 | 4 |
 | src/ocr-byo.js | toggleByo | 214 | 4 | 4 |
 | src/ocr.js | (anonymous) | 37 | 4 | 4 |
@@ -481,7 +487,7 @@
 | src/pdf.js | pdfPageRuns | 119 | 4 | 4 |
 | src/sniff.js | startsWith | 3 | 4 | 4 |
 | src/ui/results.js | reportMarkdownAction | 277 | 4 | 4 |
-| src/ui/results.js | createResultRow | 584 | 4 | 4 |
+| src/ui/results.js | createResultRow | 586 | 4 | 4 |
 | src/ui/tabs.js | remainingLeaveDelay | 152 | 4 | 4 |
 | src/ui/viewer.js | renderViewerPreview | 24 | 4 | 4 |
 | src/xlsx.js | parseNumFmtCodes | 454 | 4 | 4 |
@@ -514,10 +520,9 @@
 | src/html2md.js | spanOf | 295 | 4 | 3 |
 | src/integrity.js | mammothIssueCode | 38 | 4 | 3 |
 | src/markdown-preview.js | sanitizeImage | 111 | 4 | 3 |
-| src/markdown-preview.js | segmentBudgetReached | 237 | 4 | 3 |
-| src/markdown-preview.js | segmentOverLimit | 246 | 4 | 3 |
-| src/markdown-preview.js | blankCut | 255 | 4 | 3 |
-| src/markdown-preview.js | truncateSource | 344 | 4 | 3 |
+| src/markdown-preview.js | segmentBudgetReached | 274 | 4 | 3 |
+| src/markdown-preview.js | segmentOverLimit | 283 | 4 | 3 |
+| src/markdown-preview.js | blankCut | 292 | 4 | 3 |
 | src/ocr-byo.js | presetBaseUrl | 22 | 4 | 3 |
 | src/ocr-byo.js | matchPresetByBase | 26 | 4 | 3 |
 | src/ocr-byo.js | localAddress | 70 | 4 | 3 |
@@ -545,10 +550,10 @@
 | src/ui/results.js | saveSelected | 192 | 4 | 3 |
 | src/ui/results.js | (anonymous) | 241 | 4 | 3 |
 | src/ui/results.js | removeResultRow | 266 | 4 | 3 |
-| src/ui/results.js | initActionSheet | 420 | 4 | 3 |
-| src/ui/results.js | beginResultBatch | 538 | 4 | 3 |
-| src/ui/results.js | diagConvert | 615 | 4 | 3 |
-| src/ui/results.js | renderResult | 619 | 4 | 3 |
+| src/ui/results.js | initActionSheet | 422 | 4 | 3 |
+| src/ui/results.js | beginResultBatch | 540 | 4 | 3 |
+| src/ui/results.js | diagConvert | 617 | 4 | 3 |
+| src/ui/results.js | renderResult | 621 | 4 | 3 |
 | src/ui/save.js | exportDiagLog | 8 | 4 | 3 |
 | src/ui/save.js | tryBuildEmbeddedMd | 76 | 4 | 3 |
 | src/ui/tabs.js | startMarkerSettling | 23 | 4 | 3 |
@@ -619,6 +624,7 @@
 | tools/race-060.mjs | (anonymous) | 138 | 4 | 3 |
 | tools/race-060.mjs | suiteStore | 143 | 4 | 3 |
 | tools/race-060.mjs | installIfNeeded | 201 | 4 | 3 |
+| src/markdown-preview.js | tableBlockStart | 224 | 3 | 4 |
 | src/pdf.js | glyphRun | 55 | 3 | 4 |
 | src/ui/viewer.js | syncViewerModeButtons | 51 | 3 | 4 |
 | tools/gen-handoff-baseline.mjs | countOccurrences | 135 | 3 | 4 |
@@ -673,8 +679,10 @@
 | src/markdown-preview.js | paddingOf | 57 | 3 | 2 |
 | src/markdown-preview.js | placeholderText | 78 | 3 | 2 |
 | src/markdown-preview.js | (anonymous) | 172 | 3 | 2 |
-| src/markdown-preview.js | humanSize | 337 | 3 | 2 |
-| src/markdown-preview.js | moreLabel | 403 | 3 | 2 |
+| src/markdown-preview.js | isTableDelimiter | 212 | 3 | 2 |
+| src/markdown-preview.js | humanSize | 374 | 3 | 2 |
+| src/markdown-preview.js | safeTruncateEnd | 392 | 3 | 2 |
+| src/markdown-preview.js | moreLabel | 495 | 3 | 2 |
 | src/ocr-byo.js | matchPresetId | 32 | 3 | 2 |
 | src/ocr-byo.js | activeModelLabel | 37 | 3 | 2 |
 | src/ocr-byo.js | keyHint | 119 | 3 | 2 |
@@ -712,8 +720,9 @@
 | src/ui/results.js | resultSummary | 126 | 3 | 2 |
 | src/ui/results.js | (anonymous) | 231 | 3 | 2 |
 | src/ui/results.js | (anonymous) | 244 | 3 | 2 |
-| src/ui/results.js | wireResultRow | 509 | 3 | 2 |
-| src/ui/results.js | markRowEnter | 564 | 3 | 2 |
+| src/ui/results.js | openResultViewer | 316 | 3 | 2 |
+| src/ui/results.js | wireResultRow | 511 | 3 | 2 |
+| src/ui/results.js | markRowEnter | 566 | 3 | 2 |
 | src/ui/ripple.js | beginRippleHost | 7 | 3 | 2 |
 | src/ui/ripple.js | endRippleHost | 14 | 3 | 2 |
 | src/ui/save.js | embedImagesIntoMd | 298 | 3 | 2 |
@@ -850,7 +859,8 @@
 | src/markdown-preview.js | textCost | 182 | 2 | 1 |
 | src/markdown-preview.js | fenceMark | 190 | 2 | 1 |
 | src/markdown-preview.js | lineFrom | 203 | 2 | 1 |
-| src/markdown-preview.js | statusText | 399 | 2 | 1 |
+| src/markdown-preview.js | lineAt | 219 | 2 | 1 |
+| src/markdown-preview.js | statusText | 491 | 2 | 1 |
 | src/ocr-byo.js | (anonymous) | 29 | 2 | 1 |
 | src/ocr-byo.js | applyConfig | 170 | 2 | 1 |
 | src/ocr-byo.js | onPresetMenuClick | 229 | 2 | 1 |
@@ -902,14 +912,13 @@
 | src/ui/results.js | (anonymous) | 198 | 2 | 1 |
 | src/ui/results.js | (anonymous) | 232 | 2 | 1 |
 | src/ui/results.js | showResultError | 248 | 2 | 1 |
-| src/ui/results.js | openResultViewer | 316 | 2 | 1 |
-| src/ui/results.js | add | 327 | 2 | 1 |
-| src/ui/results.js | (anonymous) | 362 | 2 | 1 |
-| src/ui/results.js | applySheetDragOffset | 384 | 2 | 1 |
-| src/ui/results.js | makeRowHead | 463 | 2 | 1 |
-| src/ui/results.js | makeRowBody | 493 | 2 | 1 |
-| src/ui/results.js | (anonymous) | 522 | 2 | 1 |
-| src/ui/results.js | nextResultEnter | 544 | 2 | 1 |
+| src/ui/results.js | add | 329 | 2 | 1 |
+| src/ui/results.js | (anonymous) | 364 | 2 | 1 |
+| src/ui/results.js | applySheetDragOffset | 386 | 2 | 1 |
+| src/ui/results.js | makeRowHead | 465 | 2 | 1 |
+| src/ui/results.js | makeRowBody | 495 | 2 | 1 |
+| src/ui/results.js | (anonymous) | 524 | 2 | 1 |
+| src/ui/results.js | nextResultEnter | 546 | 2 | 1 |
 | src/ui/ripple.js | done | 36 | 2 | 1 |
 | src/ui/ripple.js | finishRipplesNow | 57 | 2 | 1 |
 | src/ui/ripple.js | onChange | 72 | 2 | 1 |
@@ -1123,12 +1132,13 @@
 | src/markdown-preview.js | purifyApi | 53 | 1 | 0 |
 | src/markdown-preview.js | enforceResourcePolicy | 163 | 1 | 0 |
 | src/markdown-preview.js | lineIsTable | 208 | 1 | 0 |
-| src/markdown-preview.js | lineIsListItem | 212 | 1 | 0 |
-| src/markdown-preview.js | inlineMarksOf | 216 | 1 | 0 |
-| src/markdown-preview.js | renderNextSegment | 410 | 1 | 0 |
-| src/markdown-preview.js | markAllRendered | 418 | 1 | 0 |
-| src/markdown-preview.js | makeMoreControl | 442 | 1 | 0 |
-| src/markdown-preview.js | (anonymous) | 452 | 1 | 0 |
+| src/markdown-preview.js | (anonymous) | 216 | 1 | 0 |
+| src/markdown-preview.js | lineIsListItem | 249 | 1 | 0 |
+| src/markdown-preview.js | inlineMarksOf | 253 | 1 | 0 |
+| src/markdown-preview.js | renderNextSegment | 502 | 1 | 0 |
+| src/markdown-preview.js | markAllRendered | 511 | 1 | 0 |
+| src/markdown-preview.js | makeMoreControl | 535 | 1 | 0 |
+| src/markdown-preview.js | (anonymous) | 545 | 1 | 0 |
 | src/ocr-byo.js | (anonymous) | 60 | 1 | 0 |
 | src/ocr-byo.js | el | 117 | 1 | 0 |
 | src/ocr-byo.js | (anonymous) | 193 | 1 | 0 |
@@ -1261,32 +1271,32 @@
 | src/ui/results.js | (anonymous) | 238 | 1 | 0 |
 | src/ui/results.js | (anonymous) | 273 | 1 | 0 |
 | src/ui/results.js | (anonymous) | 274 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 320 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 333 | 1 | 0 |
-| src/ui/results.js | addSep | 340 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 347 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 348 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 322 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 335 | 1 | 0 |
+| src/ui/results.js | addSep | 342 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 349 | 1 | 0 |
 | src/ui/results.js | (anonymous) | 350 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 354 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 361 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 367 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 368 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 371 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 372 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 375 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 395 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 422 | 1 | 0 |
-| src/ui/results.js | appendRowNotice | 449 | 1 | 0 |
-| src/ui/results.js | makeRowPreviewBtn | 454 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 457 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 518 | 1 | 0 |
-| src/ui/results.js | makeResultEnterBatch | 534 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 542 | 1 | 0 |
-| src/ui/results.js | queueResultEnter | 558 | 1 | 0 |
-| src/ui/results.js | done | 576 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 607 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 608 | 1 | 0 |
-| src/ui/results.js | (anonymous) | 626 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 352 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 356 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 363 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 369 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 370 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 373 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 374 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 377 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 397 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 424 | 1 | 0 |
+| src/ui/results.js | appendRowNotice | 451 | 1 | 0 |
+| src/ui/results.js | makeRowPreviewBtn | 456 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 459 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 520 | 1 | 0 |
+| src/ui/results.js | makeResultEnterBatch | 536 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 544 | 1 | 0 |
+| src/ui/results.js | queueResultEnter | 560 | 1 | 0 |
+| src/ui/results.js | done | 578 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 609 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 610 | 1 | 0 |
+| src/ui/results.js | (anonymous) | 628 | 1 | 0 |
 | src/ui/save.js | pad | 11 | 1 | 0 |
 | src/ui/save.js | saveTextArtifact | 28 | 1 | 0 |
 | src/ui/save.js | downloadMd | 65 | 1 | 0 |

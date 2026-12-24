@@ -5074,6 +5074,38 @@ ${xlsxRowsToMd(kept)}`);
   function lineIsTable(line) {
     return /^\s*\|/.test(line);
   }
+  function isTableDelimiter(line) {
+    const trimmed = line.trim();
+    if (!trimmed.includes("|")) return false;
+    const cells = trimmed.replace(/^\|/, "").replace(/\|$/, "").split("|");
+    return cells.length > 0 && cells.every((cell) => /^:?-+:?$/.test(cell.trim()));
+  }
+  function lineAt(source, start) {
+    const end = source.indexOf("\n", start);
+    return source.slice(start, end < 0 ? source.length : end);
+  }
+  function tableBlockStart(source, start) {
+    let blockStart = start;
+    let prevEnd = start - 1;
+    while (prevEnd > 0) {
+      const prevStart = source.lastIndexOf("\n", prevEnd - 1) + 1;
+      if (!lineIsTable(source.slice(prevStart, prevEnd))) break;
+      blockStart = prevStart;
+      prevEnd = prevStart - 1;
+    }
+    return blockStart;
+  }
+  function tableHeaderBefore(source, start) {
+    if (start <= 0 || source.charCodeAt(start - 1) !== 10) return "";
+    if (!lineIsTable(lineFrom(source, start))) return "";
+    const blockStart = tableBlockStart(source, start);
+    if (blockStart >= start) return "";
+    const header = lineAt(source, blockStart);
+    const sepStart = blockStart + header.length + 1;
+    if (sepStart >= start) return "";
+    const sep = lineAt(source, sepStart);
+    return isTableDelimiter(sep) ? header + "\n" + sep + "\n" : "";
+  }
   function lineIsListItem(line) {
     return /^\s*(?:[-*+]|\d+[.)])\s+/.test(line);
   }
@@ -5177,14 +5209,63 @@ ${xlsxRowsToMd(kept)}`);
     if (chars >= 1024) return Math.round(chars / 1024) + " KB";
     return chars + " \u5B57\u7B26";
   }
-  function truncateSource(source) {
-    if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
+  function fenceStateAt(source, end) {
+    let fence = null;
+    let i = 0;
+    while (i < end) {
+      let lineEnd = source.indexOf("\n", i);
+      if (lineEnd < 0 || lineEnd > end) lineEnd = end;
+      fence = fenceStateOf(source.slice(i, lineEnd), fence);
+      i = lineEnd + 1;
+    }
+    return fence;
+  }
+  function safeTruncateEnd(source) {
     let end = MAX_SOURCE_CHARS;
     const code = source.charCodeAt(end - 1);
     if (code >= 55296 && code <= 56319) end -= 1;
-    return { text: source.slice(0, end), cut: true };
+    return end;
   }
-  function renderSegmentHtml(segmentText, defsText) {
+  function lineStartBefore(source, pos, need) {
+    let prev = pos >= 2 ? source.lastIndexOf("\n", pos - 2) : -1;
+    while (prev >= 0 && prev + 1 + need > MAX_SOURCE_CHARS) {
+      prev = prev > 0 ? source.lastIndexOf("\n", prev - 1) : -1;
+    }
+    return prev >= 0 ? prev + 1 : 0;
+  }
+  function fitClosingFence(source, cut, closeText) {
+    if (!closeText || cut + closeText.length <= MAX_SOURCE_CHARS) return { cut, closeText };
+    let next = cut;
+    let need = closeText.length;
+    while (next > 0) {
+      next = lineStartBefore(source, next, need);
+      if (next <= 0) break;
+      const fence = fenceStateAt(source, next);
+      const activeClose = fence ? fence.char.repeat(fence.len) + "\n" : "";
+      if (next + activeClose.length <= MAX_SOURCE_CHARS) return { cut: next, closeText: activeClose };
+      need = activeClose.length;
+    }
+    return { cut: 0, closeText: "" };
+  }
+  function shouldDropPartialLine(lineStart, atLineEnd, fence, partial) {
+    if (atLineEnd || lineStart <= 0) return false;
+    return Boolean(fence) || Boolean(fenceMark(partial)) || lineIsTable(partial);
+  }
+  function truncateSource(source) {
+    if (source.length <= MAX_SOURCE_CHARS) return { text: source, cut: false };
+    const end = safeTruncateEnd(source);
+    const atLineEnd = source.charCodeAt(end - 1) === 10;
+    const lineStart = atLineEnd ? end : source.lastIndexOf("\n", end - 1) + 1;
+    const partial = atLineEnd ? "" : source.slice(lineStart, end);
+    const fence = fenceStateAt(source, lineStart);
+    let cut = shouldDropPartialLine(lineStart, atLineEnd, fence, partial) ? lineStart : end;
+    let closeText = fence ? fence.char.repeat(fence.len) + "\n" : "";
+    const fitted = fitClosingFence(source, cut, closeText);
+    cut = fitted.cut;
+    closeText = fitted.closeText;
+    return { text: source.slice(0, cut) + closeText, cut: true };
+  }
+  function renderSegmentHtml(segmentText, defsText, breaks) {
     const marked = markedApi();
     const purifier = purifyApi();
     if (!marked || typeof marked.parse !== "function") throw new Error("Markdown \u6E32\u67D3\u5668\u672A\u52A0\u8F7D\uFF08vendor/marked.min.js\uFF09");
@@ -5192,7 +5273,7 @@ ${xlsxRowsToMd(kept)}`);
     installSanitizeHook(purifier);
     const body = defsText ? defsText + "\n" + segmentText : segmentText;
     const template = document.createElement("template");
-    template.innerHTML = String(marked.parse(body, { gfm: true, breaks: false, async: false }));
+    template.innerHTML = String(marked.parse(body, { gfm: true, breaks: breaks === true, async: false }));
     replaceImages(template.content);
     const clean = purifier.sanitize(template.content, PURIFY_DOM_CONFIG);
     enforceResourcePolicy(clean);
@@ -5205,9 +5286,10 @@ ${xlsxRowsToMd(kept)}`);
     if (!raw.trim()) return EMPTY_HTML;
     const limited = truncateSource(raw);
     const budget = opts && opts.segmentChars || SEGMENT_TEXT_CHARS;
+    const breaks = Boolean(opts && opts.breaks);
     const defs = collectRefDefinitions(limited.text);
     const end = findSegmentEnd(limited.text, 0, budget);
-    let html = renderSegmentHtml(limited.text.slice(0, end), defs);
+    let html = renderSegmentHtml(limited.text.slice(0, end), defs, breaks);
     if (end < limited.text.length) {
       html += '<p class="md-more-note">\uFF08\u5DF2\u6E32\u67D3\u524D ' + humanSize(end) + " / \u5171 " + humanSize(limited.text.length) + "\uFF1B\u70B9\u300C\u7EE7\u7EED\u6E32\u67D3\u300D\u67E5\u770B\u4F59\u4E0B\u5185\u5BB9\uFF0C\u590D\u5236/\u4E0B\u8F7D\u4ECD\u4E3A\u5B8C\u6574\u539F\u6587\uFF09" + splitNote(limited.text, end) + "</p>";
     }
@@ -5225,7 +5307,8 @@ ${xlsxRowsToMd(kept)}`);
   }
   function renderNextSegment(state3) {
     const end = findSegmentEnd(state3.source, state3.pos, state3.budget);
-    const html = renderSegmentHtml(state3.source.slice(state3.pos, end), state3.defs);
+    const header = tableHeaderBefore(state3.source, state3.pos);
+    const html = renderSegmentHtml(header + state3.source.slice(state3.pos, end), state3.defs, state3.breaks);
     state3.pos = end;
     state3.note = splitNote(state3.source, end);
     return html;
@@ -5275,7 +5358,14 @@ ${xlsxRowsToMd(kept)}`);
     }
     const limited = truncateSource(raw);
     const budget = opts && opts.segmentChars || SEGMENT_TEXT_CHARS;
-    const state3 = { source: limited.text, budget, pos: 0, defs: collectRefDefinitions(limited.text), note: "" };
+    const state3 = {
+      source: limited.text,
+      budget,
+      pos: 0,
+      defs: collectRefDefinitions(limited.text),
+      note: "",
+      breaks: Boolean(opts && opts.breaks)
+    };
     el2.innerHTML = renderNextSegment(state3);
     if (state3.pos < state3.source.length) el2.appendChild(makeMoreControl(state3));
     if (limited.cut) {
@@ -5304,7 +5394,7 @@ ${xlsxRowsToMd(kept)}`);
     const box = document.createElement("div");
     box.className = "md-preview";
     try {
-      mountPreview(box, viewerState.text);
+      mountPreview(box, viewerState.text, { breaks: viewerState.breaks === true });
     } catch (e) {
       box.className = "md-preview md-preview-error";
       box.textContent = "\u9884\u89C8\u6E32\u67D3\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF");
@@ -5898,6 +5988,7 @@ ${xlsxRowsToMd(kept)}`);
   function openResultViewer(row, trigger) {
     const assets = row.result.meta.assets;
     const state3 = { fileName: row.file.name, text: row.text, entry: "convert" };
+    if (row.result.meta.type === "image") state3.breaks = true;
     if (assets?.length) {
       state3.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
     }

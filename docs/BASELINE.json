@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 645,
-        "pass": 642,
+        "total": 658,
+        "pass": 655,
         "fail": 0,
         "skip": 3
       },
       "measured": {
-        "at": "2026-12-20",
-        "source": "转换完整性和 DOCX 图文保真组实跑 40/40（组壳 1 条与子测试 39 条，不依赖本地夹具）。在原干净检出 605/602/0/3 上递增，由 PR CI 全量 TAP 对账。"
+        "at": "2026-12-24",
+        "source": "本机全量 TAP 实跑 658 tests / 655 pass / 0 fail / 3 skip，其中预览结构保真组 13 条（3 组壳与 10 子测试，含起始围栏 4 MB 边界与短横线/对齐分隔符续表回归），与 contract.ci_clean_checkout 对账一致；可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }

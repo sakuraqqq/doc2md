@@ -25,7 +25,7 @@ function renderViewerPreview() {
   const box = document.createElement('div');
   box.className = 'md-preview';
   try {
-    mountPreview(box, viewerState.text);
+    mountPreview(box, viewerState.text, { breaks: viewerState.breaks === true });
   } catch (e) {
     box.className = 'md-preview md-preview-error';
     box.textContent = '预览渲染失败：' + (e && e.message ? e.message : '未知错误');
