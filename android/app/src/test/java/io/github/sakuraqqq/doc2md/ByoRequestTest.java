@@ -1,8 +1,12 @@
 package io.github.sakuraqqq.doc2md;
 
 import static org.junit.Assert.*;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.Test;
 
@@ -28,6 +32,58 @@ public class ByoRequestTest {
             "http://[::1]", "http://[fe80::1]", "http://[fd00::1]", "https://example.com" }) {
             assertEquals(base + PATH, ByoRequest.endpoint(base + PATH).toString());
         }
+    }
+
+    @Test public void rejectControlsAndWhitespaceBeforeUrlParsing() {
+        for (String prefix : new String[] { "\r\n", "\0", " ", "\t", "\u007f", "\u001f" }) {
+            assertThrows(IOException.class, () -> ByoRequest.endpoint(prefix + "https://example.com" + PATH));
+            assertThrows(IOException.class, () -> ByoRequest.endpoint("https://example.com/a" + prefix + "b" + PATH));
+        }
+    }
+
+    @Test public void requireValidPort() throws Exception {
+        for (String port : new String[] { "0", "65536", "99999", "-1", "+443", "" }) {
+            assertThrows(IOException.class, () -> ByoRequest.endpoint("https://example.com:" + port + PATH));
+        }
+        for (int port : new int[] { 1, 65535 }) {
+            assertEquals(port, ByoRequest.endpoint("https://example.com:" + port + PATH).getPort());
+        }
+    }
+
+    @Test public void rejectNonCanonicalPaths() throws Exception {
+        for (String path : new String[] { "/a/..", "/a/.", "/..", "/a/%2e%2E", "/a/.%2e", "/bad%" }) {
+            assertThrows(IOException.class, () -> ByoRequest.endpoint("https://example.com" + path + PATH));
+        }
+        String escaped = "https://example.com/ocr%20api" + PATH;
+        assertEquals(escaped, ByoRequest.endpoint(escaped).toString());
+    }
+
+    private static ByoRequest successfulResponse(InputStream input) throws Exception {
+        HttpURLConnection mock = new HttpURLConnection(new URL("https://example.com" + PATH)) {
+            @Override public int getResponseCode() { return 200; }
+            @Override public InputStream getInputStream() { return input; }
+            @Override public void disconnect() {}
+            @Override public void connect() {}
+            @Override public boolean usingProxy() { return false; }
+        };
+        assertEquals(200, mock.getResponseCode());
+        return new ByoRequest(mock);
+    }
+
+    @Test public void oversizedSuccessStopsBeforeReadingTheWholeBody() throws Exception {
+        int limit = 4 * 1024 * 1024;
+        ByteArrayInputStream stream = new ByteArrayInputStream(new byte[limit + 32768]);
+        ByoRequest request = successfulResponse(stream);
+        assertThrows(IOException.class, request::response);
+        assertTrue(stream.available() > 0);
+        ByoRequest oneOver = successfulResponse(new ByteArrayInputStream(new byte[limit + 1]));
+        assertThrows(IOException.class, oneOver::response);
+    }
+
+    @Test public void responseLimitCountsDecodedCharacters() throws Exception {
+        int limit = 4 * 1024 * 1024;
+        byte[] text = "图".repeat(limit).getBytes(StandardCharsets.UTF_8);
+        assertEquals(limit, successfulResponse(new ByteArrayInputStream(text)).response().length());
     }
 
     @Test public void noSecondHopAndCancelDisconnects() throws Exception {

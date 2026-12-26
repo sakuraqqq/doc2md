@@ -6,6 +6,7 @@ import com.getcapacitor.PluginCall;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -184,13 +185,24 @@ final class ByoBridge {
     }
 
     void close() {
+        ArrayList<ByoRequest> detached = new ArrayList<>();
         synchronized (LOCK) {
             // 旧 Activity 销毁不应中断新页面的请求。
             for (Map.Entry<String, ByoRequest> entry : owned.entrySet()) {
-                if (ACTIVE.remove(entry.getKey(), entry.getValue())) entry.getValue().cancel();
+                ByoRequest req = entry.getValue();
+                if (ACTIVE.remove(entry.getKey(), req)) {
+                    req.markCancelled();
+                    detached.add(req);
+                }
             }
             owned.clear();
             network.shutdownNow();
+        }
+        // 销毁回调可能在主线程，断连不占用该线程或跨实例的锁。
+        if (!detached.isEmpty()) {
+            new Thread(() -> {
+                for (ByoRequest req : detached) req.cancel();
+            }, "ByoDisconnect").start();
         }
     }
 }
