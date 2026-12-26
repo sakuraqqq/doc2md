@@ -179,11 +179,12 @@ async function setTheme(page, theme) {
   await page.waitForTimeout(425);
 }
 
-async function uploadResults(page, n) {
+async function uploadResults(page, n, prefix = 'ui-gate') {
+  const before = await page.locator('#results .result-row').count();
   await page.locator('#fileInput').setInputFiles(Array.from({ length: n }, (_, i) => ({
-    name: 'ui-gate-' + i + '.txt', mimeType: 'text/plain', buffer: Buffer.from('UI behavior gate ' + i + '\n'),
+    name: prefix + '-' + i + '.txt', mimeType: 'text/plain', buffer: Buffer.from('UI behavior gate ' + i + '\n'),
   })));
-  await page.waitForFunction((count) => document.querySelectorAll('#results .result-row').length >= count, n);
+  await page.waitForFunction((goal) => document.querySelectorAll('#results .result-row').length >= goal, before + n);
 }
 
 async function monitorRows(page, parent, rowSelector) {
@@ -215,6 +216,285 @@ const readRows = (page) => page.evaluate(() => {
     maxAdjacentDelayMs: delays.length > 1 ? Math.max(...delays.slice(1).map((d, i) => Math.abs(d - delays[i]))) : null,
   };
 });
+
+// 结果批入场预算与产品实现保持一致，用来逐行核对播放与跳过集合。
+const RESULT_ENTER_BUDGET_MS = 380;
+const RESULT_ENTER_STAGGER_MS = 30;
+const RESULT_ENTER_STAGGER_CAP_MS = 150;
+const RESULT_ENTER_MIN_REMAINING_MS = 60;
+const RESULT_ENTER_MAX_DURATION_MS = 240;
+
+// 只在批次起点与 markRowEnter 读钟点挂接观测或受控耗时；转换计时和
+// syncResultEnterClock 保持真实时钟，避免 Web Animation 时间轴失真。
+async function monitorResultBatch(page, { elapsedPlan = null } = {}) {
+  await page.evaluate(({ elapsedPlan, cfg }) => {
+    const resultsEl = document.querySelector('#results');
+    const fileInput = document.querySelector('#fileInput');
+    let hook = window.__resultBatchHook;
+    if (!hook) {
+      const origNow = performance.now.bind(performance);
+      const origAppend = resultsEl.appendChild.bind(resultsEl);
+      hook = { active: null, origNow };
+      window.__resultBatchHook = hook;
+
+      document.addEventListener('change', (e) => {
+        if (e.target === fileInput && hook.active) hook.active.expectBatchStart = true;
+      }, true);
+
+      performance.now = function () {
+        const realNow = origNow();
+        const active = hook.active;
+        if (!active) return realNow;
+        const stack = new Error().stack || '';
+        if (/\b(?:convert|runConverter)\b/.test(stack)) {
+          active.convertNowCalls += 1;
+          return realNow;
+        }
+        if (active.expectBatchStart && /\bbeginResultBatch\b/.test(stack) && /\bmakeResultEnterBatch\b/.test(stack)) {
+          active.expectBatchStart = false;
+          const base = active.elapsedPlan ? Math.floor(realNow) : realNow;
+          active.batchStart = base;
+          active.batchStartCalls += 1;
+          return base;
+        }
+        if (/\bmarkRowEnter\b/.test(stack) && /\bqueueResultEnter\b/.test(stack) && !/\bsyncResultEnterClock\b/.test(stack)) {
+          const idx = active.rowMarkCalls;
+          active.rowMarkCalls += 1;
+          if (active.elapsedPlan && idx < active.elapsedPlan.length) {
+            const controlledNow = (active.batchStart ?? Math.floor(realNow)) + active.elapsedPlan[idx];
+            active.pendingMarkNow = controlledNow;
+            return controlledNow;
+          }
+          active.pendingMarkNow = realNow;
+          return realNow;
+        }
+        if (/\bsyncResultEnterClock\b/.test(stack)) {
+          active.syncNowCalls += 1;
+          return realNow;
+        }
+        return realNow;
+      };
+
+      resultsEl.appendChild = function (node) {
+        const active = hook.active;
+        if (active && node instanceof HTMLElement && node.matches('.result-row')) {
+          const index = active.rows.length;
+          const markNow = active.pendingMarkNow;
+          active.pendingMarkNow = null;
+          const elapsed = active.batchStart !== null && markNow !== null ? markNow - active.batchStart : null;
+          const expectedDelay = elapsed !== null
+            ? Math.max(0, Math.min(index * cfg.stagger, cfg.cap) - elapsed)
+            : null;
+          const expectedRemaining = elapsed !== null ? cfg.budget - elapsed - expectedDelay : null;
+          const expectedAnimate = expectedRemaining !== null && expectedRemaining >= cfg.minRemaining;
+          const expectedDuration = expectedAnimate ? Math.min(cfg.maxDuration, expectedRemaining) : null;
+          const hasRowEnter = node.classList.contains('row-enter');
+          const rec = {
+            index,
+            domIndex: resultsEl.querySelectorAll('.result-row').length,
+            elapsed: elapsed === null ? null : +elapsed.toFixed(3),
+            expectedDelay: expectedDelay === null ? null : +expectedDelay.toFixed(3),
+            expectedRemaining: expectedRemaining === null ? null : +expectedRemaining.toFixed(3),
+            expectedAnimate,
+            expectedDuration: expectedDuration === null ? null : +expectedDuration.toFixed(3),
+            hasRowEnter,
+            inlineDelay: node.style.animationDelay,
+            inlineDuration: node.style.animationDuration,
+            delayMs: hasRowEnter ? (parseFloat(node.style.animationDelay) || 0) : null,
+            durationMs: hasRowEnter ? (parseFloat(node.style.animationDuration) || 0) : null,
+            starts: [],
+            ends: [],
+          };
+          active.rowMap.set(node, rec);
+          active.nodes.push(node);
+          active.rows.push(rec);
+        }
+        return origAppend(node);
+      };
+
+      resultsEl.addEventListener('animationstart', (e) => {
+        const active = hook.active;
+        if (!active || e.animationName !== 'rowIn') return;
+        const now = origNow();
+        const rec = active.rowMap.get(e.target);
+        if (rec) {
+          rec.starts.push(now);
+          active.starts.push(now);
+        } else {
+          active.strayStarts += 1;
+        }
+      });
+
+      resultsEl.addEventListener('animationend', (e) => {
+        const active = hook.active;
+        if (!active || e.animationName !== 'rowIn') return;
+        const now = origNow();
+        const rec = active.rowMap.get(e.target);
+        if (rec) {
+          rec.ends.push(now);
+          active.ends.push(now);
+        } else {
+          active.strayEnds += 1;
+        }
+      });
+    }
+
+    hook.active = {
+      elapsedPlan,
+      expectBatchStart: false,
+      batchStart: null,
+      pendingMarkNow: null,
+      batchStartCalls: 0,
+      rowMarkCalls: 0,
+      syncNowCalls: 0,
+      convertNowCalls: 0,
+      strayStarts: 0,
+      strayEnds: 0,
+      starts: [],
+      ends: [],
+      rows: [],
+      nodes: [],
+      rowMap: new WeakMap(),
+    };
+  }, {
+    elapsedPlan,
+    cfg: {
+      budget: RESULT_ENTER_BUDGET_MS,
+      stagger: RESULT_ENTER_STAGGER_MS,
+      cap: RESULT_ENTER_STAGGER_CAP_MS,
+      minRemaining: RESULT_ENTER_MIN_REMAINING_MS,
+      maxDuration: RESULT_ENTER_MAX_DURATION_MS,
+    },
+  });
+}
+
+async function readResultBatch(page) {
+  return page.evaluate(() => {
+    const hook = window.__resultBatchHook;
+    const active = hook && hook.active;
+    if (!active) return null;
+    hook.active = null;
+    const starts = [...active.starts].sort((x, y) => x - y);
+    const ends = [...active.ends].sort((x, y) => x - y);
+    const rows = active.rows.map((rec, i) => {
+      const node = active.nodes[i];
+      const box = node.getBoundingClientRect();
+      const checkbox = node.querySelector('.row-select');
+      const preview = node.querySelector('.row-preview');
+      const menu = node.querySelector('.row-menu-btn');
+      return {
+        ...rec,
+        starts: rec.starts.length,
+        ends: rec.ends.length,
+        connected: node.isConnected,
+        visible: node.checkVisibility({ visibilityProperty: true }) && box.width > 0 && box.height > 0,
+        opacity: parseFloat(getComputedStyle(node).opacity),
+        hasRowEnterAfter: node.classList.contains('row-enter'),
+        inlineDelayAfter: node.style.animationDelay,
+        inlineDurationAfter: node.style.animationDuration,
+        hasText: Boolean(node.querySelector('.name')?.textContent?.trim()),
+        interactive: Boolean(checkbox && !checkbox.disabled && preview && !preview.disabled && menu && !menu.disabled),
+      };
+    });
+    const delays = [...new Set(rows.filter((r) => r.hasRowEnter).map((r) => Math.round(r.delayMs)))].sort((x, y) => x - y);
+    return {
+      inserted: rows.length,
+      batchStartCalls: active.batchStartCalls,
+      rowMarkCalls: active.rowMarkCalls,
+      syncNowCalls: active.syncNowCalls,
+      convertNowCalls: active.convertNowCalls,
+      starts: starts.length,
+      ends: ends.length,
+      strayStarts: active.strayStarts,
+      strayEnds: active.strayEnds,
+      animated: rows.filter((r) => r.hasRowEnter).length,
+      skipped: rows.filter((r) => !r.hasRowEnter).length,
+      expectedAnimated: rows.filter((r) => r.expectedAnimate).length,
+      delays,
+      firstStartToLastEndMs: starts.length && ends.length ? +(ends.at(-1) - starts[0]).toFixed(1) : null,
+      maxAdjacentDelayMs: delays.length > 1 ? Math.max(...delays.slice(1).map((d, i) => Math.abs(d - delays[i]))) : null,
+      rows,
+    };
+  });
+}
+
+function assertResultBatch(report, {
+  label,
+  expectedInserted,
+  requireAllAnimated = false,
+  expectedAnimated = null,
+  requireStagger = false,
+} = {}) {
+  assert.ok(report, label + ' 缺少观测报告');
+  assert.equal(report.inserted, expectedInserted, label + ' 插入行数不是 ' + expectedInserted + '：' + report.inserted);
+  assert.equal(report.strayStarts, 0, label + ' 出现泄露到非本批行的 animationstart：' + report.strayStarts);
+  assert.equal(report.strayEnds, 0, label + ' 出现泄露到非本批行的 animationend：' + report.strayEnds);
+  assert.equal(report.skipped, expectedInserted - report.animated, label + ' 跳过行数与缺额不一致：' + report.skipped + '/' + (expectedInserted - report.animated));
+  assert.equal(report.starts, report.animated, label + ' animationstart 总数不等于已动画行数：' + report.starts + '/' + report.animated);
+  assert.equal(report.ends, report.animated, label + ' animationend 总数不等于已动画行数：' + report.ends + '/' + report.animated);
+  if (requireAllAnimated) {
+    assert.equal(report.animated, expectedInserted, label + ' 预算充足样本未全量入场：' + report.animated + '/' + expectedInserted);
+    assert.equal(report.skipped, 0, label + ' 预算充足样本不应跳过：' + report.skipped);
+  } else {
+    assert.ok(report.animated > 0, label + ' 全部跳过（0 行入场），不得判绿');
+  }
+  if (expectedAnimated !== null) {
+    assert.equal(report.animated, expectedAnimated, label + ' 已动画行数不是预期 ' + expectedAnimated + '：' + report.animated);
+  }
+  assert.equal(report.batchStartCalls, 1, label + ' 批次起点读钟次数异常：' + report.batchStartCalls);
+  assert.equal(report.rowMarkCalls, expectedInserted, label + ' 入场判定读钟次数异常：' + report.rowMarkCalls + '/' + expectedInserted);
+  assert.equal(report.animated, report.expectedAnimated, label + ' 已动画行数与预算集合不一致：' + report.animated + '/' + report.expectedAnimated);
+
+  for (const row of report.rows) {
+    assert.notEqual(row.elapsed, null, label + ' 第 ' + row.index + ' 行未记录入场耗时');
+    assert.equal(
+      row.hasRowEnter,
+      row.expectedAnimate,
+      label + ' 第 ' + row.index + ' 行入场归类偏离预算：elapsed=' + row.elapsed + ' remaining=' + row.expectedRemaining + ' hasRowEnter=' + row.hasRowEnter
+    );
+    if (row.expectedAnimate) {
+      assert.equal(row.starts, 1, label + ' 第 ' + row.index + ' 行 animationstart 次数不是 1：' + row.starts);
+      assert.equal(row.ends, 1, label + ' 第 ' + row.index + ' 行 animationend 次数不是 1：' + row.ends);
+      assert.ok(Math.abs(row.delayMs - row.expectedDelay) <= 0.5, label + ' 第 ' + row.index + ' 行 delay 偏离预算：' + row.delayMs + '/' + row.expectedDelay);
+      assert.ok(Math.abs(row.durationMs - row.expectedDuration) <= 0.5, label + ' 第 ' + row.index + ' 行 duration 偏离预算：' + row.durationMs + '/' + row.expectedDuration);
+    } else {
+      assert.equal(row.starts, 0, label + ' 跳过行 ' + row.index + ' 不得触发 animationstart：' + row.starts);
+      assert.equal(row.ends, 0, label + ' 跳过行 ' + row.index + ' 不得触发 animationend：' + row.ends);
+      assert.equal(row.inlineDelay, '', label + ' 跳过行 ' + row.index + ' 不得写入 animation-delay：' + row.inlineDelay);
+      assert.equal(row.inlineDuration, '', label + ' 跳过行 ' + row.index + ' 不得写入 animation-duration：' + row.inlineDuration);
+    }
+    assert.ok(row.connected && row.visible && row.hasText, label + ' 第 ' + row.index + ' 行窗后不可见或内容缺失');
+    assert.equal(row.opacity, 1, label + ' 第 ' + row.index + ' 行窗后 opacity 不是 1：' + row.opacity);
+    assert.equal(row.hasRowEnterAfter, false, label + ' 第 ' + row.index + ' 行窗后残留 .row-enter');
+    assert.equal(row.inlineDelayAfter, '', label + ' 第 ' + row.index + ' 行窗后残留 animation-delay：' + row.inlineDelayAfter);
+    assert.equal(row.inlineDurationAfter, '', label + ' 第 ' + row.index + ' 行窗后残留 animation-duration：' + row.inlineDurationAfter);
+    assert.ok(row.interactive, label + ' 第 ' + row.index + ' 行窗后控件不可操作');
+  }
+
+  assert.ok(report.firstStartToLastEndMs !== null && report.firstStartToLastEndMs <= 400, label + ' 整批首 start→末 end 超 400ms：' + report.firstStartToLastEndMs);
+  if (requireStagger) {
+    assert.ok(report.delays.length > 1 && report.maxAdjacentDelayMs !== null && report.maxAdjacentDelayMs <= 50,
+      label + ' 相邻错峰不满足 ≤50ms：' + JSON.stringify(report.delays) + ' max=' + report.maxAdjacentDelayMs);
+  } else if (report.delays.length > 1) {
+    assert.ok(report.maxAdjacentDelayMs <= 50, label + ' 相邻错峰 >50ms：' + report.maxAdjacentDelayMs);
+  }
+}
+
+async function assertRowClickable(page, domIndex, label) {
+  const row = page.locator('#results .result-row').nth(domIndex);
+  const name = (await row.locator('.name').textContent()).trim();
+  const checkbox = row.locator('.row-select');
+  await checkbox.scrollIntoViewIfNeeded();
+  await checkbox.click();
+  assert.equal(await checkbox.isChecked(), true, label + ' 跳过行复选框点击未生效');
+  await checkbox.click();
+  assert.equal(await checkbox.isChecked(), false, label + ' 跳过行复选框取消勾选未生效');
+  await row.locator('.row-preview').click();
+  await page.locator('#mdViewer').waitFor({ state: 'visible' });
+  assert.equal((await page.locator('#mdViewerName').textContent()).trim(), name, label + ' 跳过行打开的预览标题不匹配');
+  await page.locator('#mdViewerClose').click();
+  await page.locator('#mdViewer').waitFor({ state: 'hidden' });
+}
 
 test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', async (t) => {
   let browser;
@@ -443,24 +723,75 @@ test('契约组 UI-B：卡 070 行为门禁（R1–R6；2026-11-22 补）', asyn
   await t.test('UI-B8 R5 100 条结果 + 两批独立', async () => {
     const { ctx, page } = await openPage(browser, server.base);
     try {
-      /* 两批间隔 450ms（< 600ms 旧空闲阈值）：第二批必须有自己的入场时钟 */
-      await uploadResults(page, 1);
+      // 真实时钟：间隔 450ms 的第二批须独立起钟并全量入场。
+      await uploadResults(page, 1, 'ui-b8-b1');
       await page.waitForTimeout(450);
-      await monitorRows(page, '#results', '.result-row');
-      await uploadResults(page, 4);
+      await monitorResultBatch(page);
+      await uploadResults(page, 4, 'ui-b8-b2');
       await page.waitForTimeout(600);
-      const second = await readRows(page);
-      assert.equal(second.inserted, 4, '第二批结果行插入数不是 4：' + second.inserted);
-      assert.equal(second.starts, 4, '第二批没有入场动画（继承了第一批时钟）：' + second.starts);
-      assert.equal(second.ends, 4, '第二批入场未结束：' + second.ends);
-      await monitorRows(page, '#results', '.result-row');
-      await uploadResults(page, 100);
+      const second = await readResultBatch(page);
+      assertResultBatch(second, { label: '第二批(4行)', expectedInserted: 4, requireAllAnimated: true });
+
+      // 真实时钟预算充足正例：20 行已触达 150ms 错峰封顶，须全量成对入场。
+      await monitorResultBatch(page);
+      await uploadResults(page, 20, 'ui-b8-full');
+      await page.waitForTimeout(700);
+      const sufficient = await readResultBatch(page);
+      assertResultBatch(sufficient, { label: '预算充足正例(20行)', expectedInserted: 20, requireAllAnimated: true });
+
+      // 真实时钟 100 行批：仅剩余预算不足 60ms 的尾部行可跳过，其余逐行成对且非全跳过。
+      await monitorResultBatch(page);
+      await uploadResults(page, 100, 'ui-b8-100');
       await page.waitForTimeout(900);
-      const rows = await readRows(page);
-      assert.equal(rows.inserted, 100, '结果行插入数不是 100：' + rows.inserted);
-      assert.ok(rows.starts >= 100 && rows.ends >= 100, '100 行入场动画不完整：' + rows.starts + '/' + rows.ends);
-      assert.ok(rows.firstStartToLastEndMs !== null && rows.firstStartToLastEndMs <= 400, '100 行整批超 400ms：' + rows.firstStartToLastEndMs);
-      assert.ok(rows.maxAdjacentDelayMs !== null && rows.maxAdjacentDelayMs <= 50, '相邻错峰 >50ms：' + rows.maxAdjacentDelayMs);
+      const hundred = await readResultBatch(page);
+      assertResultBatch(hundred, { label: '真实100行批', expectedInserted: 100, requireAllAnimated: false });
+      const firstNaturalSkipped = hundred.rows.find((r) => !r.hasRowEnter);
+      if (firstNaturalSkipped) await assertRowClickable(page, firstNaturalSkipped.domIndex, '真实100行批');
+
+      // 刷新空列表后用局部受控读钟验证 60ms 播放下界与尾部预算不足跳过。
+      await page.reload();
+      await page.waitForFunction(() => !!window.__doc2md);
+
+      await monitorResultBatch(page, { elapsedPlan: [320, 320.1] });
+      await uploadResults(page, 2, 'ui-b8-edge');
+      await page.waitForTimeout(380);
+      const boundary = await readResultBatch(page);
+      assertResultBatch(boundary, { label: '60ms边界批', expectedInserted: 2, expectedAnimated: 1 });
+      assert.equal(boundary.rows[0].expectedRemaining, 60, '60ms 边界行剩余预算应恰为 60ms');
+      assert.equal(boundary.rows[0].hasRowEnter, true, '剩余恰为 60ms 的行必须播放');
+      assert.equal(boundary.rows[0].durationMs, 60, '剩余恰为 60ms 的行 duration 必须为 60ms');
+      assert.equal(boundary.rows[1].expectedRemaining, 59.9, '59.9ms 边界行剩余预算应为 59.9ms');
+      assert.equal(boundary.rows[1].hasRowEnter, false, '剩余低于 60ms 的行必须跳过');
+      await assertRowClickable(page, boundary.rows[1].domIndex, '59.9ms边界跳过行');
+
+      await monitorResultBatch(page, { elapsedPlan: [0, 20, 40, 60, 80, 100, 321, 330, 340, 350] });
+      await uploadResults(page, 10, 'ui-b8-tail');
+      await page.waitForTimeout(600);
+      const tail = await readResultBatch(page);
+      assertResultBatch(tail, { label: '尾部不足批(10行)', expectedInserted: 10, expectedAnimated: 6, requireStagger: true });
+      assert.deepEqual(
+        tail.rows.map((r) => r.hasRowEnter),
+        [true, true, true, true, true, true, false, false, false, false],
+        '尾部预算不足批的动画/跳过分布不符预期'
+      );
+      await assertRowClickable(page, tail.rows[6].domIndex, '尾部跳过首行');
+      await assertRowClickable(page, tail.rows[9].domIndex, '尾部跳过末行');
+
+      // reduced-motion 下结果行须在读钟前直接跳过，不得短暂添加 .row-enter 或触发事件。
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await monitorResultBatch(page);
+      await uploadResults(page, 4, 'ui-b8-rm');
+      await page.waitForTimeout(300);
+      const reduced = await readResultBatch(page);
+      assert.equal(reduced.inserted, 4, 'reduced-motion 结果行插入数不是 4：' + reduced.inserted);
+      assert.equal(reduced.animated, 0, 'reduced-motion 结果行不得添加 .row-enter：' + reduced.animated);
+      assert.equal(reduced.starts, 0, 'reduced-motion 结果行不得触发 animationstart：' + reduced.starts);
+      assert.equal(reduced.ends, 0, 'reduced-motion 结果行不得触发 animationend：' + reduced.ends);
+      assert.equal(reduced.rowMarkCalls, 0, 'reduced-motion 应在读钟前直接跳过：' + reduced.rowMarkCalls);
+      for (const row of reduced.rows) {
+        assert.ok(row.connected && row.visible && row.hasText && row.interactive, 'reduced-motion 结果行须可见可读可操作');
+        assert.equal(row.opacity, 1, 'reduced-motion 结果行 opacity 须为 1：' + row.opacity);
+      }
     } finally { await ctx.close(); }
   });
 
