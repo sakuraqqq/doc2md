@@ -86,6 +86,44 @@ public class ByoRequestTest {
         assertEquals(limit, successfulResponse(new ByteArrayInputStream(text)).response().length());
     }
 
+    private static String readJson(String extra) throws Exception {
+        String raw = "{\"choices\":[{\"message\":{\"content\":\"ok\"}}],\"extra\":" + extra + "}";
+        return successfulResponse(new ByteArrayInputStream(raw.getBytes(StandardCharsets.UTF_8))).response();
+    }
+
+    @Test public void rejectDeepSuccessEvenOutsideChoices() throws Exception {
+        readJson("[".repeat(63) + "0" + "]".repeat(63));
+        for (int depth : new int[] { 64, 4000, 500000 }) {
+            assertThrows(IOException.class, () -> readJson("[".repeat(depth) + "0" + "]".repeat(depth)));
+        }
+        assertThrows(IOException.class, () -> readJson("{\"a\":".repeat(4000) + "0" + "}".repeat(4000)));
+    }
+
+    @Test public void rejectWideSuccessBeforeBuildingAnObjectTree() throws Exception {
+        readJson("[" + "1.5,".repeat(1000) + "0]");
+        assertThrows(IOException.class, () -> readJson("[" + "1.5,".repeat(375000) + "0]"));
+        assertThrows(IOException.class, () -> readJson("[" + "{},".repeat(20000) + "0]"));
+        assertThrows(IOException.class, () -> readJson("[" + ",".repeat(50000) + "]"));
+    }
+
+    @Test public void delimitersInOcrTextAreNotStructure() throws Exception {
+        String text = "\"图\\\"\\\\[]{}:,;/#'\\u005b" + "[{,:".repeat(50000) + "\\\\\"";
+        assertTrue(readJson(text).contains(text));
+    }
+
+    @Test public void rejectLenientSyntaxThatCanHideStructure() {
+        String deep = "[".repeat(4000) + "0" + "]".repeat(4000);
+        assertThrows(IOException.class, () -> readJson("/*\"*/" + deep + "/*\"*/"));
+        assertThrows(IOException.class, () -> readJson("['\"'," + deep + ",'\"']"));
+        assertThrows(IOException.class, () -> readJson("[a\"," + deep + ",a\"]"));
+        assertThrows(IOException.class, () -> readJson("[" + "1;".repeat(50000) + "1]"));
+    }
+
+    @Test public void controlsCannotTurnQuotesIntoBareLiteralText() {
+        String deep = "[".repeat(4000) + "0" + "]".repeat(4000);
+        assertThrows(IOException.class, () -> readJson("[\0\"," + deep + ",\0\"]"));
+    }
+
     @Test public void noSecondHopAndCancelDisconnects() throws Exception {
         String secret = UUID.randomUUID().toString();
         URL url = new URL("https://example.com" + PATH);

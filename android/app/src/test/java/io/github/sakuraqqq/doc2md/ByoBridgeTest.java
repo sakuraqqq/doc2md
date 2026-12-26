@@ -1,7 +1,9 @@
 package io.github.sakuraqqq.doc2md;
 
 import static org.junit.Assert.*;
+import com.getcapacitor.PluginCall;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.Map;
@@ -25,6 +27,50 @@ public class ByoBridgeTest {
             @Override public void connect() { fail(); }
             @Override public boolean usingProxy() { return false; }
         });
+    }
+
+    private static void assertFailureSettled(Error error) throws Exception {
+        ByoBridge bridge = new ByoBridge();
+        Map<String, ByoRequest> active = requests(bridge, "ACTIVE");
+        Map<String, ByoRequest> owned = requests(bridge, "owned");
+        AtomicBoolean disconnected = new AtomicBoolean();
+        ByoRequest req = new ByoRequest(new HttpURLConnection(new URL("https://example.com")) {
+            @Override public java.io.OutputStream getOutputStream() { throw error; }
+            @Override public void disconnect() { disconnected.set(true); }
+            @Override public void connect() { fail(); }
+            @Override public boolean usingProxy() { return false; }
+        });
+        int[] rejected = { 0 };
+        PluginCall call = new PluginCall(null, null, null, null, null) {
+            @Override public void reject(String message) {
+                assertEquals("Request failed", message);
+                rejected[0]++;
+            }
+        };
+        String id = "exhausted";
+        Method run = ByoBridge.class.getDeclaredMethod("run", PluginCall.class, String.class,
+            ByoRequest.class, String.class, String.class);
+        run.setAccessible(true);
+        active.put(id, req);
+        owned.put(id, req);
+        try {
+            run.invoke(bridge, call, id, req, "", "{}");
+            assertEquals(1, rejected[0]);
+            assertTrue(disconnected.get());
+            assertFalse(active.containsKey(id));
+            assertFalse(owned.containsKey(id));
+        } finally {
+            active.remove(id);
+            bridge.close();
+        }
+    }
+
+    @Test public void stackExhaustionRejectsAndDisconnects() throws Exception {
+        assertFailureSettled(new StackOverflowError());
+    }
+
+    @Test public void heapExhaustionRejectsAndDisconnects() throws Exception {
+        assertFailureSettled(new OutOfMemoryError());
     }
 
     @Test public void closeDetachesOnlyOwnedRequestsAndDisconnectsOffCaller() throws Exception {

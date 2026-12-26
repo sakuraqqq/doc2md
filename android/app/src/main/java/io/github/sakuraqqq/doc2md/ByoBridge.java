@@ -3,6 +3,7 @@ package io.github.sakuraqqq.doc2md;
 import android.content.Context;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PluginCall;
+import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
@@ -137,9 +138,9 @@ final class ByoBridge {
     private static JSObject result(ByoRequest req, int status, String key) throws Exception {
         JSObject response = new JSObject().put("status", status);
         if (status < 200 || status >= 300) return response;
-        String raw = req.response();
-        if (raw.trim().isEmpty()) return response.put("data", "");
         try {
+            String raw = req.response();
+            if (raw.trim().isEmpty()) return response.put("data", "");
             JSONObject message = new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message");
             Object content = message.opt("content");
             if (!(content instanceof String)) return response.put("data", "");
@@ -148,6 +149,8 @@ final class ByoBridge {
             return response.put("data", new JSONObject().put("choices", new JSONArray().put(choice)));
         } catch (JSONException ignored) {
             return response.put("data", "invalid");
+        } catch (StackOverflowError | OutOfMemoryError ignored) {
+            throw new IOException();
         }
     }
 
@@ -160,7 +163,7 @@ final class ByoBridge {
             }
         } catch (SocketTimeoutException ignored) {
             call.reject("Timeout", "SocketTimeoutException");
-        } catch (Exception ignored) {
+        } catch (Exception | StackOverflowError | OutOfMemoryError ignored) {
             call.reject("Request failed");
         } finally {
             synchronized (LOCK) {

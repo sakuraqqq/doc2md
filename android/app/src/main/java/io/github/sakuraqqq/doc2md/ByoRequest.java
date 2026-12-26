@@ -14,6 +14,8 @@ import java.util.Objects;
 
 final class ByoRequest {
     private static final int MAX_RESPONSE_CHARS = 4 * 1024 * 1024;
+    private static final int MAX_JSON_DEPTH = 64;
+    private static final int MAX_JSON_MARKS = 16 * 1024;
     private final HttpURLConnection connection;
     private volatile boolean cancelled;
 
@@ -132,7 +134,40 @@ final class ByoRequest {
                 if (cancelled || count > limit - result.length()) throw new IOException();
                 result.append(buffer, 0, count);
             }
+            checkJsonBudget(result);
             return result.toString();
+        }
+    }
+
+    // org.json 会递归构造所有字段，包括不会返回给页面的部分。先用常量空间限制栈深和对象数量。
+    private static void checkJsonBudget(CharSequence raw) throws IOException {
+        int depth = 0, marks = 0;
+        boolean quoted = false, bare = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (quoted) {
+                if (c == '\\') i++;
+                else if (c == '"') quoted = false;
+                continue;
+            }
+            if (c == '"') {
+                if (bare) throw new IOException();
+                quoted = true;
+                continue;
+            }
+            // 拒绝 Android 宽松语法，防止注释、单引号或替代分隔符掩盖实际嵌套和数组元素。
+            if ("/#';=\\".indexOf(c) >= 0) throw new IOException();
+            if ("{}[],:".indexOf(c) < 0) {
+                if (" \t\r\n".indexOf(c) < 0 && !(i == 0 && c == '\ufeff')) bare = true;
+                continue;
+            }
+            bare = false;
+            if (++marks > MAX_JSON_MARKS) throw new IOException();
+            if (c == '{' || c == '[') {
+                if (++depth > MAX_JSON_DEPTH) throw new IOException();
+            } else if (c == '}' || c == ']') {
+                if (--depth < 0) throw new IOException();
+            }
         }
     }
 }
