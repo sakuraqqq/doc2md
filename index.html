@@ -1435,7 +1435,7 @@
           <label>API 密钥（Key）<input id="byoKey" type="password" placeholder="可选，按端点要求填写" autocomplete="off"></label>
           <label>模型名称（Model）<input id="byoModel" placeholder="如 vision-model" spellcheck="false" autocomplete="off"></label>
           <p>服务商预设仅做本地静态填充，不产生联网。应用会追加 /chat/completions；公网和域名须用 HTTPS，内网 IP 可用 HTTP（明文发送）。</p>
-          <p>配置在本机未加密保存；更换端点请重新输入密钥。保存并开启后，仅在逐张确认后发送原图，取消或失败时自动回退本地离线识别。</p>
+          <p><span id="byoStorage">网页配置在本机未加密保存。</span>更换端点请重新输入密钥。保存并开启后，仅在逐张确认后发送原图，取消或失败时自动回退本地离线识别。</p>
           <div class="byo-btns">
             <button id="byoSave" type="button" class="btn primary">保存配置</button>
             <button id="byoClear" type="button" class="btn">清除配置</button>
@@ -1943,6 +1943,12 @@
   var pending = /* @__PURE__ */ new Set();
   var config = null;
   var lastTrigger = null;
+  var native = false;
+  var ready;
+  var queue;
+  var revision;
+  var desired;
+  var failed = false;
   var BYO_PRESETS = Object.freeze([
     { id: "custom", label: "\u81EA\u5B9A\u4E49", scheme: "", host: "", path: "", model: "" },
     { id: "deepseek", label: "DeepSeek", scheme: "https", host: "api.deepseek.com", path: "", model: "deepseek-flash" },
@@ -2023,15 +2029,66 @@
       return null;
     }
   }
+  function validSettings(value) {
+    return byoEndpoint(value?.base) && typeof value.model === "string" && value.model.trim();
+  }
+  function parseLegacy(raw) {
+    const value = JSON.parse(raw);
+    if (!validSettings(value) || typeof value.key !== "string" || /[\r\n]/.test(value.key)) throw Error();
+    return { base: value.base, key: value.key, model: value.model, enabled: value.enabled === true };
+  }
   function readConfig() {
     try {
-      const value = JSON.parse(localStorage.getItem(STORAGE));
-      if (!byoEndpoint(value?.base) || typeof value.model !== "string" || !value.model.trim()) return null;
-      if (typeof value.key !== "string" || /[\r\n]/.test(value.key)) return null;
-      return { base: value.base, key: value.key, model: value.model, enabled: value.enabled === true };
+      return parseLegacy(localStorage.getItem(STORAGE));
     } catch {
       return null;
     }
+  }
+  function androidStorage() {
+    return Boolean(window.androidBridge || isAndroidRuntime() || nativePluginObject()?.readByo);
+  }
+  function nativeView(value) {
+    if (!validSettings(value) || typeof value.enabled !== "boolean") throw Error();
+    const { base, model, enabled, hint, revision: revision2 } = value;
+    if (typeof revision2 !== "string" || !revision2 || typeof hint !== "string" || !/^(?:••••(?:.{4})?)?$/.test(hint)) throw Error();
+    return { base, model, enabled, hint, revision: revision2 };
+  }
+  async function writeNative(next) {
+    const { base, model, enabled, key } = next;
+    const data = { base, model, enabled, endpoint: byoEndpoint(base), revision };
+    if (key !== void 0) data.key = key;
+    const saved = nativeView((await nativePluginObject().writeByo(data)).config);
+    if (saved.base !== base || saved.model !== model || saved.enabled !== enabled || saved.revision === revision) throw Error();
+    if (key !== void 0 && saved.hint !== (key ? keyHint(key) : "")) throw Error();
+    return saved;
+  }
+  function removeLegacy() {
+    if (localStorage.getItem(STORAGE) === null) return;
+    localStorage.removeItem(STORAGE);
+    if (localStorage.getItem(STORAGE) !== null) throw Error();
+  }
+  async function clearNative(recover) {
+    const plugin = nativePluginObject();
+    if (typeof plugin?.clearByo !== "function") throw Error();
+    removeLegacy();
+    if ((await plugin.clearByo({ revision, recover }))?.cleared !== true) throw Error();
+    return null;
+  }
+  async function migrate(raw) {
+    const saved = await writeNative(parseLegacy(raw));
+    const stored = nativeView((await nativePluginObject().readByo()).config);
+    if (stored.revision !== saved.revision) throw Error();
+    return stored;
+  }
+  async function restoreNative() {
+    const raw = localStorage.getItem(STORAGE);
+    const result = await nativePluginObject().readByo();
+    if (raw !== localStorage.getItem(STORAGE)) throw Error();
+    if (result.config === null && raw === null) return null;
+    const saved = result.config === null ? await migrate(raw) : nativeView(result.config);
+    if (raw !== localStorage.getItem(STORAGE)) throw Error();
+    removeLegacy();
+    return saved;
   }
   var el = (id) => document.getElementById(id);
   function keyHint(key) {
@@ -2065,7 +2122,7 @@
     el("byoBase").value = config?.base || "";
     el("byoModel").value = config?.model || "";
     el("byoKey").value = "";
-    el("byoKey").placeholder = keyHint(config?.key);
+    el("byoKey").placeholder = config?.hint || keyHint(config?.key);
     syncPresetUi(matchPresetId(config));
     el("byoSwitch").setAttribute("aria-checked", String(on));
     el("byoStatus").textContent = message;
@@ -2085,7 +2142,61 @@
     config = next;
     showConfig(message);
   }
+  function lockEditor(locked, loading = false) {
+    for (const id of ["byoSave", "byoBase", "byoModel", "byoKey", "byoPreset"]) el(id).disabled = locked;
+    el("byoSwitch").disabled = loading || failed || locked && !desired;
+    el("byoClear").disabled = loading;
+  }
+  function storageError(message) {
+    failed = true;
+    desired = null;
+    applyConfig(null, message);
+    el("byoSummary").textContent = message;
+    el("byoStorage").textContent = "Android \u5B89\u5168\u5B58\u50A8\u64CD\u4F5C\u672A\u5B8C\u6210\uFF0C\u65E7\u914D\u7F6E\u53EF\u80FD\u4ECD\u672A\u52A0\u5BC6\u3002";
+    lockEditor(true);
+    setPanelOpen(true, el("byoConfigBtn"));
+  }
+  function committed(saved, message) {
+    failed = false;
+    revision = saved?.revision;
+    desired = saved;
+    el("byoStorage").textContent = "\u914D\u7F6E\u7531 Android Keystore \u52A0\u5BC6\u4FDD\u62A4\u3002";
+    applyConfig(saved, message);
+    lockEditor(false);
+  }
+  async function initNative() {
+    lockEditor(true, true);
+    el("byoStorage").textContent = "\u6B63\u5728\u68C0\u67E5 Android Keystore\u2026";
+    try {
+      committed(await restoreNative(), "");
+    } catch {
+      storageError("\u914D\u7F6E\u8BFB\u53D6\u6216\u8FC1\u79FB\u5931\u8D25\uFF0C\u5DF2\u505C\u7528\u3002\u8BF7\u91CD\u542F\u91CD\u8BD5\uFF0C\u6216\u6E05\u9664\u914D\u7F6E\u540E\u91CD\u65B0\u586B\u5199\u3002");
+    }
+  }
+  function persistNative(next, message) {
+    for (const controller of pending) controller.abort();
+    config = null;
+    desired = next && { base: next.base, model: next.model, enabled: next.enabled };
+    el("byoKey").value = "";
+    el("byoStatus").textContent = next ? "\u6B63\u5728\u52A0\u5BC6\u4FDD\u5B58\u2026" : "\u6B63\u5728\u6E05\u9664\u2026";
+    lockEditor(true);
+    if (!next) el("byoClear").disabled = true;
+    const recover = failed;
+    const task = queue.then(async () => {
+      if (failed && next) throw Error();
+      const saved = next ? await writeNative(next) : await clearNative(recover);
+      revision = saved?.revision;
+      if (queue === done) committed(saved, message);
+    });
+    const done = task.catch(() => {
+      failed = true;
+      if (queue === done) storageError("\u4FDD\u5B58\u6216\u6E05\u9664\u5931\u8D25\uFF0C\u5F53\u524D\u5DF2\u505C\u7528\u3002\u8BF7\u91CD\u542F\u6838\u5BF9\u6216\u6E05\u9664\u914D\u7F6E\u540E\u91CD\u65B0\u586B\u5199\u3002");
+    });
+    queue = done;
+  }
   function persist(next, message) {
+    if (native) return persistNative(next, message);
+    if (androidStorage()) return storageError("Android \u5B89\u5168\u5B58\u50A8\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u91CD\u542F\u91CD\u8BD5\u3002");
     try {
       if (next) localStorage.setItem(STORAGE, JSON.stringify(next));
       else localStorage.removeItem(STORAGE);
@@ -2120,13 +2231,14 @@
     persist({ base, model, key, enabled }, enabled ? "\u5DF2\u66F4\u65B0\u914D\u7F6E" : "\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u6253\u5F00 AI \u589E\u5F3A\u8BC6\u56FE\u5F00\u5173\u3002");
   }
   function toggleByo() {
-    if (!config) {
+    const current = native ? desired : config;
+    if (!current) {
       const willOpen = el("byoPanel").hidden;
       el("byoStatus").textContent = willOpen ? "\u8BF7\u5148\u4FDD\u5B58\u7AEF\u70B9\u548C\u6A21\u578B\u3002" : "";
       setPanelOpen(willOpen, el("byoSwitch"), willOpen);
       return;
     }
-    persist({ ...config, enabled: !config.enabled }, config.enabled ? "\u5DF2\u5207\u56DE\u672C\u5730\u79BB\u7EBF\u8BC6\u522B" : "\u5DF2\u5F00\u542F\uFF0C\u53D1\u56FE\u524D\u4F1A\u9010\u5F20\u786E\u8BA4\u3002");
+    persist({ ...current, enabled: !current.enabled }, current.enabled ? "\u5DF2\u5207\u56DE\u672C\u5730\u79BB\u7EBF\u8BC6\u522B" : "\u5DF2\u5F00\u542F\uFF0C\u53D1\u56FE\u524D\u4F1A\u9010\u5F20\u786E\u8BA4\u3002");
   }
   function togglePanel() {
     const willOpen = el("byoPanel").hidden;
@@ -2149,8 +2261,14 @@
     if (!menu || menu.hidden) return;
     if (!el("byoPresetWrap").contains(event.target)) setPresetMenuOpen(false);
   }
+  function startNative() {
+    native = true;
+    ready = initNative();
+    queue = ready;
+  }
   function initByo() {
-    applyConfig(readConfig(), "");
+    if (androidStorage()) startNative();
+    else applyConfig(readConfig(), "");
     el("byoConfigBtn").addEventListener("click", togglePanel);
     el("byoPreset").addEventListener("click", () => setPresetMenuOpen(el("byoPresetMenu").hidden));
     el("byoPresetMenu").addEventListener("click", onPresetMenuClick);
@@ -2160,7 +2278,7 @@
     el("byoClear").addEventListener("click", () => persist(null, "\u5DF2\u6E05\u9664\u914D\u7F6E"));
     el("byoPanel").addEventListener("keydown", onPanelKeydown);
     window.addEventListener("storage", (event) => {
-      if (!event.key || event.key === STORAGE) applyConfig(readConfig(), "\u672C\u5730\u914D\u7F6E\u5DF2\u66F4\u65B0");
+      if (!native && !androidStorage() && (!event.key || event.key === STORAGE)) applyConfig(readConfig(), "\u672C\u5730\u914D\u7F6E\u5DF2\u66F4\u65B0");
     });
   }
   function dataUrl(buf, type) {
@@ -2183,10 +2301,28 @@
       ] }]
     };
   }
-  async function sendVision(url, key, data, signal) {
+  async function sendVision(url, snapshot2, data, signal) {
+    if (native) {
+      const requestId = crypto.getRandomValues(new Uint32Array(4)).join("-");
+      const plugin = nativePluginObject();
+      signal.addEventListener("abort", () => {
+        Promise.resolve().then(() => plugin.cancelByo({ requestId })).catch(() => {
+        });
+      });
+      return plugin.requestByo({
+        requestId,
+        revision: snapshot2.revision,
+        url,
+        method: "POST",
+        data,
+        disableRedirects: true
+      });
+    }
+    const key = snapshot2.key;
     const headers = { "Content-Type": "application/json" };
     if (key) headers.Authorization = "Bearer " + key;
     if (isAndroidRuntime()) {
+      if (window.androidBridge || nativePluginObject()?.readByo) throw Error();
       return window.Capacitor.Plugins.CapacitorHttp.request({
         url,
         method: "POST",
@@ -2235,7 +2371,7 @@
     const timer = setTimeout(() => controller.abort(new DOMException("timeout", "TimeoutError")), TIMEOUT_MS);
     try {
       const stopped = new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
-      const response = await Promise.race([stopped, sendVision(url, snapshot2.key, data, signal)]);
+      const response = await Promise.race([stopped, sendVision(url, snapshot2, data, signal)]);
       return snapshot2 === config ? parseVision(response) : null;
     } catch (error) {
       if (snapshot2 !== config) return null;
@@ -2246,7 +2382,15 @@
       pending.delete(controller);
     }
   }
+  function checkLateBridge() {
+    if (!native && (window.androidBridge || nativePluginObject()?.readByo)) {
+      applyConfig(null, "");
+      startNative();
+    }
+  }
   async function recognizeByo(file, buf) {
+    checkLateBridge();
+    if (native) await ready;
     const snapshot2 = config;
     if (!snapshot2?.enabled) return null;
     const url = byoEndpoint(snapshot2.base);
@@ -4649,10 +4793,10 @@ ${xlsxRowsToMd(kept)}`);
   }
   async function tryBuildEmbeddedMd(text, assets) {
     if (!canEmbedAssets(assets)) return null;
-    const failed = [];
+    const failed2 = [];
     try {
-      const map = await buildEmbedMap(assets, failed);
-      return failed.length ? null : embedImagesIntoMd(text, map);
+      const map = await buildEmbedMap(assets, failed2);
+      return failed2.length ? null : embedImagesIntoMd(text, map);
     } catch {
       return null;
     }
@@ -4717,14 +4861,14 @@ ${xlsxRowsToMd(kept)}`);
     else (body || card).appendChild(el2);
     return el2;
   }
-  function reportAssetFailures(btn, failed) {
+  function reportAssetFailures(btn, failed2) {
     const card = btn && btn.closest ? btn.closest(".card") : null;
     const slot = card && card.querySelector("[data-asset-fail]");
-    if (!failed.length) {
+    if (!failed2.length) {
       if (slot) slot.remove();
       return;
     }
-    const msg = "\u6253\u5305\u7F3A " + failed.length + " \u5F20\u56FE\uFF1A" + failed.join("\u3001") + "\uFF1B\u5176\u4F59\u56FE\u7247\u5DF2\u7167\u5E38\u6253\u5305";
+    const msg = "\u6253\u5305\u7F3A " + failed2.length + " \u5F20\u56FE\uFF1A" + failed2.join("\u3001") + "\uFF1B\u5176\u4F59\u56FE\u7247\u5DF2\u7167\u5E38\u6253\u5305";
     setStatus(msg, true);
     if (card) renderNotice(assetFailSlot(card), msg, "warn");
   }
@@ -4783,7 +4927,7 @@ ${xlsxRowsToMd(kept)}`);
     const how = await writeZipOutput(nativePlugin2, out, opts.haptic !== false);
     return { how, failedAssets };
   }
-  async function buildZipBytes(text, fileName, assets, failed) {
+  async function buildZipBytes(text, fileName, assets, failed2) {
     const F = window.fflate;
     if (!F) throw new Error("fflate \u672A\u52A0\u8F7D");
     const base = baseName(fileName);
@@ -4793,7 +4937,7 @@ ${xlsxRowsToMd(kept)}`);
       try {
         files[a.name] = new Uint8Array(await a.blob.arrayBuffer());
       } catch {
-        failed.push(a.name + "\uFF08\u8BFB\u53D6\u5931\u8D25\uFF09");
+        failed2.push(a.name + "\uFF08\u8BFB\u53D6\u5931\u8D25\uFF09");
       }
     }
     return { z: F.zipSync(files), name: base + ".zip" };
@@ -4804,10 +4948,10 @@ ${xlsxRowsToMd(kept)}`);
       nativeNotice(NATIVE_LIMIT.zip, true);
       return;
     }
-    const failed = [];
+    const failed2 = [];
     let out;
     try {
-      out = await buildZipBytes(text, fileName, assets, failed);
+      out = await buildZipBytes(text, fileName, assets, failed2);
     } catch {
       flashButtonFail(btn, "\u274C \u6253\u5305\u5931\u8D25");
       setStatus("\u6253\u5305\u5931\u8D25\uFF0C\u672A\u4FDD\u5B58 zip", true);
@@ -4819,7 +4963,7 @@ ${xlsxRowsToMd(kept)}`);
       reportSaveError(e);
       return;
     }
-    reportAssetFailures(btn, failed);
+    reportAssetFailures(btn, failed2);
   }
   var EMBED_MAX_BYTES = 20 * 1024 * 1024;
   var embedMaxBytes = EMBED_MAX_BYTES;
@@ -4845,7 +4989,7 @@ ${xlsxRowsToMd(kept)}`);
     for (const a of assets || []) if (a && a.blob) total += a.blob.size || 0;
     return total;
   }
-  async function buildEmbedMap(assets, failed) {
+  async function buildEmbedMap(assets, failed2) {
     const map = /* @__PURE__ */ new Map();
     for (const a of assets || []) {
       if (!a || !a.blob) continue;
@@ -4853,11 +4997,11 @@ ${xlsxRowsToMd(kept)}`);
       try {
         bytes = new Uint8Array(await a.blob.arrayBuffer());
       } catch {
-        failed.push(a.name + "\uFF08\u8BFB\u53D6\u5931\u8D25\uFF09");
+        failed2.push(a.name + "\uFF08\u8BFB\u53D6\u5931\u8D25\uFF09");
         continue;
       }
       if (bytes.length === 0) {
-        failed.push(a.name + "\uFF08\u5185\u5BB9\u4E3A\u7A7A\uFF09");
+        failed2.push(a.name + "\uFF08\u5185\u5BB9\u4E3A\u7A7A\uFF09");
         continue;
       }
       const dataUrl2 = "data:" + (a.type || "image/png") + ";base64," + bytesToB64(bytes);
@@ -5803,8 +5947,8 @@ ${xlsxRowsToMd(kept)}`);
     const total = "\u5DF2\u5B8C\u6210 " + resultRows.length + " \u4E2A\u6587\u4EF6";
     const partial = resultRows.filter((row) => row.result.meta.integrity?.status === "partial").length;
     if (!partial) return total;
-    const failed = resultRows.filter((row) => !row.success).length;
-    return total + " \xB7 " + partial + " \u4E2A\u90E8\u5206\u6210\u529F" + (failed ? " \xB7 " + failed + " \u4E2A\u5931\u8D25" : "");
+    const failed2 = resultRows.filter((row) => !row.success).length;
+    return total + " \xB7 " + partial + " \u4E2A\u90E8\u5206\u6210\u529F" + (failed2 ? " \xB7 " + failed2 + " \u4E2A\u5931\u8D25" : "");
   }
   function updateResultsChrome() {
     state2.paintSearchButton(state2.filesEls());
@@ -6831,14 +6975,14 @@ ${xlsxRowsToMd(kept)}`);
     if (counts.zip > 0) parts.push(counts.zip + " \u4E2A\u542B\u56FE .zip");
     return parts.join("\u3001");
   }
-  function saveSummary(ok, failed, where, note, counts) {
+  function saveSummary(ok, failed2, where, note, counts) {
     const detail = batchDetailText(counts);
     let base;
-    if (failed === 0) {
+    if (failed2 === 0) {
       base = detail ? "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A\u6587\u4EF6\uFF08" + detail + "\uFF09\u5230\u300C" + where + "\u300D" : "\u5DF2\u4FDD\u5B58 " + ok + " \u4E2A .md \u5230\u300C" + where + "\u300D";
     } else {
       const okPart = detail ? ok + " \u4E2A\uFF08" + detail + "\uFF09" : ok + " \u4E2A";
-      base = "\u5DF2\u4FDD\u5B58 " + okPart + " / " + failed + " \u4E2A\u5931\u8D25\uFF08\u5171 " + (ok + failed) + " \u4E2A\uFF09";
+      base = "\u5DF2\u4FDD\u5B58 " + okPart + " / " + failed2 + " \u4E2A\u5931\u8D25\uFF08\u5171 " + (ok + failed2) + " \u4E2A\uFF09";
     }
     return note ? base + " \xB7 " + note : base;
   }
@@ -7665,9 +7809,9 @@ ${xlsxRowsToMd(kept)}`);
     return { x, y, radius };
   }
   function playReveal(vt, o) {
-    const ready = vt && vt.ready;
-    if (!ready || typeof ready.then !== "function") return;
-    ready.then(() => {
+    const ready2 = vt && vt.ready;
+    if (!ready2 || typeof ready2.then !== "function") return;
+    ready2.then(() => {
       document.documentElement.animate(
         { clipPath: ["circle(0px at " + o.x + "px " + o.y + "px)", "circle(" + o.radius + "px at " + o.x + "px " + o.y + "px)"] },
         { duration: 380, easing: "cubic-bezier(.2,0,0,1)", pseudoElement: "::view-transition-new(root)" }
@@ -8611,12 +8755,12 @@ ${p.text}
       return;
     }
     document.body.classList.remove("is-busy");
-    const failed = busyFailed;
+    const failed2 = busyFailed;
     const total = busyTotal;
     const partial = busyPartial ? "\uFF08" + busyPartial + " \u4E2A\u90E8\u5206\u6210\u529F\uFF09" : "";
     setStatus(
-      failed === 0 ? "\u5B8C\u6210\uFF1A\u5171 " + total + " \u4E2A\u6587\u4EF6" + partial + "\u3002" : "\u5B8C\u6210\uFF1A" + busyOk + " \u6210\u529F / " + failed + " \u5931\u8D25\uFF08\u5171 " + total + " \u4E2A\u6587\u4EF6\uFF09" + partial + "\u3002",
-      failed > 0,
+      failed2 === 0 ? "\u5B8C\u6210\uFF1A\u5171 " + total + " \u4E2A\u6587\u4EF6" + partial + "\u3002" : "\u5B8C\u6210\uFF1A" + busyOk + " \u6210\u529F / " + failed2 + " \u5931\u8D25\uFF08\u5171 " + total + " \u4E2A\u6587\u4EF6\uFF09" + partial + "\u3002",
+      failed2 > 0,
       busyPartial ? "warn" : void 0
     );
     busyTotal = 0;

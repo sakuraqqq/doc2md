@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 658,
-        "pass": 655,
+        "total": 676,
+        "pass": 673,
         "fail": 0,
         "skip": 3
       },
       "measured": {
-        "at": "2026-12-24",
-        "source": "本机全量 TAP 实跑 658 tests / 655 pass / 0 fail / 3 skip，其中预览结构保真组 13 条（3 组壳与 10 子测试，含起始围栏 4 MB 边界与短横线/对齐分隔符续表回归），与 contract.ci_clean_checkout 对账一致；可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
+        "at": "2026-12-26",
+        "source": "本机全量 TAP 实跑 676 tests / 673 pass / 0 fail / 3 skip。含 BYO 存储、迁移、竞态及泄漏防护测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }

@@ -1435,7 +1435,7 @@
           <label>API 密钥（Key）<input id="byoKey" type="password" placeholder="可选，按端点要求填写" autocomplete="off"></label>
           <label>模型名称（Model）<input id="byoModel" placeholder="如 vision-model" spellcheck="false" autocomplete="off"></label>
           <p>服务商预设仅做本地静态填充，不产生联网。应用会追加 /chat/completions；公网和域名须用 HTTPS，内网 IP 可用 HTTP（明文发送）。</p>
-          <p>配置在本机未加密保存；更换端点请重新输入密钥。保存并开启后，仅在逐张确认后发送原图，取消或失败时自动回退本地离线识别。</p>
+          <p><span id="byoStorage">网页配置在本机未加密保存。</span>更换端点请重新输入密钥。保存并开启后，仅在逐张确认后发送原图，取消或失败时自动回退本地离线识别。</p>
           <div class="byo-btns">
             <button id="byoSave" type="button" class="btn primary">保存配置</button>
             <button id="byoClear" type="button" class="btn">清除配置</button>

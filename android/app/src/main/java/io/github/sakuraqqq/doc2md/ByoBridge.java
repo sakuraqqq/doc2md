@@ -1,0 +1,196 @@
+package io.github.sakuraqqq.doc2md;
+
+import android.content.Context;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PluginCall;
+import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+// Activity 重建期间新旧插件可能同时存在。版本检查、密钥复用与提交必须共享临界区。
+final class ByoBridge {
+    private static final Object LOCK = new Object();
+    private static final Map<String, ByoRequest> ACTIVE = new HashMap<>();
+    private final Map<String, ByoRequest> owned = new HashMap<>();
+    private final ExecutorService network = Executors.newCachedThreadPool();
+
+    private ByoVault vault(Context context) {
+        return new ByoVault(context.getNoBackupFilesDir(), new AndroidByoKeys());
+    }
+
+    private static JSONObject load(ByoVault vault) throws Exception {
+        String raw = vault.read();
+        return raw == null ? null : new JSONObject(raw);
+    }
+
+    private static JSObject view(JSONObject record) throws JSONException {
+        if (record == null) return new JSObject().put("config", JSONObject.NULL);
+        String key = record.getString("key");
+        String hint = key.isEmpty() ? "" : "••••" + (key.length() > 4 ? key.substring(key.length() - 4) : "");
+        JSObject config = new JSObject()
+            .put("base", record.getString("base"))
+            .put("model", record.getString("model"))
+            .put("enabled", record.getBoolean("enabled"))
+            .put("revision", record.getString("revision"))
+            .put("hint", hint);
+        return new JSObject().put("config", config);
+    }
+
+    void read(Context context, PluginCall call) {
+        synchronized (LOCK) {
+            try {
+                call.resolve(view(load(vault(context))));
+            } catch (Exception ignored) {
+                call.reject("Configuration unavailable");
+            }
+        }
+    }
+
+    private static void checkVersion(PluginCall call, JSONObject record) throws JSONException {
+        ByoRequest.checkRevision(call.getString("revision"), record == null ? null : record.getString("revision"));
+    }
+
+    private static JSONObject next(PluginCall call, JSONObject old) throws Exception {
+        checkVersion(call, old);
+        JSONObject input = call.getData();
+        String target = input.getString("endpoint");
+        ByoRequest.endpoint(target);
+        String key;
+        if (input.has("key")) {
+            key = input.getString("key");
+        } else {
+            ByoRequest.checkTarget(old.getString("endpoint"), target);
+            key = old.getString("key");
+        }
+        if (key.contains("\r") || key.contains("\n")) throw new IllegalArgumentException();
+        return new JSONObject()
+            .put("endpoint", target)
+            .put("base", input.getString("base"))
+            .put("model", input.getString("model"))
+            .put("enabled", input.getBoolean("enabled"))
+            .put("key", key)
+            .put("revision", UUID.randomUUID().toString());
+    }
+
+    void write(Context context, PluginCall call) {
+        synchronized (LOCK) {
+            try {
+                ByoVault vault = vault(context);
+                JSONObject record = next(call, load(vault));
+                cancelAll();
+                vault.write(record.toString());
+                call.resolve(view(record));
+            } catch (Exception ignored) {
+                call.reject("Configuration not saved");
+            }
+        }
+    }
+
+    void clear(Context context, PluginCall call) {
+        synchronized (LOCK) {
+            try {
+                ByoVault vault = vault(context);
+                if (!call.getBoolean("recover", false)) checkVersion(call, load(vault));
+                cancelAll();
+                vault.clear();
+                call.resolve(new JSObject().put("cleared", true));
+            } catch (Exception ignored) {
+                call.reject("Configuration not cleared");
+            }
+        }
+    }
+
+    void request(Context context, PluginCall call) {
+        synchronized (LOCK) {
+            try {
+                JSONObject record = load(vault(context));
+                checkVersion(call, record);
+                if (record == null || !record.getBoolean("enabled")) throw new IllegalStateException();
+                String target = record.getString("endpoint");
+                ByoRequest.checkTarget(target, call.getString("url"));
+                String id = call.getData().getString("requestId");
+                if (ACTIVE.containsKey(id) || network.isShutdown()) throw new IllegalStateException();
+                URL url = ByoRequest.endpoint(target);
+                ByoRequest req = new ByoRequest((HttpURLConnection) url.openConnection());
+                String key = record.getString("key");
+                req.prepare(key);
+                String body = call.getData().getJSONObject("data").toString();
+                ACTIVE.put(id, req);
+                owned.put(id, req);
+                network.execute(() -> run(call, id, req, key, body));
+            } catch (Exception ignored) {
+                call.reject("Request unavailable");
+            }
+        }
+    }
+
+    // 只将 OCR 正文交给页面，丢弃响应头、错误体和服务端回显的凭据。
+    private static JSObject result(ByoRequest req, int status, String key) throws Exception {
+        JSObject response = new JSObject().put("status", status);
+        if (status < 200 || status >= 300) return response;
+        String raw = req.response();
+        if (raw.trim().isEmpty()) return response.put("data", "");
+        try {
+            JSONObject message = new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+            Object content = message.opt("content");
+            if (!(content instanceof String)) return response.put("data", "");
+            ByoRequest.checkContent((String) content, key);
+            JSONObject choice = new JSONObject().put("message", new JSONObject().put("content", content));
+            return response.put("data", new JSONObject().put("choices", new JSONArray().put(choice)));
+        } catch (JSONException ignored) {
+            return response.put("data", "invalid");
+        }
+    }
+
+    private void run(PluginCall call, String id, ByoRequest req, String key, String body) {
+        try {
+            JSObject response = result(req, req.send(body), key);
+            synchronized (LOCK) {
+                if (ACTIVE.get(id) == req) call.resolve(response);
+                else call.reject("Cancelled");
+            }
+        } catch (SocketTimeoutException ignored) {
+            call.reject("Timeout", "SocketTimeoutException");
+        } catch (Exception ignored) {
+            call.reject("Request failed");
+        } finally {
+            synchronized (LOCK) {
+                ACTIVE.remove(id, req);
+                owned.remove(id, req);
+            }
+            req.cancel();
+        }
+    }
+
+    void cancel(PluginCall call) {
+        synchronized (LOCK) {
+            ByoRequest req = ACTIVE.remove(call.getString("requestId"));
+            if (req != null) req.cancel();
+            call.resolve();
+        }
+    }
+
+    private static void cancelAll() {
+        for (ByoRequest req : ACTIVE.values()) req.cancel();
+        ACTIVE.clear();
+    }
+
+    void close() {
+        synchronized (LOCK) {
+            // 旧 Activity 销毁不应中断新页面的请求。
+            for (Map.Entry<String, ByoRequest> entry : owned.entrySet()) {
+                if (ACTIVE.remove(entry.getKey(), entry.getValue())) entry.getValue().cancel();
+            }
+            owned.clear();
+            network.shutdownNow();
+        }
+    }
+}

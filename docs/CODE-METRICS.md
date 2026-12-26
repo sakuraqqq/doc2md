@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-23T19:11:23.357Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-26T03:34:35.999Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：57；函数总数：1566；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：57；函数总数：1587；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1566 个，超限 0 个。
+重构后当前：函数 1587 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -37,7 +37,8 @@
 | tools/verify-release-online.mjs | main | 58 | 10 | 10 |
 | src/app.js | consumePendingOpen | 207 | 10 | 9 |
 | src/history-store.js | normalizeRecord | 67 | 10 | 9 |
-| src/ocr-byo.js | localV4 | 76 | 10 | 9 |
+| src/ocr-byo.js | localV4 | 82 | 10 | 9 |
+| src/ocr-byo.js | persistNative | 280 | 10 | 9 |
 | src/sniff.js | gifFrameEnd | 226 | 10 | 9 |
 | src/ui/files.js | keepDialogKey | 524 | 10 | 9 |
 | src/ui/tabs.js | swipeBlocked | 275 | 10 | 9 |
@@ -56,8 +57,9 @@
 | src/ui/save.js | saveAllArtifacts | 110 | 9 | 10 |
 | src/ui/tabs.js | swipeAxisFor | 383 | 9 | 10 |
 | tools/race-059.mjs | c3FirstDownload | 250 | 9 | 10 |
-| src/ocr-byo.js | setPanelOpen | 130 | 9 | 9 |
-| src/ocr-byo.js | parseVision | 301 | 9 | 9 |
+| src/ocr-byo.js | writeNative | 142 | 9 | 9 |
+| src/ocr-byo.js | setPanelOpen | 199 | 9 | 9 |
+| src/ocr-byo.js | parseVision | 451 | 9 | 9 |
 | src/pdf-layout.js | detectColumns | 32 | 9 | 9 |
 | src/sniff.js | imageKind | 167 | 9 | 9 |
 | src/ui/files.js | renderFilesPanel | 230 | 9 | 9 |
@@ -66,7 +68,7 @@
 | tools/privacy-gate.mjs | loadDenylist | 257 | 9 | 9 |
 | src/convert.js | isOcrHash | 211 | 9 | 8 |
 | src/markdown-preview.js | mountPreview | 555 | 9 | 8 |
-| src/ocr-byo.js | byoEndpoint | 93 | 9 | 8 |
+| src/ocr-byo.js | byoEndpoint | 99 | 9 | 8 |
 | src/ui/files.js | wireSearchPage | 386 | 9 | 8 |
 | src/ui/files.js | recordHistory | 613 | 9 | 8 |
 | src/ui/notice.js | visibleObstacleTop | 75 | 9 | 8 |
@@ -107,6 +109,7 @@
 | src/history-store.js | buildRecord | 358 | 8 | 7 |
 | src/history-store.js | checkNative | 476 | 8 | 7 |
 | src/markdown-preview.js | renderMarkdown | 468 | 8 | 7 |
+| src/ocr-byo.js | recognizeByo | 498 | 8 | 7 |
 | src/sniff.js | sniff | 151 | 8 | 7 |
 | src/ui/diag.js | diagBoot | 12 | 8 | 7 |
 | src/ui/files.js | openZipRecord | 442 | 8 | 7 |
@@ -143,6 +146,7 @@
 | src/ui/results.js | paintSearchChrome | 88 | 7 | 8 |
 | src/ui/save.js | persistMarkdown | 36 | 7 | 8 |
 | src/xlsx.js | zipDirectory | 46 | 7 | 8 |
+| src/ocr-byo.js | sendVision | 423 | 7 | 7 |
 | src/pdf.js | addGlyph | 39 | 7 | 7 |
 | src/ui/fmt.js | renderHighlightedText | 17 | 7 | 7 |
 | src/ui/save.js | reportAssetFailures | 151 | 7 | 7 |
@@ -166,9 +170,8 @@
 | src/html2md.js | linkFrag | 70 | 7 | 6 |
 | src/integrity.js | isEmbeddableAsset | 13 | 7 | 6 |
 | src/markdown-preview.js | tableHeaderBefore | 237 | 7 | 6 |
-| src/ocr-byo.js | readConfig | 106 | 7 | 6 |
-| src/ocr-byo.js | saveConfig | 200 | 7 | 6 |
-| src/ocr-byo.js | recognizeByo | 341 | 7 | 6 |
+| src/ocr-byo.js | nativeView | 135 | 7 | 6 |
+| src/ocr-byo.js | saveConfig | 329 | 7 | 6 |
 | src/pdf-layout.js | (anonymous) | 105 | 7 | 6 |
 | src/pdf-layout.js | (anonymous) | 106 | 7 | 6 |
 | src/pdf.js | pdfConvert | 458 | 7 | 6 |
@@ -222,7 +225,7 @@
 | tools/audit-delivery.mjs | judged | 186 | 6 | 8 |
 | src/history-store.js | __setBackend | 272 | 6 | 7 |
 | src/markdown-preview.js | collectRefDefinitions | 348 | 6 | 7 |
-| src/ocr-byo.js | requestVision | 322 | 6 | 7 |
+| src/ocr-byo.js | requestVision | 472 | 6 | 7 |
 | src/pdf.js | groupRunsIntoLines | 153 | 6 | 7 |
 | src/pdf.js | monospaceFontsOf | 209 | 6 | 7 |
 | src/ui/notice.js | copyText | 192 | 6 | 7 |
@@ -234,6 +237,7 @@
 | src/app.js | handleFiles | 65 | 6 | 6 |
 | src/convert.js | runOrExplain | 152 | 6 | 6 |
 | src/markdown-preview.js | lineStartBefore | 399 | 6 | 6 |
+| src/ocr-byo.js | persist | 303 | 6 | 6 |
 | src/ocr.js | prepareOcrImage | 62 | 6 | 6 |
 | src/sniff.js | decodeText | 15 | 6 | 6 |
 | src/sniff.js | ctrlRatio | 268 | 6 | 6 |
@@ -261,8 +265,10 @@
 | src/markdown-preview.js | trackLine | 298 | 6 | 5 |
 | src/markdown-preview.js | truncateSource | 428 | 6 | 5 |
 | src/markdown-preview.js | renderSegmentHtml | 444 | 6 | 5 |
-| src/ocr-byo.js | syncPresetUi | 56 | 6 | 5 |
-| src/ocr-byo.js | validAuthority | 86 | 6 | 5 |
+| src/ocr-byo.js | syncPresetUi | 62 | 6 | 5 |
+| src/ocr-byo.js | validAuthority | 92 | 6 | 5 |
+| src/ocr-byo.js | restoreNative | 174 | 6 | 5 |
+| src/ocr-byo.js | initByo | 386 | 6 | 5 |
 | src/pdf.js | countAsciiGlyph | 31 | 6 | 5 |
 | src/pdf.js | isCjkChar | 131 | 6 | 5 |
 | src/pdf.js | needsSpace | 145 | 6 | 5 |
@@ -353,7 +359,8 @@
 | src/docx.js | (anonymous) | 288 | 5 | 5 |
 | src/markdown-preview.js | findSegmentEnd | 333 | 5 | 5 |
 | src/markdown-preview.js | advanceSegment | 518 | 5 | 5 |
-| src/ocr-byo.js | showPrivacy | 161 | 5 | 5 |
+| src/ocr-byo.js | showPrivacy | 230 | 5 | 5 |
+| src/ocr-byo.js | toggleByo | 344 | 5 | 5 |
 | src/ui/notice.js | createSvgIcon | 12 | 5 | 5 |
 | src/ui/notice.js | toastBottomOffset | 90 | 5 | 5 |
 | src/ui/results.js | syncOrionStage | 113 | 5 | 5 |
@@ -384,8 +391,11 @@
 | src/markdown-preview.js | fenceStateOf | 195 | 5 | 4 |
 | src/markdown-preview.js | splitNote | 364 | 5 | 4 |
 | src/markdown-preview.js | shouldDropPartialLine | 422 | 5 | 4 |
-| src/ocr-byo.js | setPresetMenuOpen | 47 | 5 | 4 |
-| src/ocr-byo.js | readContent | 310 | 5 | 4 |
+| src/ocr-byo.js | setPresetMenuOpen | 53 | 5 | 4 |
+| src/ocr-byo.js | lockEditor | 245 | 5 | 4 |
+| src/ocr-byo.js | (anonymous) | 290 | 5 | 4 |
+| src/ocr-byo.js | (anonymous) | 397 | 5 | 4 |
+| src/ocr-byo.js | readContent | 460 | 5 | 4 |
 | src/pdf-layout.js | (anonymous) | 60 | 5 | 4 |
 | src/pdf.js | asciiWordEdge | 137 | 5 | 4 |
 | src/sniff.js | decodeBom | 34 | 5 | 4 |
@@ -480,8 +490,6 @@
 | src/html2md.js | (anonymous) | 25 | 4 | 4 |
 | src/markdown-preview.js | dropMediaContainers | 125 | 4 | 4 |
 | src/markdown-preview.js | fenceStateAt | 380 | 4 | 4 |
-| src/ocr-byo.js | persist | 176 | 4 | 4 |
-| src/ocr-byo.js | toggleByo | 214 | 4 | 4 |
 | src/ocr.js | (anonymous) | 37 | 4 | 4 |
 | src/pdf-layout.js | (anonymous) | 14 | 4 | 4 |
 | src/pdf.js | pdfPageRuns | 119 | 4 | 4 |
@@ -523,12 +531,14 @@
 | src/markdown-preview.js | segmentBudgetReached | 274 | 4 | 3 |
 | src/markdown-preview.js | segmentOverLimit | 283 | 4 | 3 |
 | src/markdown-preview.js | blankCut | 292 | 4 | 3 |
-| src/ocr-byo.js | presetBaseUrl | 22 | 4 | 3 |
-| src/ocr-byo.js | matchPresetByBase | 26 | 4 | 3 |
-| src/ocr-byo.js | localAddress | 70 | 4 | 3 |
-| src/ocr-byo.js | onPanelKeydown | 234 | 4 | 3 |
-| src/ocr-byo.js | onDocClick | 243 | 4 | 3 |
-| src/ocr-byo.js | sendVision | 285 | 4 | 3 |
+| src/ocr-byo.js | presetBaseUrl | 28 | 4 | 3 |
+| src/ocr-byo.js | matchPresetByBase | 32 | 4 | 3 |
+| src/ocr-byo.js | localAddress | 76 | 4 | 3 |
+| src/ocr-byo.js | parseLegacy | 116 | 4 | 3 |
+| src/ocr-byo.js | showConfig | 217 | 4 | 3 |
+| src/ocr-byo.js | onPanelKeydown | 365 | 4 | 3 |
+| src/ocr-byo.js | onDocClick | 374 | 4 | 3 |
+| src/ocr-byo.js | checkLateBridge | 491 | 4 | 3 |
 | src/ocr.js | rotateImage90 | 86 | 4 | 3 |
 | src/pdf.js | ocrPageToText | 8 | 4 | 3 |
 | src/pdf.js | layoutPage | 387 | 4 | 3 |
@@ -683,14 +693,15 @@
 | src/markdown-preview.js | humanSize | 374 | 3 | 2 |
 | src/markdown-preview.js | safeTruncateEnd | 392 | 3 | 2 |
 | src/markdown-preview.js | moreLabel | 495 | 3 | 2 |
-| src/ocr-byo.js | matchPresetId | 32 | 3 | 2 |
-| src/ocr-byo.js | activeModelLabel | 37 | 3 | 2 |
-| src/ocr-byo.js | keyHint | 119 | 3 | 2 |
-| src/ocr-byo.js | byoSummaryText | 124 | 3 | 2 |
-| src/ocr-byo.js | showConfig | 148 | 3 | 2 |
-| src/ocr-byo.js | selectPreset | 189 | 3 | 2 |
-| src/ocr-byo.js | initByo | 249 | 3 | 2 |
-| src/ocr-byo.js | (anonymous) | 259 | 3 | 2 |
+| src/ocr-byo.js | matchPresetId | 38 | 3 | 2 |
+| src/ocr-byo.js | activeModelLabel | 43 | 3 | 2 |
+| src/ocr-byo.js | validSettings | 112 | 3 | 2 |
+| src/ocr-byo.js | androidStorage | 131 | 3 | 2 |
+| src/ocr-byo.js | removeLegacy | 152 | 3 | 2 |
+| src/ocr-byo.js | clearNative | 158 | 3 | 2 |
+| src/ocr-byo.js | keyHint | 188 | 3 | 2 |
+| src/ocr-byo.js | byoSummaryText | 193 | 3 | 2 |
+| src/ocr-byo.js | selectPreset | 318 | 3 | 2 |
 | src/pdf-layout.js | (anonymous) | 38 | 3 | 2 |
 | src/pdf.js | showTextRun | 69 | 3 | 2 |
 | src/pdf.js | (anonymous) | 101 | 3 | 2 |
@@ -861,9 +872,13 @@
 | src/markdown-preview.js | lineFrom | 203 | 2 | 1 |
 | src/markdown-preview.js | lineAt | 219 | 2 | 1 |
 | src/markdown-preview.js | statusText | 491 | 2 | 1 |
-| src/ocr-byo.js | (anonymous) | 29 | 2 | 1 |
-| src/ocr-byo.js | applyConfig | 170 | 2 | 1 |
-| src/ocr-byo.js | onPresetMenuClick | 229 | 2 | 1 |
+| src/ocr-byo.js | (anonymous) | 35 | 2 | 1 |
+| src/ocr-byo.js | readConfig | 122 | 2 | 1 |
+| src/ocr-byo.js | migrate | 167 | 2 | 1 |
+| src/ocr-byo.js | applyConfig | 239 | 2 | 1 |
+| src/ocr-byo.js | initNative | 270 | 2 | 1 |
+| src/ocr-byo.js | (anonymous) | 296 | 2 | 1 |
+| src/ocr-byo.js | onPresetMenuClick | 360 | 2 | 1 |
 | src/pdf.js | screenY | 65 | 2 | 1 |
 | src/pdf.js | argAt | 80 | 2 | 1 |
 | src/pdf.js | (anonymous) | 100 | 2 | 1 |
@@ -1139,20 +1154,26 @@
 | src/markdown-preview.js | markAllRendered | 511 | 1 | 0 |
 | src/markdown-preview.js | makeMoreControl | 535 | 1 | 0 |
 | src/markdown-preview.js | (anonymous) | 545 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 60 | 1 | 0 |
-| src/ocr-byo.js | el | 117 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 193 | 1 | 0 |
-| src/ocr-byo.js | togglePanel | 224 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 252 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 257 | 1 | 0 |
-| src/ocr-byo.js | dataUrl | 264 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 265 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 267 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 268 | 1 | 0 |
-| src/ocr-byo.js | visionBody | 273 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 326 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 328 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 328 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 66 | 1 | 0 |
+| src/ocr-byo.js | el | 186 | 1 | 0 |
+| src/ocr-byo.js | storageError | 251 | 1 | 0 |
+| src/ocr-byo.js | committed | 261 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 322 | 1 | 0 |
+| src/ocr-byo.js | togglePanel | 355 | 1 | 0 |
+| src/ocr-byo.js | startNative | 380 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 390 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 395 | 1 | 0 |
+| src/ocr-byo.js | dataUrl | 402 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 403 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 405 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 406 | 1 | 0 |
+| src/ocr-byo.js | visionBody | 411 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 427 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 428 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 428 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 476 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 478 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 478 | 1 | 0 |
 | src/ocr.js | (anonymous) | 16 | 1 | 0 |
 | src/ocr.js | (anonymous) | 18 | 1 | 0 |
 | src/ocr.js | (anonymous) | 20 | 1 | 0 |

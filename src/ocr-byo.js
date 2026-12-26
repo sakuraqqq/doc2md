@@ -1,5 +1,5 @@
 /* 单独导入的图片才可使用 BYO。配置只存当前来源，默认不写入任何键。 */
-import { isAndroidRuntime } from './ui/native.js';
+import { isAndroidRuntime, nativePluginObject } from './ui/native.js';
 import { sniff } from './sniff.js';
 
 const STORAGE = 'doc2md-byo';
@@ -7,6 +7,12 @@ const TIMEOUT_MS = 10 * 60 * 1000; // 自建视觉模型冷启动可能需要数
 const pending = new Set();
 let config = null;
 let lastTrigger = null;
+let native = false;
+let ready;
+let queue;
+let revision;
+let desired;
+let failed = false;
 
 // 预设只填充配置，不发起请求。拆开地址各部分，避免静态检查把预设误判为外发。
 export const BYO_PRESETS = Object.freeze([
@@ -103,15 +109,78 @@ export function byoEndpoint(base) {
   }
 }
 
+function validSettings(value) {
+  return byoEndpoint(value?.base) && typeof value.model === 'string' && value.model.trim();
+}
+
+function parseLegacy(raw) {
+  const value = JSON.parse(raw);
+  if (!validSettings(value) || typeof value.key !== 'string' || /[\r\n]/.test(value.key)) throw Error();
+  return { base: value.base, key: value.key, model: value.model, enabled: value.enabled === true };
+}
+
 function readConfig() {
   try {
-    const value = JSON.parse(localStorage.getItem(STORAGE));
-    if (!byoEndpoint(value?.base) || typeof value.model !== 'string' || !value.model.trim()) return null;
-    if (typeof value.key !== 'string' || /[\r\n]/.test(value.key)) return null;
-    return { base: value.base, key: value.key, model: value.model, enabled: value.enabled === true };
+    return parseLegacy(localStorage.getItem(STORAGE));
   } catch {
     return null;
   }
+}
+
+// Android 桥缺失或迟到时也不能把新配置写进 Web Storage。
+function androidStorage() {
+  return Boolean(window.androidBridge || isAndroidRuntime() || nativePluginObject()?.readByo);
+}
+
+function nativeView(value) {
+  if (!validSettings(value) || typeof value.enabled !== 'boolean') throw Error();
+  const { base, model, enabled, hint, revision } = value;
+  if (typeof revision !== 'string' || !revision || typeof hint !== 'string' || !/^(?:••••(?:.{4})?)?$/.test(hint)) throw Error();
+  return { base, model, enabled, hint, revision };
+}
+
+async function writeNative(next) {
+  const { base, model, enabled, key } = next;
+  const data = { base, model, enabled, endpoint: byoEndpoint(base), revision };
+  if (key !== undefined) data.key = key;
+  const saved = nativeView((await nativePluginObject().writeByo(data)).config);
+  if (saved.base !== base || saved.model !== model || saved.enabled !== enabled || saved.revision === revision) throw Error();
+  if (key !== undefined && saved.hint !== (key ? keyHint(key) : '')) throw Error();
+  return saved;
+}
+
+function removeLegacy() {
+  if (localStorage.getItem(STORAGE) === null) return;
+  localStorage.removeItem(STORAGE);
+  if (localStorage.getItem(STORAGE) !== null) throw Error();
+}
+
+async function clearNative(recover) {
+  // 先清旧来源。若中途退出，仍可重试清除，不能让旧数据再次迁入。
+  const plugin = nativePluginObject();
+  if (typeof plugin?.clearByo !== 'function') throw Error();
+  removeLegacy();
+  if ((await plugin.clearByo({ revision, recover }))?.cleared !== true) throw Error();
+  return null;
+}
+
+async function migrate(raw) {
+  const saved = await writeNative(parseLegacy(raw));
+  const stored = nativeView((await nativePluginObject().readByo()).config);
+  if (stored.revision !== saved.revision) throw Error();
+  return stored;
+}
+
+async function restoreNative() {
+  const raw = localStorage.getItem(STORAGE);
+  const result = await nativePluginObject().readByo();
+  if (raw !== localStorage.getItem(STORAGE)) throw Error();
+  if (result.config === null && raw === null) return null;
+  // 提交后丢回执或删除失败时，两份可能同时存在。已认证的原生版本优先。
+  const saved = result.config === null ? await migrate(raw) : nativeView(result.config);
+  if (raw !== localStorage.getItem(STORAGE)) throw Error();
+  removeLegacy();
+  return saved;
 }
 
 const el = id => document.getElementById(id);
@@ -150,7 +219,7 @@ function showConfig(message) {
   el('byoBase').value = config?.base || '';
   el('byoModel').value = config?.model || '';
   el('byoKey').value = '';
-  el('byoKey').placeholder = keyHint(config?.key);
+  el('byoKey').placeholder = config?.hint || keyHint(config?.key);
   syncPresetUi(matchPresetId(config));
   el('byoSwitch').setAttribute('aria-checked', String(on));
   el('byoStatus').textContent = message;
@@ -173,7 +242,67 @@ function applyConfig(next, message) {
   showConfig(message);
 }
 
+function lockEditor(locked, loading = false) {
+  for (const id of ['byoSave', 'byoBase', 'byoModel', 'byoKey', 'byoPreset']) el(id).disabled = locked;
+  el('byoSwitch').disabled = loading || failed || (locked && !desired);
+  el('byoClear').disabled = loading;
+}
+
+function storageError(message) {
+  failed = true;
+  desired = null;
+  applyConfig(null, message);
+  el('byoSummary').textContent = message;
+  el('byoStorage').textContent = 'Android 安全存储操作未完成，旧配置可能仍未加密。';
+  lockEditor(true);
+  setPanelOpen(true, el('byoConfigBtn'));
+}
+
+function committed(saved, message) {
+  failed = false;
+  revision = saved?.revision;
+  desired = saved;
+  el('byoStorage').textContent = '配置由 Android Keystore 加密保护。';
+  applyConfig(saved, message);
+  lockEditor(false);
+}
+
+async function initNative() {
+  lockEditor(true, true);
+  el('byoStorage').textContent = '正在检查 Android Keystore…';
+  try {
+    committed(await restoreNative(), '');
+  } catch {
+    storageError('配置读取或迁移失败，已停用。请重启重试，或清除配置后重新填写。');
+  }
+}
+
+function persistNative(next, message) {
+  // 立即使旧快照失效。队列只用上一笔实际提交的版本，只有末笔可发布到界面。
+  for (const controller of pending) controller.abort();
+  config = null;
+  desired = next && { base: next.base, model: next.model, enabled: next.enabled };
+  el('byoKey').value = '';
+  el('byoStatus').textContent = next ? '正在加密保存…' : '正在清除…';
+  lockEditor(true);
+  if (!next) el('byoClear').disabled = true;
+  const recover = failed;
+  const task = queue.then(async () => {
+    if (failed && next) throw Error();
+    const saved = next ? await writeNative(next) : await clearNative(recover);
+    revision = saved?.revision;
+    if (queue === done) committed(saved, message);
+  });
+  const done = task.catch(() => {
+    failed = true;
+    if (queue === done) storageError('保存或清除失败，当前已停用。请重启核对或清除配置后重新填写。');
+  });
+  queue = done;
+}
+
 function persist(next, message) {
+  if (native) return persistNative(next, message);
+  if (androidStorage()) return storageError('Android 安全存储尚未就绪，请重启重试。');
   try {
     if (next) localStorage.setItem(STORAGE, JSON.stringify(next));
     else localStorage.removeItem(STORAGE);
@@ -206,19 +335,21 @@ function saveConfig() {
     return;
   }
   const same = endpoint === byoEndpoint(config?.base);
+  // Android 只传新输入的密钥。同一端点留空时由原生层校验版本并保留。
   const key = el('byoKey').value.trim() || (same ? config.key : '');
   const enabled = same && config.enabled;
   persist({ base, model, key, enabled }, enabled ? '已更新配置' : '已保存，请打开 AI 增强识图开关。');
 }
 
 function toggleByo() {
-  if (!config) {
+  const current = native ? desired : config;
+  if (!current) {
     const willOpen = el('byoPanel').hidden;
     el('byoStatus').textContent = willOpen ? '请先保存端点和模型。' : '';
     setPanelOpen(willOpen, el('byoSwitch'), willOpen);
     return;
   }
-  persist({ ...config, enabled: !config.enabled }, config.enabled ? '已切回本地离线识别' : '已开启，发图前会逐张确认。');
+  persist({ ...current, enabled: !current.enabled }, current.enabled ? '已切回本地离线识别' : '已开启，发图前会逐张确认。');
 }
 
 function togglePanel() {
@@ -246,8 +377,15 @@ function onDocClick(event) {
   if (!el('byoPresetWrap').contains(event.target)) setPresetMenuOpen(false);
 }
 
+function startNative() {
+  native = true;
+  ready = initNative();
+  queue = ready;
+}
+
 export function initByo() {
-  applyConfig(readConfig(), '');
+  if (androidStorage()) startNative();
+  else applyConfig(readConfig(), '');
   el('byoConfigBtn').addEventListener('click', togglePanel);
   el('byoPreset').addEventListener('click', () => setPresetMenuOpen(el('byoPresetMenu').hidden));
   el('byoPresetMenu').addEventListener('click', onPresetMenuClick);
@@ -257,7 +395,7 @@ export function initByo() {
   el('byoClear').addEventListener('click', () => persist(null, '已清除配置'));
   el('byoPanel').addEventListener('keydown', onPanelKeydown);
   window.addEventListener('storage', event => {
-    if (!event.key || event.key === STORAGE) applyConfig(readConfig(), '本地配置已更新');
+    if (!native && !androidStorage() && (!event.key || event.key === STORAGE)) applyConfig(readConfig(), '本地配置已更新');
   });
 }
 
@@ -282,10 +420,22 @@ async function visionBody(model, buf) {
   };
 }
 
-async function sendVision(url, key, data, signal) {
+async function sendVision(url, snapshot, data, signal) {
+  if (native) {
+    const requestId = crypto.getRandomValues(new Uint32Array(4)).join('-');
+    const plugin = nativePluginObject();
+    signal.addEventListener('abort', () => {
+      Promise.resolve().then(() => plugin.cancelByo({ requestId })).catch(() => {});
+    });
+    return plugin.requestByo({
+      requestId, revision: snapshot.revision, url, method: 'POST', data, disableRedirects: true,
+    });
+  }
+  const key = snapshot.key;
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = 'Bearer ' + key;
   if (isAndroidRuntime()) {
+    if (window.androidBridge || nativePluginObject()?.readByo) throw Error();
     return window.Capacitor.Plugins.CapacitorHttp.request({
       url, method: 'POST', headers, data, disableRedirects: true,
       connectTimeout: 30000, readTimeout: TIMEOUT_MS, responseType: 'text',
@@ -318,7 +468,7 @@ function readContent(data) {
   }
 }
 
-// 原生 HTTP 没有逐次 abort 接口。切换配置立即释放等待，丢弃迟到的结果，不自动重发。
+// 切换配置时立即释放等待，不依赖底层连接何时真正关闭。
 async function requestVision(snapshot, url, data) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -326,7 +476,7 @@ async function requestVision(snapshot, url, data) {
   const timer = setTimeout(() => controller.abort(new DOMException('timeout', 'TimeoutError')), TIMEOUT_MS);
   try {
     const stopped = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
-    const response = await Promise.race([stopped, sendVision(url, snapshot.key, data, signal)]);
+    const response = await Promise.race([stopped, sendVision(url, snapshot, data, signal)]);
     return snapshot === config ? parseVision(response) : null;
   } catch (error) {
     if (snapshot !== config) return null;
@@ -338,7 +488,16 @@ async function requestVision(snapshot, url, data) {
   }
 }
 
+function checkLateBridge() {
+  if (!native && (window.androidBridge || nativePluginObject()?.readByo)) {
+    applyConfig(null, '');
+    startNative();
+  }
+}
+
 export async function recognizeByo(file, buf) {
+  checkLateBridge();
+  if (native) await ready;
   const snapshot = config;
   if (!snapshot?.enabled) return null;
   const url = byoEndpoint(snapshot.base);
