@@ -73,6 +73,33 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
+    private final ByoBridge byo = new ByoBridge();
+
+    @PluginMethod
+    public void readByo(PluginCall call) {
+        byo.read(getContext(), call);
+    }
+
+    @PluginMethod
+    public void writeByo(PluginCall call) {
+        byo.write(getContext(), call);
+    }
+
+    @PluginMethod
+    public void clearByo(PluginCall call) {
+        byo.clear(getContext(), call);
+    }
+
+    @PluginMethod
+    public void requestByo(PluginCall call) {
+        byo.request(getContext(), call);
+    }
+
+    @PluginMethod
+    public void cancelByo(PluginCall call) {
+        byo.cancel(call);
+    }
+
     // 用于确认插件是否已注册到桥。
     @PluginMethod
     public void echo(PluginCall call) {
@@ -1384,6 +1411,7 @@ public class Doc2mdNativePlugin extends Plugin {
     // 页面销毁时放弃未完成的写入。
     @Override
     public void handleOnDestroy() {
+        byo.close();
         abortBinaryQuietly();
         super.handleOnDestroy();
     }

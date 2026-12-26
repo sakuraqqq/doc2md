@@ -44,12 +44,17 @@ async function preparePage(ctx, base) {
   await page.addInitScript(() => {
     window.__uiBehavior = { clicks: [], bars: [], touchmoves: [] };
     // 本组以原生运行时为前提；PWA 不接管横滑（2026-11-24 拍板①）。
-    window.Capacitor = { getPlatform: () => 'android', Plugins: { SystemBars: {
-      setStyle: (s) => {
-        window.__uiBehavior.bars.push({ theme: document.documentElement.dataset.theme, ...s });
-        return Promise.resolve();
+    window.Capacitor = { getPlatform: () => 'android', Plugins: {
+      SystemBars: {
+        setStyle: (s) => {
+          window.__uiBehavior.bars.push({ theme: document.documentElement.dataset.theme, ...s });
+          return Promise.resolve();
+        },
       },
-    } } };
+      Doc2mdNative: {
+        readByo: () => Promise.resolve({ config: null }),
+      },
+    } };
     document.addEventListener('click', (e) => {
       const rec = { target: e.target.closest('button') ? e.target.closest('button').id : null, trusted: e.isTrusted };
       window.__uiBehavior.clicks.push(rec);
