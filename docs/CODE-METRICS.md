@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-26T03:34:35.999Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-26T16:56:21.390Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -31,6 +31,7 @@
 | src/pdf-layout.js | repeatedMargins | 103 | 10 | 12 |
 | src/sniff.js | isGif | 194 | 10 | 12 |
 | tools/deploy-smoke.mjs | checkManifest | 112 | 10 | 12 |
+| src/ocr-byo.js | parseVision | 451 | 10 | 11 |
 | src/ui/tabs.js | onNavKey | 229 | 10 | 11 |
 | src/ui/viewer.js | copyExternalOriginalNative | 237 | 10 | 10 |
 | src/xlsx.js | sigDigitsOf | 504 | 10 | 10 |
@@ -59,7 +60,6 @@
 | tools/race-059.mjs | c3FirstDownload | 250 | 9 | 10 |
 | src/ocr-byo.js | writeNative | 142 | 9 | 9 |
 | src/ocr-byo.js | setPanelOpen | 199 | 9 | 9 |
-| src/ocr-byo.js | parseVision | 451 | 9 | 9 |
 | src/pdf-layout.js | detectColumns | 32 | 9 | 9 |
 | src/sniff.js | imageKind | 167 | 9 | 9 |
 | src/ui/files.js | renderFilesPanel | 230 | 9 | 9 |
@@ -109,7 +109,7 @@
 | src/history-store.js | buildRecord | 358 | 8 | 7 |
 | src/history-store.js | checkNative | 476 | 8 | 7 |
 | src/markdown-preview.js | renderMarkdown | 468 | 8 | 7 |
-| src/ocr-byo.js | recognizeByo | 498 | 8 | 7 |
+| src/ocr-byo.js | recognizeByo | 501 | 8 | 7 |
 | src/sniff.js | sniff | 151 | 8 | 7 |
 | src/ui/diag.js | diagBoot | 12 | 8 | 7 |
 | src/ui/files.js | openZipRecord | 442 | 8 | 7 |
@@ -225,7 +225,7 @@
 | tools/audit-delivery.mjs | judged | 186 | 6 | 8 |
 | src/history-store.js | __setBackend | 272 | 6 | 7 |
 | src/markdown-preview.js | collectRefDefinitions | 348 | 6 | 7 |
-| src/ocr-byo.js | requestVision | 472 | 6 | 7 |
+| src/ocr-byo.js | requestVision | 475 | 6 | 7 |
 | src/pdf.js | groupRunsIntoLines | 153 | 6 | 7 |
 | src/pdf.js | monospaceFontsOf | 209 | 6 | 7 |
 | src/ui/notice.js | copyText | 192 | 6 | 7 |
@@ -395,7 +395,7 @@
 | src/ocr-byo.js | lockEditor | 245 | 5 | 4 |
 | src/ocr-byo.js | (anonymous) | 290 | 5 | 4 |
 | src/ocr-byo.js | (anonymous) | 397 | 5 | 4 |
-| src/ocr-byo.js | readContent | 460 | 5 | 4 |
+| src/ocr-byo.js | readContent | 467 | 5 | 4 |
 | src/pdf-layout.js | (anonymous) | 60 | 5 | 4 |
 | src/pdf.js | asciiWordEdge | 137 | 5 | 4 |
 | src/sniff.js | decodeBom | 34 | 5 | 4 |
@@ -538,7 +538,7 @@
 | src/ocr-byo.js | showConfig | 217 | 4 | 3 |
 | src/ocr-byo.js | onPanelKeydown | 365 | 4 | 3 |
 | src/ocr-byo.js | onDocClick | 374 | 4 | 3 |
-| src/ocr-byo.js | checkLateBridge | 491 | 4 | 3 |
+| src/ocr-byo.js | checkLateBridge | 494 | 4 | 3 |
 | src/ocr.js | rotateImage90 | 86 | 4 | 3 |
 | src/pdf.js | ocrPageToText | 8 | 4 | 3 |
 | src/pdf.js | layoutPage | 387 | 4 | 3 |
@@ -1171,9 +1171,9 @@
 | src/ocr-byo.js | (anonymous) | 427 | 1 | 0 |
 | src/ocr-byo.js | (anonymous) | 428 | 1 | 0 |
 | src/ocr-byo.js | (anonymous) | 428 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 476 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 478 | 1 | 0 |
-| src/ocr-byo.js | (anonymous) | 478 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 479 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 481 | 1 | 0 |
+| src/ocr-byo.js | (anonymous) | 481 | 1 | 0 |
 | src/ocr.js | (anonymous) | 16 | 1 | 0 |
 | src/ocr.js | (anonymous) | 18 | 1 | 0 |
 | src/ocr.js | (anonymous) | 20 | 1 | 0 |

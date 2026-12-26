@@ -91,4 +91,53 @@ test('加密失败与成功均不新增明文，诊断、导出和请求不携�
     }
     assert.deepEqual(await page.evaluate(messages => window.check(messages), logs), Array(7).fill(false));
   }
+
+  const web = await browser.newPage({ serviceWorkers: 'block' });
+  await web.route('**/*', route => new URL(route.request().url()).origin === server.base
+    ? route.continue() : route.abort());
+  await web.addInitScript(() => {
+    window.confirm = () => true;
+    localStorage.setItem('doc2md-byo', JSON.stringify({
+      base: 'https://example.com/v1', model: 'vision', key: crypto.randomUUID(), enabled: true,
+    }));
+  });
+  await web.goto(server.base);
+  const checks = await web.evaluate(async () => {
+    const { key } = JSON.parse(localStorage.getItem('doc2md-byo'));
+    const blob = await (await fetch('/tests/data/sample.png')).blob();
+    const file = new File([blob], 'sample.png', { type: blob.type });
+    const original = window.fetch;
+    const results = [];
+    for (const escaped of [false, true]) {
+      let sent = false, download;
+      window.fetch = (url, options) => {
+        if (url !== 'https://example.com/v1/chat/completions') return original(url, options);
+        sent = options.headers.Authorization === 'Bearer ' + key;
+        const body = JSON.stringify({ choices: [{ message: { content: 'OCR: Bearer ' + key + ' end' } }] });
+        const encoded = key.replace(/./g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+        return Promise.resolve(new Response(escaped ? body.replace(key, encoded) : body, { status: 200 }));
+      };
+      const { markdown, meta } = await window.__doc2md.convert(file);
+      const preview = document.body.appendChild(document.createElement('div'));
+      window.__doc2md.mountPreview(preview, markdown);
+      document.addEventListener('click', event => {
+        event.preventDefault();
+        download = original(event.target.href).then(response => response.text());
+      }, { once: true });
+      await window.__doc2md.__saveTextArtifact(markdown, file.name);
+      const text = await download;
+      results.push({
+        sent, backend: meta.backend, failed: meta.byoFailed === true,
+        warning: meta.warnings.includes('BYO 失败（请求失败） → 已回退至本地 Tesseract'),
+        preview: preview.textContent.includes('HELLO'), exported: text === markdown && !!text,
+        leaks: [markdown, document.documentElement.outerHTML, text].map(value => value.includes(key)),
+      });
+      preview.remove();
+    }
+    return results;
+  });
+  assert.deepEqual(checks, Array(2).fill({
+    sent: true, backend: 'tesseract', failed: true, warning: true,
+    preview: true, exported: true, leaks: [false, false, false],
+  }));
 });

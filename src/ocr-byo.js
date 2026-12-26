@@ -448,24 +448,27 @@ async function sendVision(url, snapshot, data, signal) {
   return { status: response.status, data: response.ok ? await response.text() : null };
 }
 
-function parseVision({ status, data }) {
+function parseVision({ status, data }, key) {
   if (status >= 300 && status < 400) return { failure: '已拒绝重定向' };
   if (!Number.isInteger(status) || status < 200 || status >= 300) {
     return { failure: Number.isInteger(status) ? 'HTTP ' + status : '请求失败' };
   }
-  if (typeof data === 'string' && !data.trim()) return { failure: '空结果' };
-  return readContent(data);
-}
-
-function readContent(data) {
   try {
-    const json = typeof data === 'string' ? JSON.parse(data) : data;
-    const content = json?.choices?.[0]?.message?.content;
-    if (typeof content !== 'string' || !content.trim()) return { failure: '空结果' };
-    return { markdown: content, backend: 'byo' };
+    if (typeof data === 'string') {
+      if (!data.trim()) return { failure: '空结果' };
+      data = JSON.parse(data);
+    }
+    return readContent(data, key);
   } catch {
     return { failure: '非 JSON 响应' };
   }
+}
+
+function readContent(data, key) {
+  const content = data?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) return { failure: '空结果' };
+  if (key && content.includes(key)) return { failure: '请求失败' };
+  return { markdown: content, backend: 'byo' };
 }
 
 // 切换配置时立即释放等待，不依赖底层连接何时真正关闭。
@@ -477,7 +480,7 @@ async function requestVision(snapshot, url, data) {
   try {
     const stopped = new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
     const response = await Promise.race([stopped, sendVision(url, snapshot, data, signal)]);
-    return snapshot === config ? parseVision(response) : null;
+    return snapshot === config ? parseVision(response, snapshot.key) : null;
   } catch (error) {
     if (snapshot !== config) return null;
     const timeout = error?.name === 'TimeoutError' || error?.code === 'SocketTimeoutException';
