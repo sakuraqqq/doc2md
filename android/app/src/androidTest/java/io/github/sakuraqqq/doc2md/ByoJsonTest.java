@@ -31,6 +31,8 @@ public class ByoJsonTest {
     private JSONObject next(JSObject data, JSONObject old) throws Exception {
         Method next = ByoBridge.class.getDeclaredMethod("next", PluginCall.class, JSONObject.class);
         next.setAccessible(true);
+        // 每笔提交使用独立输入，避免旧版本冲突抢在误贴检查前拒绝。
+        data = new JSObject(data.toString());
         if (old != null) data.put("revision", old.getString("revision"));
         return (JSONObject) next.invoke(null, new PluginCall(null, null, null, null, data), old);
     }
@@ -49,17 +51,22 @@ public class ByoJsonTest {
         assertTrue(result.getJSONObject("config").getString("hint").equals("••••" + secret.substring(secret.length() - 4)));
     }
 
+    private void assertInvalid(JSObject data, JSONObject old) {
+        InvocationTargetException error = assertThrows(InvocationTargetException.class, () -> next(data, old));
+        assertEquals(IllegalArgumentException.class, error.getCause().getClass());
+    }
+
     @Test public void misplacedNewAndReusedKeysRejectedBeforeWrite() throws Exception {
         JSONObject old = next(input().put("key", secret), null);
         for (JSObject data : new JSObject[] {
             input().put("model", secret), input().put("base", BASE + "/" + secret + "/..")
         }) {
-            assertThrows(InvocationTargetException.class, () -> next(data, old));
-            assertThrows(InvocationTargetException.class, () -> next(data.put("key", SPACE + secret), null));
+            assertInvalid(data, old);
+            assertInvalid(data.put("key", SPACE + secret), null);
         }
         assertTrue("v1".equals(next(input().put("key", "v1").put("model", "vision-v1"), null).getString("key")));
-        assertThrows(InvocationTargetException.class, () -> next(input().put("key", secret + "\n"), null));
-        assertThrows(InvocationTargetException.class, () -> next(input().put("key", "\r" + secret), null));
+        assertInvalid(input().put("key", secret + "\n"), null);
+        assertInvalid(input().put("key", "\r" + secret), null);
     }
 
     private static class Reply extends PluginCall {
