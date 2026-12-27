@@ -86,7 +86,10 @@ export function zipEntryMeta(buf, wantedName) {
   const ln = dv.getUint16(localOff + 26, true);
   const le = dv.getUint16(localOff + 28, true);
   if (localOff + 30 + ln + le + compSize > n) return null;
-  return { method, compSize, uncompSize, start: localOff + 30 + ln + le };
+  // 使用数据描述符时本地头可以不填长度。其余条目若两处长度矛盾，保留原生解压的报错与取消顺序。
+  const descriptor = (dv.getUint16(localOff + 6, true) & 8) !== 0;
+  const sizeMismatch = !descriptor && dv.getUint32(localOff + 18, true) !== compSize;
+  return { method, compSize, uncompSize, start: localOff + 30 + ln + le, sizeMismatch };
 }
 
 export async function zipEntry(buf, wantedName) {
@@ -95,19 +98,36 @@ export async function zipEntry(buf, wantedName) {
   return inflateEntry(buf.subarray(meta.start, meta.start + meta.compSize), meta.compSize, meta.method);
 }
 
-// 大条目逐块解压，调用方读够行数后即可停止。
+// 原生解压器可能先积累一次输入的全部输出。分批送入压缩数据，避免整张表同时驻留。
+const INFLATE_INPUT = 64 * 1024;
+const splitStreams = new WeakSet();
+
+// 小条目保持一次输入和原有取消时机，避免分块开销。高压缩比的表也要按展开规模判断。
+function needsChunks(meta) {
+  return meta.method === 8 && !meta.sizeMismatch && meta.compSize > 2 * INFLATE_INPUT
+    && (meta.compSize > 1024 * 1024 || meta.uncompSize > 8 * 1024 * 1024);
+}
+
 export function entryStream(buf, meta) {
   if (!meta) return null;
   const slice = buf.subarray(meta.start, meta.start + meta.compSize);
+  const split = needsChunks(meta);
+  let offset = 0;
   const src = new ReadableStream({
-    start(c) {
-      c.enqueue(slice);
-      c.close();
+    pull(c) {
+      // 第一批多留一块，压缩率接近 1 时也能读到完整的原生输出块。
+      const size = offset === 0 ? 2 * INFLATE_INPUT : INFLATE_INPUT;
+      const end = split ? Math.min(offset + size, slice.length) : slice.length;
+      c.enqueue(slice.subarray(offset, end));
+      offset = end;
+      if (end === slice.length) c.close();
     },
   });
   if (meta.method === 0) return src;
   if (typeof DecompressionStream === 'undefined') return null;
-  return src.pipeThrough(new DecompressionStream('deflate-raw'));
+  const stream = src.pipeThrough(new DecompressionStream('deflate-raw'));
+  if (split) splitStreams.add(stream);
+  return stream;
 }
 
 function parseSheetTags(wbText) {
@@ -247,14 +267,48 @@ function parseRowCells(body, maxS) {
   return { cells, maxS: max };
 }
 
+// 输入分批后每批末尾可能多出一个短块。以原生首块为单位补齐，避免改变行边界和扫描字节数。
+function blockReader(reader) {
+  let width, rest;
+  return async () => {
+    const first = rest || (await reader.read()).value;
+    if (!first) return { done: true };
+    width ??= first.length;
+    rest = null;
+    if (first.length === width) return { value: first };
+    const block = new Uint8Array(width);
+    let used = 0, chunk = first;
+    while (chunk) {
+      const take = Math.min(width - used, chunk.length);
+      block.set(chunk.subarray(0, take), used);
+      used += take;
+      if (take < chunk.length) rest = chunk.subarray(take);
+      if (used === width) break;
+      chunk = (await reader.read()).value;
+    }
+    return { value: block.subarray(0, used) };
+  };
+}
+
+// 单次输入时解压器已检查整段。分批时不能因截断而漏掉压缩错误，余下的块不再解码或计入扫描量。
+async function checkTail(reader) {
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    value.buffer.transfer?.(0);
+  }
+}
+
 /** 分块解码要保留跨块的 UTF-8 字节。pending 只存还没消费的文本。 */
 function textPuller(stream) {
   const reader = stream.getReader();
+  const split = splitStreams.has(stream);
+  const read = split ? blockReader(reader) : () => reader.read();
   const dec = new TextDecoder();
   const p = { pending: '', bytes: 0, ended: false };
   p.more = async () => {
     if (p.ended) return false;
-    const { done, value } = await reader.read();
+    const { done, value } = await read();
     if (done) {
       p.ended = true;
       return false;
@@ -266,7 +320,7 @@ function textPuller(stream) {
   p.consume = (n) => {
     p.pending = p.pending.slice(n);
   };
-  p.cancel = () => Promise.resolve(reader.cancel()).catch(() => {});
+  p.finish = () => split ? checkTail(reader) : reader.cancel().catch(() => {});
   return p;
 }
 
@@ -305,7 +359,7 @@ async function scanSheetRowsStream(stream, rowLimit) {
   }
   const bytes = p.bytes;
   const more = rawRows.length > rowLimit;
-  await p.cancel(); // 读够后无需继续解压
+  await p.finish();
   return { rawRows: rawRows.slice(0, rowLimit), maxS, more, bytes };
 }
 
@@ -397,11 +451,13 @@ async function parseSharedStringsStream(stream, maxS) {
       if (!(await p.more())) break;
       continue;
     }
-    out.push(decodeXml(collectTTexts(p.pending, unit.from, unit.to)));
+    // 将查找注音标签的范围限定在当前字符串，避免每次搜索余下的整个分块。
+    const body = p.pending.slice(unit.from, unit.to);
+    out.push(decodeXml(collectTTexts(body, 0, body.length)));
     p.consume(unit.next);
   }
   const bytes = p.bytes;
-  await p.cancel();
+  await p.finish();
   return { list: out, bytes };
 }
 
@@ -592,7 +648,7 @@ function rowToTexts(cells, ss, styles, date1904) {
   return out;
 }
 
-// scanned 只计保留的行（最多 rowLimit 行），bytes 计入工作表和共享字符串的实际解压量。
+// scanned 只计保留的行，bytes 只计交给文本解码器的工作表和共享字符串字节。
 async function xlsxParseSheetStream(buf, target, rowLimit, dateStyles, date1904) {
   const styles = dateStyles || NO_DATE_STYLES;
   const sheetMeta = zipEntryMeta(buf, target);
@@ -695,7 +751,7 @@ function parseSheetTagsLoose(wbText) {
 }
 
 // 混合压缩时，工作表本身可直读，引用的共享字符串和样式却可能需要解压。
-// 与库回退的诊断共用按需解压，读满行数或取到最后一个所需字符串即可取消。
+// 与库回退的诊断共用按需解压，读满行数或取到最后一个所需字符串就停止解析文本。
 function fallbackStream(buf, name) {
   const meta = zipEntryMeta(buf, name);
   if (meta?.method !== 8 || typeof DecompressionStream !== 'undefined') return entryStream(buf, meta);
@@ -704,7 +760,7 @@ function fallbackStream(buf, name) {
   let inflater;
   return new ReadableStream({
     start(controller) {
-      inflater = new window.fflate.Inflate(chunk => controller.enqueue(chunk));
+      inflater = new globalThis.fflate.Inflate(chunk => controller.enqueue(chunk));
     },
     pull(controller) {
       const next = Math.min(pos + 4096, end);
@@ -806,7 +862,7 @@ async function probeSheetArea(buf, target, rowLimit) {
     probe.cols = Math.max(probe.cols, rowColCount(unit.body));
     p.consume(unit.next);
   }
-  await p.cancel();
+  await p.finish();
   return probe;
 }
 
@@ -862,11 +918,11 @@ async function xlsxDegradeWarnings(buf, sheets) {
 }
 
 // 回退时先列出解析风险，再追加截断提示。
-async function xlsxByLib(file, buf, readNames, names, degrade) {
+async function xlsxByLib(buf, readNames, names, degrade) {
   const RX = window.readXlsxFile;
   if (!RX) throw new Error('read-excel-file 库未加载');
   const readXlsx = typeof RX === 'function' ? RX : (RX.default || RX);
-  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const ab = buf.byteLength === buf.buffer.byteLength ? buf.buffer : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   const parts = [];
   const { warnings, issues } = degrade;
   let totalRows = 0;
@@ -880,19 +936,24 @@ async function xlsxByLib(file, buf, readNames, names, degrade) {
   return { ...finishSheets(parts, warnings, issues, readNames.length, totalRows, names), backend: 'read-excel-file' };
 }
 
-export async function xlsxConvert(file, buf) {
+// 库依赖页面的 DOMParser。自解析失败只交还原包和已知映射，不重跑自解析。
+export async function xlsxTrySelf(buf) {
   const wbMeta = {};
   const map = await xlsxWorkbookMap(buf, wbMeta).catch(() => null);
-  if (!map || map.length === 0) {
-    // 尽量保留原表名，读不到名称时才让库选择默认工作表。
-    const fb = await xlsxFallbackSheets(buf);
-    const all = fb.map((s) => s.name);
-    const readNames = all.length > 0 ? all.slice(0, XLSX_SHEET_LIMIT) : [null];
-    const degrade = await xlsxDegradeWarnings(buf, fb);
-    return xlsxByLib(file, buf, readNames, all.length > 0 ? all : [null], degrade);
-  }
+  if (!map?.length) return { fallback: null };
   const readMap = map.slice(0, XLSX_SHEET_LIMIT);
   const names = map.map((s) => s.name); // 全量名（截断计数用）
-  return await xlsxSelfParse(buf, readMap, names, wbMeta.date1904 === true)
-    .catch(async () => xlsxByLib(file, buf, readMap.map((s) => s.name), names, await xlsxDegradeWarnings(buf, readMap)));
+  return xlsxSelfParse(buf, readMap, names, wbMeta.date1904 === true).catch(() => ({ fallback: map }));
+}
+
+export async function xlsxFallback(buf, map) {
+  const sheets = map || await xlsxFallbackSheets(buf);
+  // 尽量保留原表名，读不到名称时才让库选择默认工作表。
+  const names = sheets.length ? sheets.map(s => s.name) : [null];
+  return xlsxByLib(buf, names.slice(0, XLSX_SHEET_LIMIT), names, await xlsxDegradeWarnings(buf, sheets));
+}
+
+export async function xlsxConvert(file, buf) {
+  const result = await xlsxTrySelf(buf);
+  return result.backend ? result : xlsxFallback(buf, result.fallback);
 }

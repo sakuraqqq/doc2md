@@ -4,8 +4,8 @@ import { integrityOf } from './integrity.js';
 import { recognizeByo } from './ocr-byo.js';
 import { sniff, decodeText } from './sniff.js';
 import { htmlToMarkdown } from './html2md.js';
-import { docxConvert } from './docx.js';
-import { xlsxConvert, zipDirectory } from './xlsx.js';
+import { localOffice, officeConvert } from './office.js';
+import { zipDirectory } from './xlsx.js';
 import { pdfConvert } from './pdf.js';
 import { getOcrWorker, prepareOcrImage, rotateImage90 } from './ocr.js';
 import { collapseCjkSpaces } from './cjk.js';
@@ -107,8 +107,7 @@ async function textConvert(file, buf) {
 
 export const registry = {
   pdf: pdfConvert,
-  docx: docxConvert,
-  xlsx: xlsxConvert,
+  ...localOffice,
   image: imageConvert,
   text: textConvert,
 };
@@ -251,7 +250,10 @@ function conversionWarnings(type, res) {
 }
 
 async function runConverter(type, file, buf, meta, t0) {
-  const res = await registry[type](file, buf);
+  // 只有 convert 自己读取的整包可以移交所有权。注册表直接调用仍借用调用方的缓冲区。
+  const res = registry[type] === localOffice[type]
+    ? await officeConvert(type, file, buf)
+    : await registry[type](file, buf);
   meta.backend = res.backend || null;
   if (res.byoFailed) meta.byoFailed = true;
   meta.warnings = conversionWarnings(type, res);

@@ -48,8 +48,8 @@ function parseOutputDir([flag, dir, ...extra]) {
 
 const outputDir = parseOutputDir(process.argv.slice(2));
 
-const result = await build({
-  entryPoints: [path.resolve(ROOT, 'src', 'app.js')],
+const options = {
+  absWorkingDir: ROOT,
   bundle: true,
   format: 'iife',
   platform: 'browser',
@@ -57,6 +57,17 @@ const result = await build({
   banner: { js: '"use strict";' },
   write: false,
   logLevel: 'silent',
+};
+// Blob 脚本与页面一起更新，旧的离线缓存不会拼出两版消息协议。
+const worker = await build({
+  ...options,
+  entryPoints: ['src/office-worker.js'],
+  minify: true,
+});
+const result = await build({
+  ...options,
+  entryPoints: ['src/app.js'],
+  define: { __OFFICE_WORKER__: JSON.stringify(worker.outputFiles[0].text) },
 });
 const bundleJs = result.outputFiles[0].text;
 if (!bundleJs.includes('"use strict";')) {
