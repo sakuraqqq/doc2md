@@ -86,10 +86,7 @@ export function zipEntryMeta(buf, wantedName) {
   const ln = dv.getUint16(localOff + 26, true);
   const le = dv.getUint16(localOff + 28, true);
   if (localOff + 30 + ln + le + compSize > n) return null;
-  // 使用数据描述符时本地头可以不填长度。其余条目若两处长度矛盾，保留原生解压的报错与取消顺序。
-  const descriptor = (dv.getUint16(localOff + 6, true) & 8) !== 0;
-  const sizeMismatch = !descriptor && dv.getUint32(localOff + 18, true) !== compSize;
-  return { method, compSize, uncompSize, start: localOff + 30 + ln + le, sizeMismatch };
+  return { method, compSize, uncompSize, start: localOff + 30 + ln + le };
 }
 
 export async function zipEntry(buf, wantedName) {
@@ -100,34 +97,51 @@ export async function zipEntry(buf, wantedName) {
 
 // 原生解压器可能先积累一次输入的全部输出。分批送入压缩数据，避免整张表同时驻留。
 const INFLATE_INPUT = 64 * 1024;
-const splitStreams = new WeakSet();
+const splitStreams = new WeakMap();
 
 // 小条目保持一次输入和原有取消时机，避免分块开销。高压缩比的表也要按展开规模判断。
 function needsChunks(meta) {
-  return meta.method === 8 && !meta.sizeMismatch && meta.compSize > 2 * INFLATE_INPUT
+  return meta.method === 8 && meta.compSize > 2 * INFLATE_INPUT
     && (meta.compSize > 1024 * 1024 || meta.uncompSize > 8 * 1024 * 1024);
 }
 
 export function entryStream(buf, meta) {
   if (!meta) return null;
   const slice = buf.subarray(meta.start, meta.start + meta.compSize);
-  const split = needsChunks(meta);
+  if (!needsChunks(meta)) return singleInput(slice, meta.method);
   let offset = 0;
   const src = new ReadableStream({
     pull(c) {
       // 第一批多留一块，压缩率接近 1 时也能读到完整的原生输出块。
       const size = offset === 0 ? 2 * INFLATE_INPUT : INFLATE_INPUT;
-      const end = split ? Math.min(offset + size, slice.length) : slice.length;
+      const end = Math.min(offset + size, slice.length);
       c.enqueue(slice.subarray(offset, end));
       offset = end;
       if (end === slice.length) c.close();
     },
   });
-  if (meta.method === 0) return src;
   if (typeof DecompressionStream === 'undefined') return null;
-  const stream = src.pipeThrough(new DecompressionStream('deflate-raw'));
-  if (split) splitStreams.add(stream);
-  return stream;
+  const { readable, writable } = new DecompressionStream('deflate-raw');
+  // 写入失败（包括流末尾的多余字节）与关闭时才发现的截短不同。只有后者可能晚于原生取消。
+  const state = { closing: false, prefix: () => slice.subarray(0, offset) };
+  splitStreams.set(readable, state);
+  src.pipeTo(writable, { preventClose: true }).then(() => {
+    state.closing = true;
+    return writable.close();
+  }).catch(() => {}); // 解压错误由 readable 传给消费方。
+  return readable;
+}
+
+function singleInput(slice, method) {
+  const src = new ReadableStream({
+    start(c) {
+      c.enqueue(slice);
+      c.close();
+    },
+  });
+  if (method === 0) return src;
+  if (typeof DecompressionStream === 'undefined') return null;
+  return src.pipeThrough(new DecompressionStream('deflate-raw'));
 }
 
 function parseSheetTags(wbText) {
@@ -299,10 +313,27 @@ async function checkTail(reader) {
   }
 }
 
+// 仅在窗口已满足且关闭失败时，用扫描期间拉取的压缩数据重现单次输入的取消时机。
+// 必须读到同样多的字节；窗口不足或提前报错时仍返回原错误，避免重放整张大表。
+async function finishSplit(reader, state, bytes) {
+  const prefix = state.prefix();
+  try {
+    await checkTail(reader);
+  } catch (error) {
+    if (!state.closing) throw error;
+    const probe = textPuller(singleInput(prefix, 8));
+    while (probe.bytes < bytes) {
+      if (!(await probe.more())) throw error;
+      probe.pending = '';
+    }
+    await probe.finish();
+  }
+}
+
 /** 分块解码要保留跨块的 UTF-8 字节。pending 只存还没消费的文本。 */
 function textPuller(stream) {
   const reader = stream.getReader();
-  const split = splitStreams.has(stream);
+  const split = splitStreams.get(stream);
   const read = split ? blockReader(reader) : () => reader.read();
   const dec = new TextDecoder();
   const p = { pending: '', bytes: 0, ended: false };
@@ -320,7 +351,7 @@ function textPuller(stream) {
   p.consume = (n) => {
     p.pending = p.pending.slice(n);
   };
-  p.finish = () => split ? checkTail(reader) : reader.cancel().catch(() => {});
+  p.finish = () => split ? finishSplit(reader, split, p.bytes) : reader.cancel().catch(() => {});
   return p;
 }
 

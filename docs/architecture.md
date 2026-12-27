@@ -13,14 +13,14 @@
 [嗅探] sniff(buf) ──────────────────────────────┐
    │   magic bytes（不信任扩展名）                │
    ▼                                             │
-registry[type](file, buf) ── 转换器实现 ──────────┤
+runConverter ── Office Worker 或注册表转换器 ───┤
    │  返回 { markdown, warnings? }               │
    ▼                                             ▼
 [输出] 预览 + 复制 + 下载 .md   ← 统一由 convert(file) 包装
 ```
 
 - 入口：`convert(file)` → `Promise<{ markdown, meta, error? }>`（UI 唯一入口；契约测试调用同一接口）。
-- 全程**零网络**：嗅探、转换、输出全在本地内存完成；无 fetch / XHR / WebSocket / `<script src>` / CDN worker / WASM 外拉。
+- 默认在本地嗅探、转换和输出。运行时可读取同源静态资源，文件内容不随资源请求发送。
 
 ### 1.1 源码结构与构建流程（t8 防屎山② 定版；index.html 是构建产物，禁止手改）
 
@@ -35,8 +35,10 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 | `ocr.js` | OCR 资源/WORKER | ocrAssetsWarm（SW 分段缓存就绪检测 + 首载下载量提示）、getOcrWorker（lazy-init 单例） |
 | `pdf.js` | PDF 转换器 | pdfjs 加载、逐页文本层/OCR 判断（单页 <10 字符或质量占比 <40%）、page N/M 进度、单页 OCR 兜底 |
 | `cjk.js` | 中文文本后处理 | collapseCjkSpaces（OCR 词间空格合并：CJK↔CJK/中文标点/数字；CJK↔拉丁保留、不跨行；零依赖纯函数，可 Node 单跑） |
-| `xlsx.js` | XLSX 转换器 | zipEntry（中央目录 + DecompressionStream）、xlsxSheetNames（workbook.xml 自读）、表格格式化、截断口径 |
-| `docx.js` | DOCX 转换器 | fflate 解包/重打包、OMML→LaTeX（占位令牌法）、图片全量抽取（→ `meta.assets`，阈值 0，见契约组 I；2026-12-15 修订：废止旧阈值内嵌描述）、alt 口径 |
+| `office.js`、`office-worker.js` | Office 调度 | 页面管理缓冲区所有权、超时与回退，专用线程处理单个文件 |
+| `xlsx.js` | XLSX 转换器 | ZIP 中央目录、工作表映射、流式自解析、表格格式化与库回退 |
+| `docx-archive.js` | DOCX 包和图片 | fflate 解包与重打包、Mammoth 转换和图片全量抽取 |
+| `docx.js` | DOCX 页面处理 | 原生 XML 预处理、图片描述、附件 Blob、HTML 转 Markdown 和公式还原 |
 | `integrity.js` | 完整性诊断 | 共享图片内嵌能力、mammoth 消息分类和完整性摘要 |
 | `convert.js` | 注册表/统一入口 | registry = { pdf, docx, xlsx, image, text }、convert()（护栏/嗅探调度/meta 同步） |
 | `preflight.js` | 解析前提示 | UI 直接注册提示钩子，避免反向导入转换器。原入口 `convert.js` 继续导出 `setPreflightHook` |
@@ -44,7 +46,7 @@ registry[type](file, buf) ── 转换器实现 ──────────�
 | `markdown-preview.js` | Markdown 渲染预览（卡 058） | renderMarkdown / mountPreview（marked + DOMPurify 消毒）；breaks 选项保留 OCR 逐行文本行界；结构预算 SEGMENT_BLOCKS / SEGMENT_TABLE_ROWS / SEGMENT_INLINE_MARKS；findSegmentEnd / scanSegment / consumeSegmentLine / forceInlineBoundary；表格续段补回表头；collectRefDefinitions 跨段引用定义；splitNote 切分限制说明；4 MB 截断退到安全行界并在围栏内补闭合 |
 | `app.js` | 入口 | 事件接线（拖放/选择）、__doc2md 测试挂钩、SW 注册 |
 
-- **构建流程**：`npm run build`（= `node tools/build.mjs`）→ esbuild bundle `src/app.js`（IIFE，无压缩）→ 注入 `src/template.html` 的 `<!-- __APP_BUNDLE__ -->` 标记 → 输出 `index.html`。
+- **构建流程**：`npm run build`（= `node tools/build.mjs`）→ esbuild 将 `src/office-worker.js` 打包为内联字符串，随 `src/app.js` 一起构建（IIFE）→ 注入 `src/template.html` 的 `<!-- __APP_BUNDLE__ -->` 标记 → 输出 `index.html`。
 - **模板**：`src/template.html` = head/样式/body DOM/静态文案 + vendor `<script src>` 标记 + fflate 内联标记 + bundle 标记；与 index.html 的 shell 逐字节一致（无平凡漂移）。
 - **契约**：构建幂等（重跑产物字节一致，`git diff index.html` 应为零）；产物行为等价（断言数**以 `docs/BASELINE.json` 为准**，⛔ 不在此缓存现值；本行原记「65 断言」为 t8 时点值，2026-10-21 审查后作废）；vendor/langs/SW/PWA 资源不参与构建、零变化；改代码只改 `src/`，改完必跑 `npm run build`。
 - **测试挂钩**：`window.__doc2md = { convert, sniff, registry, htmlToMarkdown, decodeText, MAX_BYTES, collapseCjkSpaces, renderMarkdown, mountPreview, get embedMaxBytes }`（2026-10-21 实测补全：契约 C/D/E/F 组依赖前六项；**Z7 组依赖 `renderMarkdown` / `mountPreview`**；由 app.js 暴露）。
@@ -78,6 +80,12 @@ async function convert(file /* File */) -> Promise<{
 3. `warnings` 语义：非致命提示（如「已截断」「OCR 置信度低」），文案中文，长度 ≤200 字符/条。
 4. `backend` 取值：`'builtin' | 'mammoth' | 'pdfjs' | 'tesseract' | 'read-excel-file' | 'xlsx-self'`（t11 §1.7 枚举扩展——xlsx 自解析/库路径按实际引擎区分）。
 5. `truncated`：结果超出护栏被截断时 true（元数据保留原文件大小）。
+
+### Office 文件的线程与所有权
+
+`convert(file)` 完成嗅探与预检后，为每份 DOCX 或 XLSX 创建独立的 Blob Worker。通过转移列表交出本次读取的原始 `ArrayBuffer`，页面保留 File 供异常恢复。直接调用 `registry` 的代码仍在页面执行，调用方保留缓冲区所有权。
+
+每次等待后台回复的上限为 120 秒。创建、投递、脚本加载、通信失败或超时后，页面清理监听器与定时器、终止已创建的线程并撤销对象 URL。只有原缓冲已转移时才重读 File。页面最多接手一次，成功时追加一条性能警告。损坏的文档和缺失的正文直接返回转换错误。成功和文档错误也都会释放线程。
 
 ### 转换完整性
 
@@ -121,7 +129,8 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 - 输出限制：单文件 ≤50MB 护栏同上。
 
 ### 4.2 docx（mammoth 1.12.2 vendor 分文件；约定 2026-09-04：保留 GFM 表格）
-- 路径：`mammoth.convertToHtml({ arrayBuffer })` → HTML（含 `<table>` 元素）→ 复用 §4.1 的 `htmlToMarkdown`（GFM 表格：表头行 + `| --- |` 分隔行）；`result.messages` 非空 → 转 warnings。
+- Worker 用 fflate 解开整个包，转移 `word/document.xml` 给页面。页面用原生 DOMParser 与 XMLSerializer 处理公式、图片位置和描述，转回处理过的 XML。Worker 重打包并调用 `mammoth.convertToHtml`，将 HTML、诊断及图片交回，图片缓冲逐一列入转移列表。页面构造附件 Blob，调用 `htmlToMarkdown` 后还原 LaTeX。
+- 页面从自身地址解析 Mammoth 的绝对 URL。Worker 校验协议、来源和脚本路径，以 `mode: 'same-origin'`、`redirect: 'error'` 读取随附资源，仅对该响应生成的临时 Blob 调用 `importScripts`。离线时可由现有服务工作线程提供资源。`file://` 下 DOCX 直接走页面回退，XLSX 仍可使用内联线程。
 - 图片处理（契约组 I · 2026-09-07 方案 A 定版；2026-12-15 对齐修订，~~原 v1 忽略图片旧描述已废止~~）：阈值 0 全量抽取至 `meta.assets`，Markdown 内写入相对路径引用 `![alt](assets/<docBase>-<N>.<ext>)`，导出侧提供二选一（单文件内嵌 / zip 随附件）；alt 取 `descr` 优先、空 `descr` 回落 `name`（仅去已知图片扩展名）。
 - 契约：C6（GFM 表格结构断言，gfmTableIssues）+ keyTokens（`DOC2MD-DOCX-OK-2026` 等）——共享 htmlToMarkdown 的 TXT/HTML 回归由 text-html 契约用例保障。
 
@@ -136,6 +145,8 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 
 ### 4.4 xlsx（自解析主路径 + read-excel-file 5.8.7 回退；t33 流式 / t8 映射）
 - 主路径为内置流式自解析（零依赖 ZIP 中央目录 + DecompressionStream('deflate-raw')，t33）；`read-excel-file@5.8.7`（MIT）官方 browser bundle 同源分文件 `vendor/read-excel-file.min.js`（UMD，全局 `readXlsxFile`）仅作异常/护栏回退。
+- Worker 完成工作簿映射、逐表自解析和 Markdown 格式化。需要库回退时，转回原包与已知映射，由页面执行依赖 DOMParser 的库及其诊断。此路径沿用既有风险提示与后端标识。
+- 大型压缩条目分批送入原生解压器，按原生输出块宽度拼齐后再解码。工作表读到上限外第一行，共享字符串读到所需的最大索引。此后只排空压缩流检查错误，余量不进入文本解析和 `meta.scan.bytes`。若只有关闭流时才发现截短，用扫描期间拉取的压缩前缀复核原生取消时机。写入阶段的错误仍直接传给调用方。
 - sheet 映射（t8）：`xlsxWorkbookMap` 解析 `xl/workbook.xml`（`<sheet name + r:id>` 按 tab 顺序）+ `xl/_rels/workbook.xml.rels`（`Id→Target`）→ 自解析按 target 读表——不再按 `sheet{N}.xml` 索引（Excel 拖表重排/删表后文件名与顺序脱钩 → 旧实现静默张冠李戴；解析失败回退库路径）。
 - 库回退时若缺少 `DecompressionStream`，用内置 fflate 补读压缩的工作簿、关系和样式，按原标签名选前 5 张表。逐块探测工作表声明区域与前 1000 行实际范围，按表报告确认的丢行、丢列。表格内容仍由 read-excel-file 读取。
 - 混合压缩文件若工作簿、关系和工作表均未压缩，自解析仍能读表。此时缺少 `DecompressionStream` 时用内置 fflate 分块补读压缩的共享字符串和样式。共享字符串只读到已扫描单元格引用的最大索引，日期格式和解析上限保持原规则。

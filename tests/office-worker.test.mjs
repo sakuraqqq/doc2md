@@ -18,15 +18,35 @@ const expected = {
   'sample-images.docx': '8b1dce14136e740ee74530cd9c52f51bfb4e78c7036b37b38747e25cb7881728',
 };
 
-function wideSheet(width = 10, count = 3800) {
+function wideSheet(width = 10, count = 3800, encoding = 'hex') {
   const parts = readZip(bytes('sample.xlsx'));
   const sheet = parts.find(p => p.name === 'xl/worksheets/sheet1.xml');
   const rows = Array.from({ length: count }, (_, i) => {
-    const text = Array.from({ length: width }, (_, j) => createHash('sha256').update(i + '/' + j).digest('hex')).join('');
+    const text = Array.from({ length: width }, (_, j) => createHash('sha256').update(i + '/' + j).digest(encoding)).join('');
     return '<row r="' + (i + 1) + '"><c r="A' + (i + 1) + '" t="inlineStr"><is><t>字' + text + '</t></is></c></row>';
   });
   sheet.data = Buffer.from(sheet.data.toString().replace(/<sheetData>[\s\S]*?<\/sheetData>/, '<sheetData>' + rows.join('') + '</sheetData>'));
   return { data: buildZip(parts), sheet };
+}
+
+function shortenSheet(data, name, descriptor) {
+  const last = data.length - 22 - 46 - Buffer.byteLength(name);
+  const local = data.readUInt32LE(last + 42);
+  const size = data.readUInt32LE(last + 20) - 10;
+  data.writeUInt32LE(size, last + 20);
+  const footer = Buffer.alloc(descriptor ? 16 : 0);
+  if (descriptor) {
+    data[local + 6] |= 8;
+    data[last + 8] |= 8;
+    data.fill(0, local + 14, local + 26);
+    footer.writeUInt32LE(0x08074b50);
+    data.copy(footer, 4, last + 16, last + 28);
+  } else {
+    data.writeUInt32LE(size, local + 18);
+  }
+  const cd = data.readUInt32LE(data.length - 6);
+  data.writeUInt32LE(cd - 10 + footer.length, data.length - 6);
+  return Buffer.concat([data.subarray(0, cd - 10), footer, data.subarray(cd)]);
 }
 
 test('压缩工作表分批送入原生解压器，拼接的每个字节不变', async t => {
@@ -291,6 +311,28 @@ test('Office Worker 在真实浏览器中转移所有权并隔离每次转换', 
       assert.deepEqual(r.meta.scan, { bytes: 196608, rows: 1000 });
       assert.equal(r.sha, '8a0d4bc25e51f3b66185e7fa31f146627c15d2719a1007c4691f3f494a8118d5');
     }
+  });
+  for (const descriptor of [false, true]) {
+    await t.test('压缩流末尾缺失时保留读满窗口后的取消语义，数据描述符=' + descriptor, async tt => {
+      const page = await open(tt);
+      const { data, sheet } = wideSheet(1, 27000);
+      const r = await convert(page, 'short.xlsx', shortenSheet(data, sheet.name, descriptor));
+      assert.equal(r.error, undefined);
+      assert.equal(r.meta.truncated, true);
+      assert.deepEqual(r.meta.scan, { bytes: 196608, rows: 1000 });
+      assert.equal(r.sha, '8a0d4bc25e51f3b66185e7fa31f146627c15d2719a1007c4691f3f494a8118d5');
+      const wide = wideSheet();
+      const broken = await convert(page, 'wide.xlsx', shortenSheet(wide.data, wide.sheet.name, descriptor));
+      assert.ok(broken.error);
+      assert.equal(broken.markdown, '');
+    });
+  }
+  await t.test('读满行数需多批压缩输入时保持原生取消时机', async tt => {
+    const { data, sheet } = wideSheet(4, 9000, 'base64');
+    const r = await convert(await open(tt), 'dense.xlsx', shortenSheet(data, sheet.name, true));
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.meta.scan, { bytes: 262144, rows: 1000 });
+    assert.equal(r.meta.truncated, true);
   });
   await t.test('DOCX 只把原生 XML 处理留给页面，每个附件传回后从发送端剥离', async tt => {
     const r = await convert(await open(tt, null, true), 'sample-images.docx');
