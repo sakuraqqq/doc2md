@@ -24,7 +24,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(Doc2mdNativePlugin.class);
         // BridgeActivity.load 会在桥就绪时转发启动 Intent。恢复任务时不能重放已消费的分享。
         Intent launch = getIntent();
-        if (ShareIntent.isShare(launch) && (savedInstanceState != null
+        if (ShareIntent.isIncoming(launch, getContentResolver()) && (savedInstanceState != null
                 || (launch.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0)) {
             setIntent(new Intent(Intent.ACTION_MAIN));
         }
@@ -36,7 +36,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         // 同一 Intent 对象只转交一次。用户稍后重新分享同一 URI 会得到新的 Intent。
-        if (forwarded && intent == getIntent() && ShareIntent.isShare(intent)) return;
+        if (forwarded && intent == getIntent() && ShareIntent.isIncoming(intent, getContentResolver())) return;
         forwarded = true;
         setIntent(intent);
         super.onNewIntent(intent);

@@ -285,8 +285,9 @@ public class Doc2mdNativePlugin extends Plugin {
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
-        if (ShareIntent.isShare(intent)) {
-            shares.start(ShareIntent.streams(intent), new ShareIntent(getContext().getContentResolver()));
+        if (ShareIntent.isIncoming(intent, getContext().getContentResolver())) {
+            shares.start(ShareIntent.incoming(intent, getContext().getContentResolver()),
+                    new ShareIntent(getContext().getContentResolver()));
         } else {
             startOpenRead(intent);
         }
@@ -323,6 +324,10 @@ public class Doc2mdNativePlugin extends Plugin {
     // 切换文件时在 openLock 内清除旧的预览、复制和下载状态。新操作不会读到上一份文件，已取快照的下载不受影响。
     private void startOpenRead(Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()) || intent.getData() == null) {
+            return;
+        }
+        // 可转换的 VIEW（微信等“用其他应用打开”的 PDF/Office/图片/HTML）走分享批处理，不进入文本预览。
+        if (ShareIntent.openConvertible(intent, getContext().getContentResolver())) {
             return;
         }
         final String key = intent.getData().toString();

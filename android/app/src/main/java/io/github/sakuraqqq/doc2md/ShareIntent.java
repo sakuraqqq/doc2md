@@ -13,6 +13,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 final class ShareIntent implements ShareInbox.Source<Uri> {
     private final ContentResolver resolver;
@@ -38,6 +39,55 @@ final class ShareIntent implements ShareInbox.Source<Uri> {
         if (!(value instanceof Uri uri) || !"content".equals(uri.getScheme())
                 || uri.getAuthority() == null || uri.getAuthority().isEmpty()) throw new IllegalArgumentException();
         return uri;
+    }
+
+    private static boolean textOpenType(String type) {
+        return type != null && type.startsWith("text/");
+    }
+
+    private static boolean genericType(String type) {
+        return type == null || type.isEmpty() || "*/*".equals(type) || "application/octet-stream".equals(type)
+                || type.endsWith("/*");
+    }
+
+    // 微信等应用的 VIEW 可能把类型写成 text/plain 或 */*；发送方声明与 provider 真实类型任一为可转换类型即转换。
+    // 纯文本与 Markdown 仍走既有预览；通配类型且无可用后缀时才进入转换，由 JS sniff 做最终裁决。
+    static boolean openShouldConvert(String declaredType, String resolvedType, String name) {
+        if (allowed(declaredType) || allowed(resolvedType)) return true;
+        if (textOpenType(declaredType) || textOpenType(resolvedType)) return false;
+        if (!genericType(declaredType) || !genericType(resolvedType)) return false;
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        return !(lower.endsWith(".md") || lower.endsWith(".markdown"));
+    }
+
+    private static String providerType(Uri data, ContentResolver resolver) {
+        try {
+            return resolver == null ? null : resolver.getType(data);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static boolean openConvertible(Intent intent, ContentResolver resolver) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return false;
+        Uri data = intent.getData();
+        if (data == null || !"content".equals(data.getScheme())
+                || data.getAuthority() == null || data.getAuthority().isEmpty()) return false;
+        return openShouldConvert(intent.getType(), providerType(data, resolver), data.getLastPathSegment());
+    }
+
+    static boolean isIncoming(Intent intent, ContentResolver resolver) {
+        return isShare(intent) || openConvertible(intent, resolver);
+    }
+
+    static List<Uri> incoming(Intent intent, ContentResolver resolver) {
+        if (isShare(intent)) return streams(intent);
+        if (!openConvertible(intent, resolver)) return null;
+        try {
+            return Collections.singletonList(content(intent.getData()));
+        } catch (RuntimeException malformed) {
+            return null;
+        }
     }
 
     // EXTRA_STREAM 与 ClipData 往往是同一批授权，不可相加；任一来源带非法 URI 时整批拒绝。
