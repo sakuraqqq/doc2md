@@ -128,21 +128,16 @@ export async function convert(file) {
   return runOrExplain(file, read.buf, meta, t0, done);
 }
 
-// 用 ZIP 中央目录里的解压后大小估算工作量，不必先展开工作表。按慢设备的吞吐量估算等待时间。
+// 用 ZIP 中央目录里的解压后大小判断是否大文件，不必先展开工作表。
 const PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
-const PREFLIGHT_BYTES_PER_SEC = 4 * 1024 * 1024;
 
-/** 让界面先画出提示，避免解析占住主线程时用户看不到进度。 */
+/** 在开始处理前先给出等待提示，让页面有机会完成绘制。 */
 async function xlsxPreflight(buf) {
   try {
     const hook = preflightHook;
     const dir = zipDirectory(buf);
     if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
-    const mb = (dir.uncompBytes / (1024 * 1024)).toFixed(1);
-    const worstSec = Math.max(1, Math.round(dir.uncompBytes / PREFLIGHT_BYTES_PER_SEC));
-    await hook(
-      `大文件：解压后约 ${mb} MB；最坏约 ${worstSec} 秒（按慢机档估算），解析期间页面可能暂时无响应 —— 请勿关闭`
-    );
+    await hook('正在处理大文件，请稍候——可能需要一点时间，请保持应用在前台。');
   } catch {
     // 预检失败仍交给转换器解析并报告实际错误。
   }

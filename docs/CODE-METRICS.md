@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-27T14:00:40.262Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-27T14:24:05.481Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -67,8 +67,8 @@
 | src/ui/files.js | shareHistoryRecord | 421 | 9 | 9 |
 | tools/measure-xlsx-peak.mjs | main | 282 | 9 | 9 |
 | tools/privacy-gate.mjs | loadDenylist | 257 | 9 | 9 |
-| src/convert.js | isOcrHash | 210 | 9 | 8 |
-| src/convert.js | runConverter | 252 | 9 | 8 |
+| src/convert.js | isOcrHash | 205 | 9 | 8 |
+| src/convert.js | runConverter | 247 | 9 | 8 |
 | src/markdown-preview.js | mountPreview | 555 | 9 | 8 |
 | src/ocr-byo.js | byoEndpoint | 99 | 9 | 8 |
 | src/ui/files.js | wireSearchPage | 386 | 9 | 8 |
@@ -164,7 +164,7 @@
 | tools/race-060.mjs | suiteSeed | 159 | 7 | 7 |
 | src/app.js | listenForAndroidBack | 176 | 7 | 6 |
 | src/convert.js | ocrOnce | 57 | 7 | 6 |
-| src/convert.js | unsupportedError | 187 | 7 | 6 |
+| src/convert.js | unsupportedError | 182 | 7 | 6 |
 | src/docx.js | ommlParts | 79 | 7 | 6 |
 | src/docx.js | placeFloat | 147 | 7 | 6 |
 | src/history-store.js | fmtSize | 158 | 7 | 6 |
@@ -207,7 +207,7 @@
 | tools/metrics.mjs | testB103Refresh | 609 | 7 | 6 |
 | tools/race-059.mjs | adbCandidates | 39 | 7 | 6 |
 | src/xlsx.js | scanSheetRowsStream | 392 | 6 | 13 |
-| src/convert.js | countOcrHashes | 226 | 6 | 11 |
+| src/convert.js | countOcrHashes | 221 | 6 | 11 |
 | src/html2md.js | liToLines | 248 | 6 | 11 |
 | src/html2md.js | blockChildToLines | 211 | 6 | 10 |
 | src/pdf.js | linesToMarkdown | 243 | 6 | 10 |
@@ -240,7 +240,7 @@
 | tools/baseline-check.mjs | compareDeliveryEntry | 266 | 6 | 7 |
 | tools/metrics.mjs | runSelftest | 621 | 6 | 7 |
 | src/app.js | handleFiles | 65 | 6 | 6 |
-| src/convert.js | runOrExplain | 151 | 6 | 6 |
+| src/convert.js | runOrExplain | 146 | 6 | 6 |
 | src/docx.js | docxInjectLatex | 284 | 6 | 6 |
 | src/markdown-preview.js | lineStartBefore | 399 | 6 | 6 |
 | src/ocr-byo.js | persist | 303 | 6 | 6 |
@@ -384,8 +384,8 @@
 | tools/race-059.mjs | raceSuite | 215 | 5 | 5 |
 | src/app.js | endBusy | 42 | 5 | 4 |
 | src/convert.js | textConvert | 93 | 5 | 4 |
-| src/convert.js | xlsxPreflight | 136 | 5 | 4 |
-| src/convert.js | conversionWarnings | 243 | 5 | 4 |
+| src/convert.js | xlsxPreflight | 135 | 5 | 4 |
+| src/convert.js | conversionWarnings | 238 | 5 | 4 |
 | src/docx-archive.js | docxImageElement | 26 | 5 | 4 |
 | src/docx.js | ommlDelim | 62 | 5 | 4 |
 | src/docx.js | runContent | 140 | 5 | 4 |
@@ -491,7 +491,7 @@
 | tools/metrics.mjs | childNodes | 45 | 4 | 5 |
 | tools/metrics.mjs | walkFiles | 59 | 4 | 5 |
 | src/app.js | noteBusyResult | 30 | 4 | 4 |
-| src/convert.js | readAndSniff | 163 | 4 | 4 |
+| src/convert.js | readAndSniff | 158 | 4 | 4 |
 | src/docx.js | floatStyle | 121 | 4 | 4 |
 | src/history-store.js | collectRecords | 88 | 4 | 4 |
 | src/html2md.js | collectFrags | 24 | 4 | 4 |
@@ -523,7 +523,7 @@
 | src/bline.js | (anonymous) | 2 | 4 | 3 |
 | src/convert.js | imageConvert | 24 | 4 | 3 |
 | src/convert.js | done | 121 | 4 | 3 |
-| src/convert.js | withTruncationNotice | 199 | 4 | 3 |
+| src/convert.js | withTruncationNotice | 194 | 4 | 3 |
 | src/docx-archive.js | extForContentType | 8 | 4 | 3 |
 | src/docx-archive.js | unpackDocx | 39 | 4 | 3 |
 | src/docx-archive.js | docxToHtml | 62 | 4 | 3 |
@@ -678,7 +678,7 @@
 | src/app.js | (anonymous) | 115 | 3 | 2 |
 | src/app.js | onBack | 183 | 3 | 2 |
 | src/convert.js | cjkLatin | 64 | 3 | 2 |
-| src/convert.js | guardError | 173 | 3 | 2 |
+| src/convert.js | guardError | 168 | 3 | 2 |
 | src/docx-archive.js | docxSafeBase | 14 | 3 | 2 |
 | src/docx-archive.js | ownedBuffer | 20 | 3 | 2 |
 | src/docx.js | docxAltFromName | 21 | 3 | 2 |
@@ -850,7 +850,7 @@
 | src/bline.js | tessWorkerUrl | 17 | 2 | 1 |
 | src/cjk.js | collapseCjkSpaces | 15 | 2 | 1 |
 | src/convert.js | ocrScore | 71 | 2 | 1 |
-| src/convert.js | (anonymous) | 200 | 2 | 1 |
+| src/convert.js | (anonymous) | 195 | 2 | 1 |
 | src/docx-archive.js | (anonymous) | 69 | 2 | 1 |
 | src/docx.js | docxCollapseWs | 16 | 2 | 1 |
 | src/docx.js | ommlChildren | 41 | 2 | 1 |
@@ -1087,9 +1087,9 @@
 | src/app.js | (anonymous) | 234 | 1 | 0 |
 | src/app.js | (anonymous) | 235 | 1 | 0 |
 | src/convert.js | poorOcr | 77 | 1 | 0 |
-| src/convert.js | (anonymous) | 218 | 1 | 0 |
-| src/convert.js | (anonymous) | 229 | 1 | 0 |
-| src/convert.js | (anonymous) | 231 | 1 | 0 |
+| src/convert.js | (anonymous) | 213 | 1 | 0 |
+| src/convert.js | (anonymous) | 224 | 1 | 0 |
+| src/convert.js | (anonymous) | 226 | 1 | 0 |
 | src/docx-archive.js | (anonymous) | 53 | 1 | 0 |
 | src/docx-archive.js | (anonymous) | 66 | 1 | 0 |
 | src/docx.js | ommlFracTex | 44 | 1 | 0 |
