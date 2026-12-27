@@ -1435,7 +1435,7 @@
           <label>API 密钥（Key）<input id="byoKey" type="password" placeholder="可选，按端点要求填写" autocomplete="off"></label>
           <label>模型名称（Model）<input id="byoModel" placeholder="如 vision-model" spellcheck="false" autocomplete="off"></label>
           <p>服务商预设仅做本地静态填充，不产生联网。应用会追加 /chat/completions；公网和域名须用 HTTPS，内网 IP 可用 HTTP（明文发送）。</p>
-          <p><span id="byoStorage">网页配置在本机未加密保存。</span>更换端点请重新输入密钥。保存并开启后，仅在逐张确认后发送原图，取消或失败时自动回退本地离线识别。</p>
+          <p><span id="byoStorage">网页配置在本机未加密保存。</span>切换预设会保留输入框中的密钥。更换端点须确认，留空不会沿用原密钥。保存并开启后，仅在逐张确认后发送原图，取消或失败时自动回退本地离线识别。</p>
           <div class="byo-btns">
             <button id="byoSave" type="button" class="btn primary">保存配置</button>
             <button id="byoClear" type="button" class="btn">清除配置</button>
@@ -1983,6 +1983,7 @@
   var TIMEOUT_MS = 10 * 60 * 1e3;
   var pending = /* @__PURE__ */ new Set();
   var config = null;
+  var keyEndpoint;
   var lastTrigger = null;
   var native = false;
   var ready;
@@ -2073,10 +2074,15 @@
   function validSettings(value) {
     return byoEndpoint(value?.base) && typeof value.model === "string" && value.model.trim();
   }
+  function misplaced(base, model, key) {
+    return key && (model === key || key.length > 4 && base.includes(key));
+  }
   function parseLegacy(raw) {
     const value = JSON.parse(raw);
     if (!validSettings(value) || typeof value.key !== "string" || /[\r\n]/.test(value.key)) throw Error();
-    return { base: value.base, key: value.key, model: value.model, enabled: value.enabled === true };
+    const key = value.key.trim();
+    if (misplaced(value.base, value.model.trim(), key)) throw Error();
+    return { base: value.base, key, model: value.model, enabled: value.enabled === true };
   }
   function readConfig() {
     try {
@@ -2163,6 +2169,7 @@
     el("byoBase").value = config?.base || "";
     el("byoModel").value = config?.model || "";
     el("byoKey").value = "";
+    keyEndpoint = void 0;
     el("byoKey").placeholder = config?.hint || keyHint(config?.key);
     syncPresetUi(matchPresetId(config));
     el("byoSwitch").setAttribute("aria-checked", String(on));
@@ -2214,13 +2221,16 @@
       storageError("\u914D\u7F6E\u8BFB\u53D6\u6216\u8FC1\u79FB\u5931\u8D25\uFF0C\u5DF2\u505C\u7528\u3002\u8BF7\u91CD\u542F\u91CD\u8BD5\uFF0C\u6216\u6E05\u9664\u914D\u7F6E\u540E\u91CD\u65B0\u586B\u5199\u3002");
     }
   }
-  function persistNative(next, message) {
+  function suspendNative() {
     for (const controller of pending) controller.abort();
     config = null;
+    lockEditor(true);
+  }
+  function persistNative(next, message) {
     desired = next && { base: next.base, model: next.model, enabled: next.enabled };
     el("byoKey").value = "";
     el("byoStatus").textContent = next ? "\u6B63\u5728\u52A0\u5BC6\u4FDD\u5B58\u2026" : "\u6B63\u5728\u6E05\u9664\u2026";
-    lockEditor(true);
+    suspendNative();
     if (!next) el("byoClear").disabled = true;
     const recover = failed;
     const task = queue.then(async () => {
@@ -2248,7 +2258,12 @@
       setPanelOpen(true, el("byoConfigBtn"));
     }
   }
+  function rememberKeyEndpoint() {
+    if (!el("byoKey").value.trim()) keyEndpoint = void 0;
+    else if (keyEndpoint === void 0) keyEndpoint = byoEndpoint(el("byoBase").value.trim());
+  }
   function selectPreset(id) {
+    rememberKeyEndpoint();
     syncPresetUi(id);
     setPresetMenuOpen(false, true);
     if (id === "custom") return;
@@ -2258,18 +2273,62 @@
     el("byoModel").value = preset.model;
     el("byoStatus").textContent = "\u5DF2\u586B\u5165 " + preset.label + " \u9884\u8BBE\uFF08\u4EC5\u672C\u5730\u586B\u5145\uFF0C\u9700\u70B9\u51FB\u4FDD\u5B58\u914D\u7F6E\uFF09\u3002";
   }
+  function confirmTarget(endpoint, entered) {
+    const question = entered ? "\u8981\u5C06\u8F93\u5165\u6846\u4E2D\u7684\u5BC6\u94A5\u7528\u4E8E\u8FD9\u4E2A\u65B0\u7AEF\u70B9\u5E76\u4FDD\u5B58\u5417\uFF1F" : "\u4FDD\u5B58\u65B0\u7AEF\u70B9\u5417\uFF1F\u4E0D\u4F1A\u6CBF\u7528\u539F\u5BC6\u94A5\u3002";
+    return window.confirm("\u65B0\u76EE\u6807\uFF1A" + endpoint + "\n" + question + "\n\u4FDD\u5B58\u540E\u9700\u624B\u52A8\u5F00\u542F\u3002");
+  }
+  function targetChanged(same, endpoint, entered) {
+    if (config && !same) return true;
+    return entered && keyEndpoint !== void 0 && keyEndpoint !== endpoint;
+  }
+  function saveTarget(base, model, endpoint, entered) {
+    const same = endpoint === byoEndpoint(config?.base);
+    const changed = targetChanged(same, endpoint, entered);
+    if (changed && !confirmTarget(endpoint, entered)) return;
+    const key = entered || (same ? config.key : "");
+    const enabled = same && !changed && config.enabled;
+    persist({ base, model, key, enabled }, enabled ? "\u5DF2\u66F4\u65B0\u914D\u7F6E" : "\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u6253\u5F00 AI \u589E\u5F3A\u8BC6\u56FE\u5F00\u5173\u3002");
+  }
+  function rejectMisplaced() {
+    showConfig("\u5BC6\u94A5\u53EF\u80FD\u8BEF\u586B\u5728\u6A21\u578B\u6216\u5730\u5740\u4E2D\uFF0C\u672A\u4FDD\u5B58\u3002\u8BF7\u53EA\u5728\u5BC6\u94A5\u680F\u586B\u5199\u3002");
+  }
+  async function checkNativeFields(base, model, endpoint, entered) {
+    const previous = queue;
+    const saved = config;
+    suspendNative();
+    try {
+      const result = await nativePluginObject().readByo({ base, model, revision });
+      if (previous !== queue) return;
+      if (typeof result?.misplaced !== "boolean") throw Error();
+      config = { ...saved };
+      lockEditor(false);
+      if (result.misplaced) return rejectMisplaced();
+    } catch {
+      if (previous === queue) storageError("\u65E0\u6CD5\u6838\u5BF9\u5BC6\u94A5\uFF0C\u672A\u4FDD\u5B58\u3002\u8BF7\u91CD\u542F\u540E\u91CD\u8BD5\u3002");
+      return;
+    }
+    saveTarget(base, model, endpoint, entered);
+  }
+  function needsNativeCheck(base, model) {
+    return config?.hint && (model !== config.model || base !== config.base);
+  }
   function saveConfig() {
     const base = el("byoBase").value.trim();
     const model = el("byoModel").value.trim();
+    const raw = el("byoKey").value;
+    if (/[\r\n]/.test(raw)) {
+      el("byoStatus").textContent = "\u5BC6\u94A5\u4E0D\u80FD\u5305\u542B\u6362\u884C\uFF0C\u672A\u4FDD\u5B58\u3002";
+      return;
+    }
+    const entered = raw.trim();
     const endpoint = byoEndpoint(base);
+    if (misplaced(base, model, entered) || misplaced(base, model, config?.key)) return rejectMisplaced();
     if (!endpoint || !model) {
       el("byoStatus").textContent = "\u8BF7\u586B\u5199\u6A21\u578B\u548C\u6709\u6548\u5730\u5740\u3002\u57DF\u540D\u6216\u516C\u7F51\u987B\u7528 HTTPS\uFF0CHTTP \u4EC5\u9650\u5185\u7F51 IP\u3002";
       return;
     }
-    const same = endpoint === byoEndpoint(config?.base);
-    const key = el("byoKey").value.trim() || (same ? config.key : "");
-    const enabled = same && config.enabled;
-    persist({ base, model, key, enabled }, enabled ? "\u5DF2\u66F4\u65B0\u914D\u7F6E" : "\u5DF2\u4FDD\u5B58\uFF0C\u8BF7\u6253\u5F00 AI \u589E\u5F3A\u8BC6\u56FE\u5F00\u5173\u3002");
+    if (needsNativeCheck(base, model)) return checkNativeFields(base, model, endpoint, entered);
+    saveTarget(base, model, endpoint, entered);
   }
   function toggleByo() {
     const current = native ? desired : config;
@@ -2314,6 +2373,7 @@
     el("byoPreset").addEventListener("click", () => setPresetMenuOpen(el("byoPresetMenu").hidden));
     el("byoPresetMenu").addEventListener("click", onPresetMenuClick);
     document.addEventListener("click", onDocClick);
+    el("byoKey").addEventListener("input", rememberKeyEndpoint);
     el("byoSave").addEventListener("click", saveConfig);
     el("byoSwitch").addEventListener("click", toggleByo);
     el("byoClear").addEventListener("click", () => persist(null, "\u5DF2\u6E05\u9664\u914D\u7F6E"));

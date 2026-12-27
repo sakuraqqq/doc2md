@@ -290,6 +290,31 @@ test('BYO 配置存储与原生请求', async t => {
     });
   }
 
+  await t.test('同时换模型和密钥时，旧请求不得抢在原生核对前返回', async sub => {
+    const record = { ...legacy(true), endpoint, revision: randomUUID() };
+    const { page, state } = await setup(sub, { record });
+    await wait(page, () => !byoSave.disabled);
+    await page.evaluate(() => { probe.hold = true; });
+    const pending = convert(page);
+    await wait(page, () => !!probe.reply);
+    await page.evaluate(() => {
+      const plugin = Capacitor.Plugins.Doc2mdNative;
+      const read = plugin.readByo;
+      plugin.readByo = async options => {
+        await new Promise(resolve => { probe.release = resolve; });
+        return read(options);
+      };
+      byoModel.value = 'changed';
+      byoKey.value = crypto.randomUUID();
+      byoSave.click();
+      probe.reply();
+    });
+    assert.equal(await pending, 'tesseract');
+    await page.evaluate(() => probe.release());
+    await wait(page, () => !byoSave.disabled);
+    assert.ok(state.record.key !== record.key && state.record.model === 'changed' && state.cancels === 1);
+  });
+
   await t.test('原生核对期间清除，迟到的校验不能重新保存配置', async sub => {
     const record = { ...legacy(true), endpoint, revision: randomUUID() };
     const { page, state } = await setup(sub, { record });

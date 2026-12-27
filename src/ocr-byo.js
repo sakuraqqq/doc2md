@@ -6,6 +6,7 @@ const STORAGE = 'doc2md-byo';
 const TIMEOUT_MS = 10 * 60 * 1000; // 自建视觉模型冷启动可能需要数分钟
 const pending = new Set();
 let config = null;
+let keyEndpoint;
 let lastTrigger = null;
 let native = false;
 let ready;
@@ -113,10 +114,17 @@ function validSettings(value) {
   return byoEndpoint(value?.base) && typeof value.model === 'string' && value.model.trim();
 }
 
+function misplaced(base, model, key) {
+  // 模型名只比较整串，地址中的版本号等短片段不视为误贴。
+  return key && (model === key || (key.length > 4 && base.includes(key)));
+}
+
 function parseLegacy(raw) {
   const value = JSON.parse(raw);
   if (!validSettings(value) || typeof value.key !== 'string' || /[\r\n]/.test(value.key)) throw Error();
-  return { base: value.base, key: value.key, model: value.model, enabled: value.enabled === true };
+  const key = value.key.trim();
+  if (misplaced(value.base, value.model.trim(), key)) throw Error();
+  return { base: value.base, key, model: value.model, enabled: value.enabled === true };
 }
 
 function readConfig() {
@@ -219,6 +227,7 @@ function showConfig(message) {
   el('byoBase').value = config?.base || '';
   el('byoModel').value = config?.model || '';
   el('byoKey').value = '';
+  keyEndpoint = undefined;
   el('byoKey').placeholder = config?.hint || keyHint(config?.key);
   syncPresetUi(matchPresetId(config));
   el('byoSwitch').setAttribute('aria-checked', String(on));
@@ -277,14 +286,19 @@ async function initNative() {
   }
 }
 
-function persistNative(next, message) {
-  // 立即使旧快照失效。队列只用上一笔实际提交的版本，只有末笔可发布到界面。
+// 原生核对和写入都可能迟到，等待前就要使旧请求失效。
+function suspendNative() {
   for (const controller of pending) controller.abort();
   config = null;
+  lockEditor(true);
+}
+
+function persistNative(next, message) {
+  // 队列只用上一笔实际提交的版本，只有末笔可发布到界面。
   desired = next && { base: next.base, model: next.model, enabled: next.enabled };
   el('byoKey').value = '';
   el('byoStatus').textContent = next ? '正在加密保存…' : '正在清除…';
-  lockEditor(true);
+  suspendNative();
   if (!next) el('byoClear').disabled = true;
   const recover = failed;
   const task = queue.then(async () => {
@@ -315,7 +329,14 @@ function persist(next, message) {
   }
 }
 
+// 只记输入时的目标，不额外保留密钥。编辑地址或继续输入时不能改写原归属。
+function rememberKeyEndpoint() {
+  if (!el('byoKey').value.trim()) keyEndpoint = undefined;
+  else if (keyEndpoint === undefined) keyEndpoint = byoEndpoint(el('byoBase').value.trim());
+}
+
 function selectPreset(id) {
+  rememberKeyEndpoint();
   syncPresetUi(id);
   setPresetMenuOpen(false, true);
   if (id === 'custom') return;
@@ -326,19 +347,70 @@ function selectPreset(id) {
   el('byoStatus').textContent = '已填入 ' + preset.label + ' 预设（仅本地填充，需点击保存配置）。';
 }
 
+function confirmTarget(endpoint, entered) {
+  const question = entered ? '要将输入框中的密钥用于这个新端点并保存吗？' : '保存新端点吗？不会沿用原密钥。';
+  return window.confirm('新目标：' + endpoint + '\n' + question + '\n保存后需手动开启。');
+}
+
+function targetChanged(same, endpoint, entered) {
+  if (config && !same) return true;
+  return entered && keyEndpoint !== undefined && keyEndpoint !== endpoint;
+}
+
+function saveTarget(base, model, endpoint, entered) {
+  const same = endpoint === byoEndpoint(config?.base);
+  const changed = targetChanged(same, endpoint, entered);
+  if (changed && !confirmTarget(endpoint, entered)) return;
+  // 同端点留空时 Android 省略 key，换端点则必须显式清空。
+  const key = entered || (same ? config.key : '');
+  const enabled = same && !changed && config.enabled;
+  persist({ base, model, key, enabled }, enabled ? '已更新配置' : '已保存，请打开 AI 增强识图开关。');
+}
+
+function rejectMisplaced() {
+  showConfig('密钥可能误填在模型或地址中，未保存。请只在密钥栏填写。');
+}
+
+async function checkNativeFields(base, model, endpoint, entered) {
+  const previous = queue;
+  const saved = config;
+  suspendNative();
+  try {
+    const result = await nativePluginObject().readByo({ base, model, revision });
+    // 关闭或清除已排队时，旧核对结果不能解锁编辑或恢复配置。
+    if (previous !== queue) return;
+    if (typeof result?.misplaced !== 'boolean') throw Error();
+    config = { ...saved };
+    lockEditor(false);
+    if (result.misplaced) return rejectMisplaced();
+  } catch {
+    if (previous === queue) storageError('无法核对密钥，未保存。请重启后重试。');
+    return;
+  }
+  saveTarget(base, model, endpoint, entered);
+}
+
+function needsNativeCheck(base, model) {
+  return config?.hint && (model !== config.model || base !== config.base);
+}
+
 function saveConfig() {
   const base = el('byoBase').value.trim();
   const model = el('byoModel').value.trim();
+  const raw = el('byoKey').value;
+  if (/[\r\n]/.test(raw)) {
+    el('byoStatus').textContent = '密钥不能包含换行，未保存。';
+    return;
+  }
+  const entered = raw.trim();
   const endpoint = byoEndpoint(base);
+  if (misplaced(base, model, entered) || misplaced(base, model, config?.key)) return rejectMisplaced();
   if (!endpoint || !model) {
     el('byoStatus').textContent = '请填写模型和有效地址。域名或公网须用 HTTPS，HTTP 仅限内网 IP。';
     return;
   }
-  const same = endpoint === byoEndpoint(config?.base);
-  // Android 只传新输入的密钥。同一端点留空时由原生层校验版本并保留。
-  const key = el('byoKey').value.trim() || (same ? config.key : '');
-  const enabled = same && config.enabled;
-  persist({ base, model, key, enabled }, enabled ? '已更新配置' : '已保存，请打开 AI 增强识图开关。');
+  if (needsNativeCheck(base, model)) return checkNativeFields(base, model, endpoint, entered);
+  saveTarget(base, model, endpoint, entered);
 }
 
 function toggleByo() {
@@ -390,6 +462,7 @@ export function initByo() {
   el('byoPreset').addEventListener('click', () => setPresetMenuOpen(el('byoPresetMenu').hidden));
   el('byoPresetMenu').addEventListener('click', onPresetMenuClick);
   document.addEventListener('click', onDocClick);
+  el('byoKey').addEventListener('input', rememberKeyEndpoint);
   el('byoSave').addEventListener('click', saveConfig);
   el('byoSwitch').addEventListener('click', toggleByo);
   el('byoClear').addEventListener('click', () => persist(null, '已清除配置'));
