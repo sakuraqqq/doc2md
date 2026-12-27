@@ -71,6 +71,25 @@ public class ShareInboxTest {
         assertEquals(0, dir.list().length);
     }
 
+    @Test public void releaseWaitsForDeletionAndReportsFailure() throws Exception {
+        init();
+        List<Runnable> clean = new ArrayList<>();
+        inbox = new ShareInbox<>(dir, jobs::add, clean::add, events::add);
+        inbox.start(Collections.singletonList(1), new Source());
+        assertTrue(jobs.isEmpty());
+        clean.remove(0).run();
+        drain();
+        ShareInbox.Result r = inbox.take();
+        File file = r.files().get(0).file();
+        assertTrue(file.delete());
+        assertTrue(file.mkdir());
+        assertTrue(new File(file, "child").createNewFile());
+        CompletableFuture<Boolean> released = inbox.release(r.seq());
+        assertFalse(released.isDone());
+        clean.remove(0).run();
+        assertFalse(released.get());
+    }
+
     @Test public void rejectWholeBatchAndCleanUp() throws Exception {
         init();
         for (List<Integer> ids : Arrays.asList(Collections.<Integer>emptyList(), Collections.nCopies(21, 1), Arrays.asList(1, -1))) {

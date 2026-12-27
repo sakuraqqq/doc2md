@@ -64,17 +64,16 @@ final class ShareInbox<T> {
         return active.result;
     }
 
-    synchronized void release(int id) {
-        if (id == seq) close();
+    synchronized CompletableFuture<Boolean> release(int id) {
+        return id == seq ? close() : CompletableFuture.completedFuture(true);
     }
 
-    synchronized void close() {
+    synchronized CompletableFuture<Boolean> close() {
         Batch old = active;
         active = null;
-        if (old != null) {
-            old.cancelled = true;
-            cleanup.execute(old::discard);
-        }
+        if (old == null) return CompletableFuture.completedFuture(true);
+        old.cancelled = true;
+        return CompletableFuture.supplyAsync(old::discard, cleanup);
     }
 
     private static final class TooLarge extends IOException {}
@@ -135,7 +134,7 @@ final class ShareInbox<T> {
             try (InputStream in = source.open(uri)) {
                 stream = in;
                 if (cancelled || in == null) throw new IOException();
-                try (FileOutputStream out = new FileOutputStream(file)) {
+                try (FileOutputStream out = openOutput(file)) {
                     byte[] buffer = new byte[65536];
                     while (!cancelled) {
                         int n = in.read(buffer, 0, (int) Math.min(buffer.length, MAX_BYTES - size + 1));
@@ -153,17 +152,30 @@ final class ShareInbox<T> {
             return new Entry(file, uniqueName(info.name, names), size);
         }
 
-        void discard() {
-            deleteFiles();
+        // 与清理共用锁，防止取消恰好发生在检查与打开之间，重新创建已删除的文件。
+        FileOutputStream openOutput(File file) throws IOException {
+            synchronized (temps) {
+                if (cancelled) throw new IOException();
+                return new FileOutputStream(file);
+            }
+        }
+
+        boolean discard() {
+            boolean deleted = deleteFiles();
             InputStream in = stream;
             try { source.cancel(); } catch (RuntimeException ignored) {}
             try { if (in != null) in.close(); } catch (IOException | RuntimeException ignored) {}
+            return deleted;
         }
 
-        void deleteFiles() {
+        boolean deleteFiles() {
+            boolean deleted = true;
             synchronized (temps) {
-                for (File file : temps) file.delete();
+                for (File file : temps) {
+                    if (!file.delete() && file.exists()) deleted = false;
+                }
             }
+            return deleted;
         }
     }
 

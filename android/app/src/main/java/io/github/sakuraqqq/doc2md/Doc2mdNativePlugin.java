@@ -312,8 +312,10 @@ public class Doc2mdNativePlugin extends Plugin {
 
     @PluginMethod
     public void releaseShare(PluginCall call) {
-        shares.release(call.getInt("seq", -1));
-        call.resolve();
+        shares.release(call.getInt("seq", -1)).whenComplete((deleted, error) -> {
+            if (error == null && Boolean.TRUE.equals(deleted)) call.resolve();
+            else call.reject("cleanup");
+        });
     }
 
     // 冷启动和热启动可能送来同一 URI。只在读取中或结果尚未取走时去重。

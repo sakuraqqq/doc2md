@@ -31,8 +31,13 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
     }
 
+    private boolean forwarded;
+
     @Override
     protected void onNewIntent(Intent intent) {
+        // 同一 Intent 对象只转交一次。用户稍后重新分享同一 URI 会得到新的 Intent。
+        if (forwarded && intent == getIntent() && ShareIntent.isShare(intent)) return;
+        forwarded = true;
         setIntent(intent);
         super.onNewIntent(intent);
     }
