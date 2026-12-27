@@ -43,6 +43,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 // MainActivity 注册此插件后，网页通过 Capacitor.Plugins.Doc2mdNative 调用。
 // WebView 不接管下载链接。文本直接写入 Downloads，ZIP 等二进制文件分块传输。
@@ -64,6 +66,8 @@ public class Doc2mdNativePlugin extends Plugin {
     @Override
     public void load() {
         themeInstance = this;
+        shares = new ShareInbox<>(new File(getContext().getCacheDir(), "incoming"), SHARE_READS, SHARE_CLEANUP,
+                seq -> bridge.execute(() -> notifyListeners("doc2mdShare", new JSObject().put("seq", seq), false)));
         // 冷启动时先在后台读取。Capacitor 还可能把启动 Intent 转给 handleOnNewIntent，由 startOpenRead 去重。
         try {
             Activity act = getActivity();
@@ -273,10 +277,43 @@ public class Doc2mdNativePlugin extends Plugin {
     private boolean pendingTruncated;
     private String pendingPreviewText;
 
+    // 慢 provider 仍在退出时，后一批可立即读取。清理独立排队，不占桥线程。
+    private static final Executor SHARE_READS = Executors.newFixedThreadPool(2);
+    private static final Executor SHARE_CLEANUP = Executors.newSingleThreadExecutor();
+    private ShareInbox<Uri> shares;
+
     @Override
     protected void handleOnNewIntent(Intent intent) {
         super.handleOnNewIntent(intent);
-        startOpenRead(intent);
+        if (ShareIntent.isShare(intent)) {
+            shares.start(ShareIntent.streams(intent), new ShareIntent(getContext().getContentResolver()));
+        } else {
+            startOpenRead(intent);
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingShare(PluginCall call) {
+        ShareInbox.Result result = shares.take();
+        JSObject out = new JSObject();
+        if (result != null) {
+            out.put("seq", result.seq());
+            out.put("reading", result.reading());
+            if (result.error() != null) out.put("error", result.error());
+            JSArray files = new JSArray();
+            for (ShareInbox.Entry item : result.files()) {
+                files.put(new JSObject().put("name", item.name()).put("size", item.size())
+                        .put("path", item.file().getAbsolutePath()));
+            }
+            out.put("files", files);
+        }
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void releaseShare(PluginCall call) {
+        shares.release(call.getInt("seq", -1));
+        call.resolve();
     }
 
     // 冷启动和热启动可能送来同一 URI。只在读取中或结果尚未取走时去重。
@@ -1411,6 +1448,7 @@ public class Doc2mdNativePlugin extends Plugin {
     // 页面销毁时放弃未完成的写入。
     @Override
     public void handleOnDestroy() {
+        shares.close();
         byo.close();
         abortBinaryQuietly();
         super.handleOnDestroy();
