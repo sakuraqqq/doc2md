@@ -315,15 +315,26 @@ async function checkTail(reader) {
 
 // 仅在窗口已满足且关闭失败时，用扫描期间拉取的压缩数据重现单次输入的取消时机。
 // 必须读到同样多的字节；窗口不足或提前报错时仍返回原错误，避免重放整张大表。
+// 手动关闭 WritableStream 的拒绝会带 WebIDL 调用前缀；单次输入管道只抛解压原因。
+// 保留原错误类型与文本，避免分批和单次输入两条路径给用户不同错误文案。
+function plainDecompressError(error) {
+  const message = String(error?.message || '');
+  const wrapped = /^Failed to execute '[^']+' on '[^']+': ([\s\S]*)$/.exec(message);
+  if (!wrapped) return error;
+  const Ctor = typeof error.constructor === 'function' ? error.constructor : Error;
+  return new Ctor(wrapped[1]);
+}
+
 async function finishSplit(reader, state, bytes) {
   const prefix = state.prefix();
   try {
     await checkTail(reader);
   } catch (error) {
-    if (!state.closing) throw error;
+    const plain = plainDecompressError(error);
+    if (!state.closing) throw plain;
     const probe = textPuller(singleInput(prefix, 8));
     while (probe.bytes < bytes) {
-      if (!(await probe.more())) throw error;
+      if (!(await probe.more())) throw plain;
       probe.pending = '';
     }
     await probe.finish();
@@ -340,7 +351,13 @@ function textPuller(stream) {
   const p = { pending: '', bytes: 0, ended: false };
   p.more = async () => {
     if (p.ended) return false;
-    const { done, value } = await read();
+    let chunk;
+    try {
+      chunk = await read();
+    } catch (error) {
+      throw split ? plainDecompressError(error) : error;
+    }
+    const { done, value } = chunk;
     if (done) {
       p.ended = true;
       return false;

@@ -72,6 +72,19 @@ function shortenSheet(data, name, descriptor) {
   return Buffer.concat([data.subarray(0, cd - 10), footer, data.subarray(cd)]);
 }
 
+function highRatioSheet() {
+  const parts = readZip(bytes('sample.xlsx'));
+  const sheet = parts.find(p => p.name === 'xl/worksheets/sheet1.xml');
+  const template = sheet.data.toString();
+  const rows = Array.from({ length: 1001 }, (_, i) => {
+    let rand = '';
+    for (let j = 0; j < 4; j++) rand += createHash('sha256').update('r2-sheet-' + (i + 1) + '-' + j + '-deterministic').digest('base64');
+    return '<row r="' + (i + 1) + '"><c t="inlineStr"><is><t>' + rand.slice(0, 160) + 'A'.repeat(8200) + '</t></is></c></row>';
+  });
+  sheet.data = Buffer.from(template.replace(/<sheetData>[\s\S]*?<\/sheetData>/, '<sheetData>' + rows.join('') + '</sheetData>'));
+  return { data: buildZip(parts), sheet };
+}
+
 test('压缩工作表分批送入原生解压器，拼接的每个字节不变', async t => {
   const { data, sheet } = wideSheet();
   const meta = zipEntryMeta(data, sheet.name);
@@ -337,6 +350,22 @@ test('Office Worker 在真实浏览器中转移所有权并隔离每次转换', 
     assert.equal(r.meta.backend, 'xlsx-self');
     assert.equal(r.meta.scan.bytes, 465 + 65536);
     assert.equal(r.sha, expected['sample.xlsx']);
+  });
+  await t.test('高压缩比截断工作表保留单次输入路径的原生错误文案', async tt => {
+    const { data, sheet } = highRatioSheet();
+    const last = data.length - 22 - 46 - Buffer.byteLength(sheet.name);
+    assert.equal(data.readUInt32LE(last), 0x02014b50);
+    const size = data.readUInt32LE(last + 20);
+    const local = data.readUInt32LE(last + 42);
+    assert.ok(size > 131072 && size < 1048576);
+    assert.ok(data.readUInt32LE(last + 24) > 8 * 1024 * 1024);
+    data.writeUInt32LE(size - 1, last + 20);
+    data.writeUInt32LE(size - 1, local + 18);
+    const page = await open(tt);
+    const r = await convert(page, 'truncated.xlsx', data);
+    assert.equal(r.error, '转换失败：Compressed input was truncated.');
+    assert.equal(r.markdown, '');
+    assert.deepEqual(r.meta.warnings, []);
   });
   await t.test('目录与本地头不一致时保留原生流的分块与取消时机', async tt => {
     const page = await open(tt);

@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 709,
-        "pass": 706,
+        "total": 710,
+        "pass": 707,
         "fail": 0,
         "skip": 3
       },
       "measured": {
         "at": "2026-12-27",
-        "source": "本机全量 TAP 实跑 709 tests / 706 pass / 0 fail / 3 skip。含 Office 后台转换、缓冲区转移和异常回退测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
+        "source": "本机全量 TAP 实跑 710 tests / 707 pass / 0 fail / 3 skip。含 Office 后台转换、缓冲区转移、异常回退及高压缩比截断错误文案测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }
