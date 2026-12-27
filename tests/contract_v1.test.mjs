@@ -8042,9 +8042,28 @@ function validateOpenWithManifest(xml) {
     const body = am[2];
     const fRe = /<intent-filter>([\s\S]*?)<\/intent-filter>/g;
     let fm;
-    while ((fm = fRe.exec(body))) filters.push({ exported: exported, body: fm[1] });
+    while ((fm = fRe.exec(body))) filters.push({
+      exported, body: fm[1],
+      main: /android:name="\.MainActivity"/.test(am[1]) && /android:launchMode="singleTask"/.test(am[1]),
+    });
   }
   if (!filters.some((f) => f.exported)) issues.push('没有 exported="true" 的 activity');
+  // 普通分享只有 EXTRA_STREAM，没有 data URI。scheme 由接收端逐件验证。
+  const sends = filters.filter(f => /android\.intent\.action\.SEND\b|android\.intent\.action\.SEND_MULTIPLE\b/.test(f.body));
+  const actions = ['SEND', 'SEND_MULTIPLE'];
+  const types = [
+    'application/pdf', 'image/*', 'text/html',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ].sort();
+  if (!sends.length) issues.push('缺少分享入口');
+  for (const { body, exported, main } of sends) {
+    const names = [...body.matchAll(/android:name="android.intent.action.([^"]+)"/g)].map(m => m[1]).sort();
+    const mime = [...body.matchAll(/android:mimeType="([^"]+)"/g)].map(m => m[1]).sort();
+    if (!exported || !main || names.join() !== actions.join() ||
+        !body.includes('android.intent.category.DEFAULT') || /android:scheme\s*=/.test(body) ||
+        mime.join() !== types.join()) issues.push('分享入口活动、动作或 MIME 不符');
+  }
   const isView = (f) => /android\.intent\.action\.VIEW/.test(f.body) && /android\.intent\.category\.DEFAULT/.test(f.body);
   const view = filters.filter((f) => f.exported && isView(f));
   if (view.length === 0) issues.push('没有 exported activity 声明 VIEW + DEFAULT');
@@ -8125,6 +8144,21 @@ test('契约组 Z9：用本 App 打开 .md（卡 059 · B018）—— 先红', a
     assert.ok(validateOpenWithManifest(perm).some((s) => s.indexOf('READ_EXTERNAL_STORAGE') >= 0), '新增 READ_ 权限未报');
     const provider = good.replace('</application>', '<provider android:name="x" android:authorities="y" /></application>');
     assert.ok(validateOpenWithManifest(provider).some((s) => s.indexOf('provider') >= 0), '新增 FileProvider 未报');
+  });
+
+  await t.test('Z9 分享入口拒绝缺失、错误活动、scheme 和越界 MIME', () => {
+    const xml = fs.readFileSync(MANIFEST_PATH, 'utf8');
+    const send = xml.match(/<intent-filter>(?:(?!<\/intent-filter>)[\s\S])*?action\.SEND[\s\S]*?<\/intent-filter>/)?.[0];
+    assert.ok(send);
+    for (const broken of [
+      xml.replace(send, ''), xml.replace('android:exported="true"', ''), xml.replace('singleTask', 'standard'),
+      ...['action.SEND"', 'action.SEND_MULTIPLE"', 'category.DEFAULT', 'text/html'].map(s => xml.replace(send, send.replace(s, ''))),
+      ...['scheme="content"', 'scheme="file"', 'mimeType="*/*"', 'mimeType="text/plain"', 'mimeType="application/octet-stream"']
+        .map(attr => xml.replace(send, send.replace('</intent-filter>', '<data android:' + attr + ' /></intent-filter>'))),
+    ]) {
+      assert.notEqual(broken, xml);
+      assert.ok(validateOpenWithManifest(broken).length);
+    }
   });
 
   await t.test('Z9-2 A5 权限面：仅 INTERNET，且无 <provider>', async () => {
