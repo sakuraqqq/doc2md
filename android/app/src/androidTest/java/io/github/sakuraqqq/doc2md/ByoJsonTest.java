@@ -90,7 +90,8 @@ public class ByoJsonTest {
             @Override public ByteArrayInputStream getErrorStream() { return getInputStream(); }
         };
         ByoRequest req = new ByoRequest(mock);
-        req.prepare(key);
+        String effective = req.prepare(SPACE + key + SPACE);
+        assertTrue(key.equals(effective));
         String id = UUID.randomUUID().toString();
         java.lang.reflect.Field field = ByoBridge.class.getDeclaredField("ACTIVE");
         field.setAccessible(true);
@@ -100,7 +101,7 @@ public class ByoJsonTest {
         run.setAccessible(true);
         active.put(id, req);
         try {
-            run.invoke(bridge, call, id, req, key, "{}");
+            run.invoke(bridge, call, id, req, effective, "{}");
             assertFalse(active.containsKey(id));
             return call;
         } finally {

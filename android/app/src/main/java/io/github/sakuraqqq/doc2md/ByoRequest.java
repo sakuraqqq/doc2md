@@ -85,7 +85,20 @@ final class ByoRequest {
             || (a == 192 && b == 168) || (a == 169 && b == 254) || (a == 100 && b >= 64 && b <= 127);
     }
 
-    void prepare(String key) throws IOException {
+    // Java trim/strip 与 JS trim 对 BOM、不换行空格和控制字符的处理不同。
+    private static final String TRIM = "\t\u000b\f \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006"
+        + "\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
+    static String effectiveKey(String raw) {
+        if (raw.indexOf('\r') >= 0 || raw.indexOf('\n') >= 0) throw new IllegalArgumentException();
+        int start = 0, end = raw.length();
+        while (start < end && TRIM.indexOf(raw.charAt(start)) >= 0) start++;
+        while (end > start && TRIM.indexOf(raw.charAt(end - 1)) >= 0) end--;
+        return raw.substring(start, end);
+    }
+
+    String prepare(String raw) throws IOException {
+        String key = effectiveKey(raw);
         connection.setInstanceFollowRedirects(false);
         connection.setUseCaches(false);
         connection.setConnectTimeout(30000);
@@ -94,6 +107,7 @@ final class ByoRequest {
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json");
         if (!key.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + key);
+        return key;
     }
 
     void markCancelled() {
