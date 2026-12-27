@@ -122,7 +122,7 @@ export function entryStream(buf, meta) {
   });
   if (typeof DecompressionStream === 'undefined') return null;
   const { readable, writable } = new DecompressionStream('deflate-raw');
-  // 写入失败（包括流末尾的多余字节）与关闭时才发现的截短不同。只有后者可能晚于原生取消。
+  // 首块之后继续读取时，写入失败与关闭时才发现的截短有不同的报错时机。
   const state = { closing: false, prefix: () => slice.subarray(0, offset) };
   splitStreams.set(readable, state);
   src.pipeTo(writable, { preventClose: true }).then(() => {
@@ -336,6 +336,7 @@ function textPuller(stream) {
   const split = splitStreams.get(stream);
   const read = split ? blockReader(reader) : () => reader.read();
   const dec = new TextDecoder();
+  let blocks = 0;
   const p = { pending: '', bytes: 0, ended: false };
   p.more = async () => {
     if (p.ended) return false;
@@ -344,14 +345,17 @@ function textPuller(stream) {
       p.ended = true;
       return false;
     }
-    p.bytes += value.byteLength; // 实际拉取的解压后字节数
+    blocks++;
+    p.bytes += value.byteLength;
     p.pending += dec.decode(value, { stream: true });
     return true;
   };
   p.consume = (n) => {
     p.pending = p.pending.slice(n);
   };
-  p.finish = () => split ? finishSplit(reader, split, p.bytes) : reader.cancel().catch(() => {});
+  // 单次输入时，首个待决读取可以先得到数据，写入错误从下一次读取才可见。
+  // 若首块就满足窗口，沿用原生取消，不能额外读取一次而改变结果。
+  p.finish = () => split && blocks > 1 ? finishSplit(reader, split, p.bytes) : reader.cancel().catch(() => {});
   return p;
 }
 

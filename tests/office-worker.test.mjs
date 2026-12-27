@@ -29,6 +29,29 @@ function wideSheet(width = 10, count = 3800, encoding = 'hex') {
   return { data: buildZip(parts), sheet };
 }
 
+function damagedTail(shared, padding = 0) {
+  const parts = readZip(bytes('sample.xlsx'));
+  const name = shared ? 'xl/sharedStrings.xml' : 'xl/worksheets/sheet1.xml';
+  const entry = parts.find(p => p.name === name);
+  const tail = Array.from({ length: 36000 }, (_, i) => createHash('sha256').update(String(i)).digest('base64')).join('');
+  const xml = entry.data.toString();
+  if (shared) {
+    entry.data = Buffer.from(xml.replace('uniqueCount="8"', 'uniqueCount="9"')
+      .replace('</sst>', '<si><t>' + tail + '</t></si></sst>'));
+  } else {
+    const rows = Array.from({ length: 1001 }, (_, i) => '<row><c><v>' + i + '</v></c></row>' + ' '.repeat(padding));
+    rows.push('<row><c t="inlineStr"><is><t>' + tail + '</t></is></c></row>');
+    entry.data = Buffer.from(xml.replace(/<sheetData>[\s\S]*?<\/sheetData>/, '<sheetData>' + rows.join('') + '</sheetData>'));
+  }
+  const data = buildZip([...parts.filter(p => p !== entry), entry]);
+  const last = data.length - 22 - 46 - Buffer.byteLength(name);
+  const size = data.readUInt32LE(last + 20);
+  assert.ok(size > 1024 * 1024);
+  data.writeUInt32LE(size + 3, last + 20);
+  data.writeUInt32LE(size + 3, data.readUInt32LE(last + 42) + 18);
+  return data;
+}
+
 function shortenSheet(data, name, descriptor) {
   const last = data.length - 22 - 46 - Buffer.byteLength(name);
   const local = data.readUInt32LE(last + 42);
@@ -297,6 +320,23 @@ test('Office Worker 在真实浏览器中转移所有权并隔离每次转换', 
     const consistent = await convert(page, 'broken.xlsx', data);
     assert.equal(consistent.error, broken.error);
     assert.equal(consistent.markdown, '');
+  });
+  await t.test('工作表首块已满足窗口时可取消，读取第二块时仍传播尾部错误', async tt => {
+    const page = await open(tt);
+    const first = await convert(page, 'rows.xlsx', damagedTail(false));
+    assert.equal(first.error, undefined);
+    assert.equal(first.meta.backend, 'xlsx-self');
+    assert.deepEqual(first.meta.scan, { bytes: 65536, rows: 1000 });
+    assert.equal(first.meta.truncated, true);
+    const second = await convert(page, 'rows.xlsx', damagedTail(false, 64));
+    assert.ok(second.error);
+    assert.equal(second.markdown, '');
+  });
+  await t.test('所需共享字符串都在首块时，未读尾部不改变后端和扫描量', async tt => {
+    const r = await convert(await open(tt), 'sample.xlsx', damagedTail(true));
+    assert.equal(r.meta.backend, 'xlsx-self');
+    assert.equal(r.meta.scan.bytes, 465 + 65536);
+    assert.equal(r.sha, expected['sample.xlsx']);
   });
   await t.test('目录与本地头不一致时保留原生流的分块与取消时机', async tt => {
     const page = await open(tt);
