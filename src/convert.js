@@ -4,8 +4,8 @@ import { integrityOf } from './integrity.js';
 import { recognizeByo } from './ocr-byo.js';
 import { sniff, decodeText } from './sniff.js';
 import { htmlToMarkdown } from './html2md.js';
-import { docxConvert } from './docx.js';
-import { xlsxConvert, zipDirectory } from './xlsx.js';
+import { localOffice, officeConvert } from './office.js';
+import { zipDirectory } from './xlsx.js';
 import { pdfConvert } from './pdf.js';
 import { getOcrWorker, prepareOcrImage, rotateImage90 } from './ocr.js';
 import { collapseCjkSpaces } from './cjk.js';
@@ -107,8 +107,7 @@ async function textConvert(file, buf) {
 
 export const registry = {
   pdf: pdfConvert,
-  docx: docxConvert,
-  xlsx: xlsxConvert,
+  ...localOffice,
   image: imageConvert,
   text: textConvert,
 };
@@ -129,21 +128,16 @@ export async function convert(file) {
   return runOrExplain(file, read.buf, meta, t0, done);
 }
 
-// 用 ZIP 中央目录里的解压后大小估算工作量，不必先展开工作表。按慢设备的吞吐量估算等待时间。
+// 用 ZIP 中央目录里的解压后大小判断是否大文件，不必先展开工作表。
 const PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
-const PREFLIGHT_BYTES_PER_SEC = 4 * 1024 * 1024;
 
-/** 让界面先画出提示，避免解析占住主线程时用户看不到进度。 */
+/** 在开始处理前先给出等待提示，让页面有机会完成绘制。 */
 async function xlsxPreflight(buf) {
   try {
     const hook = preflightHook;
     const dir = zipDirectory(buf);
     if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
-    const mb = (dir.uncompBytes / (1024 * 1024)).toFixed(1);
-    const worstSec = Math.max(1, Math.round(dir.uncompBytes / PREFLIGHT_BYTES_PER_SEC));
-    await hook(
-      `大文件：解压后约 ${mb} MB；最坏约 ${worstSec} 秒（按慢机档估算），解析期间页面可能暂时无响应 —— 请勿关闭`
-    );
+    await hook('正在处理大文件，请稍候——可能需要一点时间，请保持应用在前台。');
   } catch {
     // 预检失败仍交给转换器解析并报告实际错误。
   }
@@ -251,7 +245,10 @@ function conversionWarnings(type, res) {
 }
 
 async function runConverter(type, file, buf, meta, t0) {
-  const res = await registry[type](file, buf);
+  // 只有 convert 自己读取的整包可以移交所有权。注册表直接调用仍借用调用方的缓冲区。
+  const res = registry[type] === localOffice[type]
+    ? await officeConvert(type, file, buf)
+    : await registry[type](file, buf);
   meta.backend = res.backend || null;
   if (res.byoFailed) meta.byoFailed = true;
   meta.warnings = conversionWarnings(type, res);

@@ -2,6 +2,9 @@
 // 支持的 OMML 结构转为 LaTeX，其他结构尽量保留原文。mammoth 生成 HTML 后由 htmlToMarkdown 转为 Markdown。
 import { mammothIssueCode, unsupportedImages } from './integrity.js';
 import { htmlToMarkdown } from './html2md.js';
+import { unpackDocx, docxToHtml } from './docx-archive.js';
+
+export { extForContentType } from './docx-archive.js';
 
 // 这些 URI 是 XML 命名空间标识，不发起请求。分段书写以免静态扫描误报。
 const _OOXML_SCHEMA = 'http' + '://schemas.openxmlformats.org/';
@@ -9,23 +12,6 @@ const OMML_NS = _OOXML_SCHEMA + 'officeDocument/2006/math';
 const W_NS = _OOXML_SCHEMA + 'wordprocessingml/2006/main';
 const PIC_NS = _OOXML_SCHEMA + 'drawingml/2006/picture';
 
-const IMAGE_EXT_MAP = {
-  jpeg: 'jpg',
-  tiff: 'tif',
-  'svg+xml': 'svg',
-  'x-emf': 'emf',
-  'x-wmf': 'wmf',
-};
-export function extForContentType(ct) {
-  const m = /^image\/([\w.+-]+)$/i.exec(String(ct || ''));
-  const t = m ? m[1].toLowerCase() : 'png';
-  // 常见图片子类型映射到扩展名，其余沿用子类型。MIME 缺失或不匹配 image/子类型时用 png。
-  return IMAGE_EXT_MAP[t] || t;
-}
-function docxSafeBase(name) {
-  const b = String(name || 'doc').replace(/\.docx$/i, '');
-  return b.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 64) || 'doc';
-}
 // 先合并图片描述和名称中的空白并去掉首尾空白。htmlToMarkdown 输出图片时还会合并 alt 中的空白。
 function docxCollapseWs(s) {
   return String(s || '').replace(/\s+/g, ' ').trim();
@@ -261,8 +247,14 @@ export function normalizeDstrikeXml(xml) {
   DSTRIKE_TAG.lastIndex = 0;
   return s.replace(DSTRIKE_TAG, dstrikeReplace);
 }
-function docxParseForMd(docXml, { warnings, issues }) {
+export async function docxParseForMd(buffer) {
+  let docXml = new TextDecoder('utf-8').decode(buffer);
+  buffer.transfer?.(0);
+  if (docXml.charCodeAt(0) === 0xFEFF) docXml = docXml.slice(1);
   const doc = docxParseDoc(normalizeDstrikeXml(docXml));
+  // 原生解析和序列化都是同步操作。中间让页面有机会处理输入和绘制。
+  if (docXml.length > 256 * 1024) await new Promise(resolve => setTimeout(resolve, 4));
+  const warnings = [], issues = [];
   bindDrawingAlt(doc);
   positionFloats(doc);
   const maths = [];
@@ -280,38 +272,33 @@ function docxParseForMd(docXml, { warnings, issues }) {
     warnings.push(degradedCount + ' 个复杂公式（积分/矩阵/求和等）已按纯文本保留（LaTeX 支持范围见 README）');
     issues.push({ code: 'docx.math', count: degradedCount, message: warnings.at(-1) });
   }
-  return { maths, xml: new XMLSerializer().serializeToString(doc) };
+  const xml = new TextEncoder().encode(new XMLSerializer().serializeToString(doc)).buffer;
+  return { maths, xml, warnings, issues };
 }
-// 有 LaTeX 就替换占位符，只有在缺少 LaTeX 时才用原文。
+function formulaText(m) {
+  if (m.latex === null) return m.rawText || '';
+  const fence = m.block ? '$$' : '$';
+  return fence + m.latex + fence;
+}
+
 function docxInjectLatex(md, maths) {
+  if (!maths.length) return md;
+  // 两侧的 $ 阻断了新占位符的拼接。普通公式只需扫一遍正文，嵌套令牌或裸文本仍按原顺序展开。
+  if (maths.every(m => m.latex !== null && !m.latex.includes('⟦MATH'))) {
+    return md.replace(/⟦MATH([1-9]\d*)⟧/g, (token, n) =>
+      Number(n) <= maths.length ? formulaText(maths[Number(n) - 1]) : token);
+  }
   let out = md;
   maths.forEach((m, i) => {
     const tok = '⟦MATH' + (i + 1) + '⟧';
-    let rep;
-    if (m.latex !== null) rep = m.block ? '$$' + m.latex + '$$' : '$' + m.latex + '$';
-    else rep = m.rawText || '';
-    if (out.indexOf(tok) >= 0) out = out.split(tok).join(rep);
+    if (out.includes(tok)) out = out.split(tok).join(formulaText(m));
   });
   return out;
 }
 
-async function docxImageElement(image, state) {
-  const ct = image.contentType || 'image/png';
-  let ab;
-  try { ab = await image.readAsArrayBuffer(); } catch { ab = null; }
-  if (!ab?.byteLength) {
-    state.missing++;
-    return { src: '', alt: '' };
-  }
-  const name = 'assets/' + state.base + '-' + (state.assets.length + 1) + '.' + extForContentType(ct);
-  state.assets.push({ name, blob: new Blob([ab], { type: ct }), size: ab.byteLength, type: ct });
-  return { src: name, alt: image.altText || '' };
-}
-
 function collectMammoth(messages, state) {
   let style = 0, other = 0, symbols = 0;
-  for (const entry of messages) {
-    const msg = String(entry.message || '');
+  for (const msg of messages) {
     const code = mammothIssueCode(msg);
     if (code === 'image.missing') state.missing++;
     else if (code === 'docx.symbol') symbols++;
@@ -327,37 +314,30 @@ function collectMammoth(messages, state) {
 function docxCollectWarnings(result, state) {
   const { assets, warnings, issues } = state;
   const start = issues.length;
-  collectMammoth(result.messages || [], state);
+  collectMammoth(result.messages, state);
   if (state.missing) issues.push({ code: 'image.missing', count: state.missing, message: state.missing + ' 张图片无法读取，未能提取原件' });
   issues.push(...unsupportedImages(assets));
   for (const issue of issues.slice(start)) warnings.push(issue.message);
   if (assets.length > 0) warnings.push(assets.length + ' 张图片已抽取为附件，下载时随 zip 一并取出');
 }
 
+function makeAsset({ name, buffer, type }) {
+  const asset = { name, blob: new Blob([buffer], { type }), size: buffer.byteLength, type };
+  buffer.transfer?.(0);
+  return asset;
+}
+
+export function finishDocx(parsed, result) {
+  const { warnings, issues, maths } = parsed;
+  const assets = result.assets.map(makeAsset);
+  docxCollectWarnings(result, { warnings, issues, assets, missing: result.missing });
+  // 生成 Markdown 后再恢复公式，避免转义 LaTeX 语法。
+  const md = htmlToMarkdown(result.html, { warnings, issues });
+  return { markdown: docxInjectLatex(md, maths), warnings, issues, assets, backend: 'mammoth' };
+}
+
 export async function docxConvert(file, buf) {
-  const warnings = [];
-  const assets = [];
-  const F = window.fflate;
-  if (!F) throw new Error('fflate 未加载');
-  let entries;
-  try { entries = F.unzipSync(buf); }
-  catch { throw new Error('文件已损坏或不是有效的 Office 文档（zip 解压失败）'); }
-  const docEntry = entries['word/document.xml'];
-  if (!docEntry) throw new Error('文件已损坏或不是有效的 Office 文档（缺 word/document.xml）');
-  let docXml = new TextDecoder('utf-8').decode(docEntry);
-  if (docXml.charCodeAt(0) === 0xFEFF) docXml = docXml.slice(1);
-  const issues = [];
-  const state = { base: docxSafeBase(file.name), missing: 0, assets, warnings, issues };
-  const parsed = docxParseForMd(docXml, state);
-  // 把带占位符的文档交给 mammoth，等 Markdown 生成后再插入公式，避免转义公式语法。
-  entries['word/document.xml'] = new TextEncoder().encode(parsed.xml);
-  const repacked = F.zipSync(entries);
-  const arrayBuffer = repacked.buffer.slice(repacked.byteOffset, repacked.byteOffset + repacked.byteLength);
-  const convertImage = (image) => docxImageElement(image, state);
-  const result = await window.mammoth.convertToHtml({ arrayBuffer }, { convertImage: window.mammoth.images.imgElement(convertImage) });
-  docxCollectWarnings(result, state);
-  // 由 htmlToMarkdown 解析 HTML 实体、转换表格并收集结构告警。
-  const md0 = htmlToMarkdown(result.value || '', { warnings, issues });
-  const md = docxInjectLatex(md0, parsed.maths);
-  return { markdown: md, warnings, issues, assets, backend: 'mammoth' };
+  const archive = unpackDocx(buf);
+  const parsed = await docxParseForMd(archive.xml);
+  return finishDocx(parsed, await docxToHtml(archive, parsed.xml, file.name));
 }

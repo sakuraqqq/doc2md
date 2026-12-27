@@ -10,21 +10,21 @@
         "skip": 0
       },
       "measured": {
-        "at": "2026-12-22",
+        "at": "2026-12-27",
         "source": "本机四档 XLSX 夹具实跑组 Y，TAP 记录组壳与 Y1、Y2、Y3 各通过一次。"
       },
       "scope": "仅 npm run test:fixtures，四档缺一即失败。先前含夹具的本机全量计数仅供历史追溯。"
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 676,
-        "pass": 673,
+        "total": 710,
+        "pass": 707,
         "fail": 0,
         "skip": 3
       },
       "measured": {
-        "at": "2026-12-26",
-        "source": "本机全量 TAP 实跑 676 tests / 673 pass / 0 fail / 3 skip。含 BYO 存储、迁移、竞态及泄漏防护测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
+        "at": "2026-12-27",
+        "source": "本机全量 TAP 实跑 710 tests / 707 pass / 0 fail / 3 skip。含 Office 后台转换、缓冲区转移、异常回退及高压缩比截断错误文案测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }
