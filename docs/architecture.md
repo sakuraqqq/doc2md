@@ -270,7 +270,7 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 
 | 项 | 值 | 说明 |
 |---|---|---|
-| action / category | `android.intent.action.VIEW` + `android.intent.category.DEFAULT` | 只接「打开」，不接 SEND |
+| action / category | `android.intent.action.VIEW` + `android.intent.category.DEFAULT` | 此过滤器只接「打开」。接收文件分享见下节独立入口 |
 | activity | `.MainActivity`（`exported="true"` / `launchMode="singleTask"`） | 热启动复用同一 Activity；A4 的取证点 = logcat 里 onCreate 只出现一次 |
 | scheme | 仅 `content` | ⛔ 不声明 `file`：API<29 需存储权限、29+ 分区存储同样读不到 ⇒ 与零新增权限冲突（A10 登记为已知限制） |
 | MIME | `text/markdown` · `text/x-markdown` · `text/plain` | 文件管理器报的三种常见类型 |
@@ -334,6 +334,14 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 - **C2 未实现前**：49 MB 文件可**预览**（前 4 Mi 字符）+ 可**下载原文**（sha 一致），但 raw 全文不可见 —— 这是能力边界，不是失败。
 - **竞态守卫（Z9-16/Z9-17，真机）**：`tools/race-059.mjs` 用 debug-only `RaceFixtureProvider`（pipe，可 `delayMs`/`shortWrite`）+ `RaceClipReceiver` 驱动「A 慢 / B 快」，断言 UI / 下载 #2 / 复制三者 = B、`OPEN_COMMIT` 恰 1 条、A 必 `OPEN_DROP`；C3 四漏洞同脚本。证据写 `files/race/native.log`（ROM 丢 logcat 时仍可复核）。`--expect-red` 旧原生构建必须 exit 1。⚠️ 负例构建 = `25e392f` 原生 + 当前 web 资产：旧 JS 在小文件上不走原生动作，无法暴露该 P1。
 - **A15 非 seekable 已实测**：debug-only `PipeProvider`（`ParcelFileDescriptor.createPipe`，非 seekable）打开 5 MB ⇒ 预览 495 ms、下载 5,000,011 B **sha 一致**、复制回读通过；读取路径从不用 `AssetFileDescriptor`/`getStatSize`，恒走 `openInputStream`。
+
+### 9.8 Android 分享文件进入转换页
+
+`MainActivity` 的独立过滤器声明 SEND、SEND_MULTIPLE、DEFAULT 和五类 MIME。常规[二进制分享](https://developer.android.com/training/sharing/send)把 URI 放进 EXTRA_STREAM，未设置 Intent.data。按 [Android 匹配规则](https://developer.android.com/guide/components/intents-filters#Resolution)，在过滤器限定 scheme 会漏掉这类分享。系统不依据 extras 筛选目标，因此发送方的通配 MIME、仅有文字的 text/html 或带 file URI 的请求可能显示目标。原生侧仍拒绝这些输入，普通 text/plain 和 application/octet-stream 不在分享白名单。
+
+Capacitor 的 BridgeActivity.load 已转发启动 Intent。热启动先 setIntent 再交给同一插件。ShareIntent 先检查类型、数量及每个 URI，只接受有 authority 的 content URI。EXTRA_STREAM 优先，缺失时取 ClipData。复制只用当前可读权限，不申请持久授权。ShareInbox 按顺序后台读取，SIZE 仅供预检，实际每件最多 50 × 1024 × 1024 字节。私有 cacheDir/incoming 下使用随机文件，展示名去除路径和控制字符，按输出主名去重。
+
+Doc2mdNative 在开始和结束时发送只含 seq 的 doc2mdShare。页面先监听，再主动 consumePendingShare。重复通知不会再次取走结果。新批次使旧复制和页面任务失效。通过 convertFileSrc 逐件读取同源缓存，空 POST 由 Capacitor 本地路径处理器响应，避开 Service Worker 对 GET 的运行时缓存，禁止重定向。按实际字节数复核后创建 File，复用 handleFiles、sniff 和 Office Worker。文本必须有 HTML 结构特征。整批读完并确认仍是当前批次才提交结果行，历史仍只记成功保存。结束时按 seq 调用 releaseShare。替换、退出和异常均回收临时文件，下次启动在首批写入前清扫残留。
 
 ## 10. 转换历史库（批次 2 · 2-5「文件」Tab · 卡 060）
 
