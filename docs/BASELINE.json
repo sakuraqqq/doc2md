@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 714,
-        "pass": 711,
+        "total": 730,
+        "pass": 727,
         "fail": 0,
         "skip": 3
       },
       "measured": {
         "at": "2026-12-28",
-        "source": "本机全量 TAP 实跑 714 tests / 711 pass / 0 fail / 3 skip。含 Android 分享入口守卫、转换等价、文件边界与异步覆盖测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
+        "source": "Linux 干净检出 npm test 全量 TAP 对账，含图片 OCR 凭据、端点确认、异步取消与实际输出测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }
