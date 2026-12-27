@@ -1,4 +1,5 @@
 // 重置文件输入框会清空实时的 FileList。handleFiles 必须在第一次 await 前复制它，否则多选时可能只转换第一份。
+import { listenForShares, readIncoming } from './incoming.js';
 import { initByo } from './ocr-byo.js';
 import { convert, registry, MAX_BYTES } from './convert.js';
 import { collapseCjkSpaces } from './cjk.js';
@@ -46,6 +47,7 @@ function endBusy() {
     return;
   }
   document.body.classList.remove('is-busy');
+  if (busyTotal === 0) return;
   const failed = busyFailed;
   const total = busyTotal;
   const partial = busyPartial ? '（' + busyPartial + ' 个部分成功）' : '';
@@ -62,44 +64,71 @@ function endBusy() {
   busyPartial = 0;
 }
 
-export async function handleFiles(files) {
+export async function handleFiles(files, shareSignal) {
   const list = Array.from(files || []);
   if (list.length === 0) return;
   hintEl.style.display = 'none';
   beginBusy(list);
-  const saved = [];
   try {
-    for (const file of list) {
-      const r = await processOne(file);
-      noteBusyResult(r);
-      if (r && !r.error) {
-        saved.push({ fileName: file.name, text: r.markdown });
-      }
+    if (shareSignal) {
+      const staged = await stageShare(list, shareSignal);
+      if (shareSignal.aborted) return;
+      for (const { file, result } of staged) commitResult(file, result);
+    } else {
+      for (const file of list) commitResult(file, await processOne(file));
     }
-    renderBatchSave(saved); // renderBatchSave 不读取 saved，实际保存范围由当前勾选项决定。
+    renderBatchSave();
   } finally {
-    endBusy();
+    if (!shareSignal?.aborted) endBusy();
   }
 }
 
-// 在单个文件内捕获转换异常并显示失败结果，后续文件仍能继续处理。
+// 旧 Worker 仍可能返回，先撤掉整批计数。全部文件就绪后才允许提交行。
+async function stageShare(list, signal) {
+  const staged = [];
+  const cancel = () => {
+    busyTotal -= list.length;
+    endBusy();
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    for (const item of list) {
+      const file = await readIncoming(item, signal);
+      signal.throwIfAborted();
+      const result = await convert(file, signal);
+      signal.throwIfAborted();
+      // 只有重试图片 OCR 需要保留原文件，结果列表不持有缓存路径。
+      const display = result.meta.byoFailed ? file : { name: file.name, size: file.size };
+      staged.push({ file: display, result });
+      if (staged.length < list.length) setStatus('正在处理 ' + (list.length - staged.length) + ' 个文件…');
+    }
+    return staged;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    if (!signal.aborted && staged.length < list.length) busyTotal -= list.length;
+  }
+}
+
+function commitResult(file, result) {
+  renderResult(file, result, () => handleFiles([file]));
+  noteBusyResult(result);
+}
+
+// 在单个文件内捕获转换异常，后续文件仍能继续处理。
 async function processOne(file) {
   try {
-    const result = await convert(file);
-    renderResult(file, result, () => handleFiles([file]));
-    return result;
+    return await convert(file);
   } catch (e) {
-    const result = {
+    return {
       markdown: '',
       meta: { name: file.name || '未命名文件', warnings: [] },
       error: '转换失败：' + (e && e.message ? e.message : '未知错误'),
     };
-    renderResult(file, result);
-    return result;
   }
 }
 
 initByo();
+listenForShares(handleFiles);
 
 dropzone.addEventListener('click', () => fileInput.click());
 // 在 window 上拦截拖放，避免文件落在投放区外时被浏览器直接打开。

@@ -1607,6 +1607,47 @@
 <script>
 "use strict";
 (() => {
+  // src/integrity.js
+  var WEB_IMAGE_MIMES = /* @__PURE__ */ new Set([
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/svg+xml",
+    "image/avif"
+  ]);
+  var NON_EMBED_EXT_RE = /\.(?:wmf|emf|tiff?|eps|pict|pct)$/i;
+  function isEmbeddableAsset(asset) {
+    if (!asset || !asset.blob) return false;
+    const type = String(asset.type || asset.blob.type || "").toLowerCase().split(";")[0].trim();
+    if (!WEB_IMAGE_MIMES.has(type)) return false;
+    return !NON_EMBED_EXT_RE.test(String(asset.name || ""));
+  }
+  function integrityOf(issues = []) {
+    return { status: issues.length ? "partial" : "complete", issues };
+  }
+  function unsupportedImages(assets) {
+    const counts = /* @__PURE__ */ new Map();
+    for (const asset of assets) {
+      if (isEmbeddableAsset(asset)) continue;
+      const format = (asset.name.split(".").pop() || "\u672A\u77E5").toUpperCase();
+      counts.set(format, (counts.get(format) || 0) + 1);
+    }
+    return Array.from(counts, ([format, count]) => ({
+      code: "image.unsupported",
+      count,
+      format,
+      message: count + " \u5F20 " + format + " \u56FE\u7247\u65E0\u6CD5\u5728\u5E38\u89C1\u9884\u89C8\u5668\u4E2D\u5448\u73B0\uFF0C\u539F\u56FE\u5DF2\u4FDD\u7559\u4E3A\u9644\u4EF6\uFF0C\u53EF\u5728 zip \u4E2D\u53D6\u51FA"
+    }));
+  }
+  function mammothIssueCode(message) {
+    if (message.startsWith("A w:sym element with an unsupported character was ignored")) return "docx.symbol";
+    if (message === "Could not find image file for a:blip element" || message === "A v:imagedata element without a relationship ID was ignored") return "image.missing";
+    return null;
+  }
+
   // src/ui/native.js
   function nativePluginObject() {
     const cap = typeof window === "undefined" ? null : window.Capacitor;
@@ -2408,47 +2449,6 @@
     } catch {
       return { failure: "\u56FE\u7247\u8BFB\u53D6\u5931\u8D25" };
     }
-  }
-
-  // src/integrity.js
-  var WEB_IMAGE_MIMES = /* @__PURE__ */ new Set([
-    "image/png",
-    "image/jpeg",
-    "image/jpg",
-    "image/gif",
-    "image/webp",
-    "image/bmp",
-    "image/svg+xml",
-    "image/avif"
-  ]);
-  var NON_EMBED_EXT_RE = /\.(?:wmf|emf|tiff?|eps|pict|pct)$/i;
-  function isEmbeddableAsset(asset) {
-    if (!asset || !asset.blob) return false;
-    const type = String(asset.type || asset.blob.type || "").toLowerCase().split(";")[0].trim();
-    if (!WEB_IMAGE_MIMES.has(type)) return false;
-    return !NON_EMBED_EXT_RE.test(String(asset.name || ""));
-  }
-  function integrityOf(issues = []) {
-    return { status: issues.length ? "partial" : "complete", issues };
-  }
-  function unsupportedImages(assets) {
-    const counts = /* @__PURE__ */ new Map();
-    for (const asset of assets) {
-      if (isEmbeddableAsset(asset)) continue;
-      const format = (asset.name.split(".").pop() || "\u672A\u77E5").toUpperCase();
-      counts.set(format, (counts.get(format) || 0) + 1);
-    }
-    return Array.from(counts, ([format, count]) => ({
-      code: "image.unsupported",
-      count,
-      format,
-      message: count + " \u5F20 " + format + " \u56FE\u7247\u65E0\u6CD5\u5728\u5E38\u89C1\u9884\u89C8\u5668\u4E2D\u5448\u73B0\uFF0C\u539F\u56FE\u5DF2\u4FDD\u7559\u4E3A\u9644\u4EF6\uFF0C\u53EF\u5728 zip \u4E2D\u53D6\u51FA"
-    }));
-  }
-  function mammothIssueCode(message) {
-    if (message.startsWith("A w:sym element with an unsupported character was ignored")) return "docx.symbol";
-    if (message === "Could not find image file for a:blip element" || message === "A v:imagedata element without a relationship ID was ignored") return "image.missing";
-    return null;
   }
 
   // src/gfm-table.js
@@ -8071,6 +8071,9 @@ ${xlsxRowsToMd(kept)}`);
     close();
     return "handled";
   }
+  function returnToConversion() {
+    for (const [isOpen, close] of BACK_LAYERS) if (isOpen()) close();
+  }
   function paintSaveLocation() {
     const el2 = document.getElementById("saveLocationVal");
     if (el2) el2.textContent = DOWNLOAD_DIR_PATH;
@@ -8792,11 +8795,13 @@ ${p.text}
     }
     return list;
   }
+  function hasHtmlMarkup(text) {
+    return /<(!doctype|html|body|div|p|h[1-6]|table|ul|ol|section|article)\b/i.test(text.slice(0, 2e3));
+  }
   async function textConvert(file, buf) {
     const text = decodeText(buf);
     const name = (file.name || "").toLowerCase();
-    const probe = text.slice(0, 2e3);
-    const looksHtml = name.endsWith(".html") || name.endsWith(".htm") || /<(!doctype|html|body|div|p|h[1-6]|table|ul|ol|section|article)\b/i.test(probe);
+    const looksHtml = name.endsWith(".html") || name.endsWith(".htm") || hasHtmlMarkup(text);
     if (looksHtml) {
       const warnings = [];
       const issues = [];
@@ -8811,7 +8816,14 @@ ${p.text}
     image: imageConvert,
     text: textConvert
   };
-  async function convert(file) {
+  function validateShared(file, read) {
+    if (read.error) throw new Error("read");
+    if (read.type === "image") return new File([file], file.name, { type: "image/" + read.detail });
+    if (["pdf", "docx", "xlsx"].includes(read.type)) return file;
+    if (read.type === "text" && hasHtmlMarkup(decodeText(read.buf))) return file;
+    throw new Error("invalid");
+  }
+  async function convert(file, shareSignal) {
     const t0 = performance.now();
     const meta = {
       name: file.name || "\u672A\u547D\u540D\u6587\u4EF6",
@@ -8826,6 +8838,10 @@ ${p.text}
     const guard = guardError(file);
     if (guard) return done({ error: guard });
     const read = await readAndSniff(file);
+    if (shareSignal) {
+      shareSignal.throwIfAborted();
+      file = validateShared(file, read);
+    }
     if (read.error) return done({ error: read.error });
     meta.type = read.type;
     if (read.ole2Subtype) meta.ole2Subtype = read.ole2Subtype;
@@ -8855,7 +8871,7 @@ ${p.text}
     try {
       const buf = new Uint8Array(await file.arrayBuffer());
       const s = await sniff(buf);
-      return { buf, type: s.type, ole2Subtype: s.ole2Subtype };
+      return { buf, ...s };
     } catch (e) {
       return { error: "\u8BFB\u53D6\u6587\u4EF6\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF") };
     }
@@ -8940,6 +8956,96 @@ ${p.text}
     return { markdown: meta.truncated ? withTruncationNotice(markdown, meta.warnings) : markdown, meta, error: void 0 };
   }
 
+  // src/incoming.js
+  var errors = {
+    count: "\u6BCF\u6B21\u8BF7\u5206\u4EAB 1 \u81F3 20 \u4E2A\u6587\u4EF6\u3002",
+    large: "\u6587\u4EF6\u8FC7\u5927\uFF08\u8D85\u8FC7 50MB\uFF09\uFF0C\u8BF7\u5148\u88C1\u526A",
+    read: "\u65E0\u6CD5\u8BFB\u53D6\u5206\u4EAB\u6587\u4EF6\uFF0C\u8BF7\u4ECE\u539F\u5E94\u7528\u91CD\u65B0\u5206\u4EAB\u3002",
+    invalid: "\u4E0D\u652F\u6301\u6B64\u6587\u4EF6\u683C\u5F0F\uFF0C\u8BF7\u5206\u4EAB PDF\u3001DOCX\u3001XLSX\u3001\u56FE\u7247\u6216 HTML \u6587\u4EF6\u3002"
+  };
+  async function readIncoming({ path, name, size }, signal) {
+    if (size > MAX_BYTES) throw new Error("large");
+    if (!Number.isInteger(size) || size <= 0) throw new Error("read");
+    const url = new URL(window.Capacitor.convertFileSrc(path));
+    if (url.origin !== location.origin || !url.pathname.startsWith("/_capacitor_file_/") || !url.pathname.includes("/cache/incoming/")) throw new Error("read");
+    const response = await fetch(url, { method: "POST", mode: "same-origin", redirect: "error", cache: "no-store", signal });
+    if (!response.ok) throw new Error("read");
+    const blob = await response.blob();
+    if (blob.size !== size) throw new Error("read");
+    return new File([blob], name);
+  }
+  function validCount(files) {
+    return Array.isArray(files) && files.length > 0 && files.length <= 20;
+  }
+  function receiveError(code) {
+    setStatus(Object.hasOwn(errors, code) ? errors[code] : errors.read, true);
+  }
+  var ShareReceiver = class {
+    constructor(plugin, handleFiles2) {
+      this.plugin = plugin;
+      this.handleFiles = handleFiles2;
+      this.latest = 0;
+      this.claimed = 0;
+    }
+    advance(seq) {
+      if (!Number.isSafeInteger(seq) || seq <= this.latest) return;
+      this.cancel();
+      this.current = new AbortController();
+      this.latest = seq;
+      returnToConversion();
+      setStatus("\u6B63\u5728\u63A5\u6536\u5206\u4EAB\u6587\u4EF6\u2026");
+    }
+    async receive({ seq, files, error, reading }) {
+      this.advance(seq);
+      if (seq !== this.latest || seq <= this.claimed || reading) return;
+      this.claimed = seq;
+      const { signal } = this.current;
+      try {
+        if (error) return receiveError(error);
+        if (!validCount(files)) return receiveError("count");
+        await this.handleFiles(files, signal);
+      } catch (e) {
+        if (!signal.aborted) receiveError(e?.message);
+      } finally {
+        if (!signal.aborted) {
+          this.current = null;
+          await this.release(seq);
+        }
+      }
+    }
+    async release(seq) {
+      try {
+        await this.plugin.releaseShare({ seq });
+      } catch {
+        if (seq === this.latest) receiveError("read");
+      }
+    }
+    cancel() {
+      if (!this.current) return;
+      this.current.abort();
+      this.claimed = this.latest;
+      this.release(this.latest);
+      this.current = null;
+    }
+    async pull(event) {
+      this.advance(event?.seq);
+      try {
+        const batch = await this.plugin.consumePendingShare();
+        if (batch?.seq) await this.receive(batch);
+      } catch {
+        if (event?.seq === this.latest) receiveError("read");
+      }
+    }
+  };
+  function listenForShares(handleFiles2) {
+    const plugin = nativePluginObject();
+    if (!plugin?.consumePendingShare || !plugin.releaseShare) return;
+    const receiver = new ShareReceiver(plugin, handleFiles2);
+    plugin.addListener("doc2mdShare", (event) => receiver.pull(event));
+    receiver.pull();
+    window.addEventListener("pagehide", () => receiver.cancel());
+  }
+
   // src/app.js
   var busyDepth = 0;
   var busyTotal = 0;
@@ -8971,6 +9077,7 @@ ${p.text}
       return;
     }
     document.body.classList.remove("is-busy");
+    if (busyTotal === 0) return;
     const failed2 = busyFailed;
     const total = busyTotal;
     const partial = busyPartial ? "\uFF08" + busyPartial + " \u4E2A\u90E8\u5206\u6210\u529F\uFF09" : "";
@@ -8985,41 +9092,64 @@ ${p.text}
     busyFailed = 0;
     busyPartial = 0;
   }
-  async function handleFiles(files) {
+  async function handleFiles(files, shareSignal) {
     const list = Array.from(files || []);
     if (list.length === 0) return;
     hintEl.style.display = "none";
     beginBusy(list);
-    const saved = [];
     try {
-      for (const file of list) {
-        const r = await processOne(file);
-        noteBusyResult(r);
-        if (r && !r.error) {
-          saved.push({ fileName: file.name, text: r.markdown });
-        }
+      if (shareSignal) {
+        const staged = await stageShare(list, shareSignal);
+        if (shareSignal.aborted) return;
+        for (const { file, result } of staged) commitResult(file, result);
+      } else {
+        for (const file of list) commitResult(file, await processOne(file));
       }
-      renderBatchSave(saved);
+      renderBatchSave();
     } finally {
-      endBusy();
+      if (!shareSignal?.aborted) endBusy();
     }
+  }
+  async function stageShare(list, signal) {
+    const staged = [];
+    const cancel = () => {
+      busyTotal -= list.length;
+      endBusy();
+    };
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      for (const item of list) {
+        const file = await readIncoming(item, signal);
+        signal.throwIfAborted();
+        const result = await convert(file, signal);
+        signal.throwIfAborted();
+        const display = result.meta.byoFailed ? file : { name: file.name, size: file.size };
+        staged.push({ file: display, result });
+        if (staged.length < list.length) setStatus("\u6B63\u5728\u5904\u7406 " + (list.length - staged.length) + " \u4E2A\u6587\u4EF6\u2026");
+      }
+      return staged;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      if (!signal.aborted && staged.length < list.length) busyTotal -= list.length;
+    }
+  }
+  function commitResult(file, result) {
+    renderResult(file, result, () => handleFiles([file]));
+    noteBusyResult(result);
   }
   async function processOne(file) {
     try {
-      const result = await convert(file);
-      renderResult(file, result, () => handleFiles([file]));
-      return result;
+      return await convert(file);
     } catch (e) {
-      const result = {
+      return {
         markdown: "",
         meta: { name: file.name || "\u672A\u547D\u540D\u6587\u4EF6", warnings: [] },
         error: "\u8F6C\u6362\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF")
       };
-      renderResult(file, result);
-      return result;
     }
   }
   initByo();
+  listenForShares(handleFiles);
   dropzone.addEventListener("click", () => fileInput.click());
   window.addEventListener("dragover", (e) => {
     e.preventDefault();

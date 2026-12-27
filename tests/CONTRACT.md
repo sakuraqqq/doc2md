@@ -779,6 +779,7 @@ Z6-11 冻结深夜天青 V 的 monochrome XML、五档前景 PNG 与两份启动
 
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
+| Z9 分享入口 | MainActivity 导出且为 singleTask。SEND、SEND_MULTIPLE 共用 DEFAULT 与 PDF、DOCX、XLSX、image/*、text/html 白名单。仅筛选 MIME，原生检查 content URI。删除动作或过滤器、错误 scheme、宽泛 MIME、取消导出均须失败。 | 静态文件与反例 | 见入口守卫 |
 | Z9-0 | A1 manifest：VIEW + DEFAULT + exported；MIME 三档（text/markdown / text/x-markdown / text/plain）；`*/*` + pathPattern（.md / .markdown 两种形态）；content scheme | 静态文件 + 纯函数 | ✅ 绿（2026-10-21 卡 059） |
 | Z9-1 | A1 负例：octet-stream 无 pathPattern / `*/*` 无 pathPattern / READ_·WRITE_·MANAGE_ 权限 / FileProvider ⇒ 纯函数必报 | 纯函数（改坏字符串） | ✅ 绿 |
 | Z9-2 | A5 权限面：`<uses-permission>` 仅 INTERNET、无 `<provider>` | 静态文件 | ✅ 绿 |
@@ -1415,3 +1416,9 @@ B145 在 `src/ui/notice.js` 的 `copyText()` 中抽出 `flashCopiedButton()`，�
 | 117-P2-c | 900 行超大单表分段续渲染：首段与各续段均呈现有效表格（表头完整、无带竖线纯文本、分段行数不超过首屏预算），续渲染后全部行顺序与内容完整。 |
 | 117-P2-d | 第 4 MB 边界恰在起始围栏行末尾，或围栏正文仅 1 字节触发闭合回退：退回行首后重新判定围栏状态，不追加孤立闭合围栏，不产生空 `<pre><code>` 或多余 `<code>`，截断结果总长不超 4 MB。 |
 | 117-P2-e | 500 行超长单表使用短横线分隔符 `| - | -- |` 或对齐分隔符 `| :--- | ---: |`：续段仍呈现有效表格（表头完整、无带竖线纯文本），续渲染后 500 行顺序与内容完整。 |
+
+### Android 分享接收
+
+- `ShareInboxTest` 覆盖 1 至 20 件的顺序、同批去重、重名与控制字符、SIZE 缺失或虚报、50 MiB 边界、读失败、替换慢任务、过期释放和启动清理。空批、超量和读取错误整批失败，清理只影响该批随机文件。
+- `tests/android-share.test.mjs` 在浏览器模拟原生插件，比较冷热启动分享与本地选择的 Markdown、附件名、类型和字节，以及除耗时外的元数据。检查同源读取、Worker、失败文案、重复事件、取消和旧结果晚到。
+- 系统面板、临时授权、实际 WebView 文件读取和第三方应用兼容性需另做设备验证。普通 text/plain 不声明目标。发送方使用 text/html 发送纯文字或使用通配 MIME 时，系统可能列出目标，接收层不能将其当作受支持的文件。

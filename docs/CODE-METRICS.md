@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-27T14:24:05.481Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-27T17:15:01.314Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：60；函数总数：1636；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：61；函数总数：1654；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1636 个，超限 0 个。
+重构后当前：函数 1654 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -35,7 +35,7 @@
 | src/ui/viewer.js | copyExternalOriginalNative | 237 | 10 | 10 |
 | src/xlsx.js | sigDigitsOf | 612 | 10 | 10 |
 | tools/verify-release-online.mjs | main | 58 | 10 | 10 |
-| src/app.js | consumePendingOpen | 207 | 10 | 9 |
+| src/app.js | consumePendingOpen | 236 | 10 | 9 |
 | src/history-store.js | normalizeRecord | 67 | 10 | 9 |
 | src/ocr-byo.js | localV4 | 82 | 10 | 9 |
 | src/ocr-byo.js | persistNative | 280 | 10 | 9 |
@@ -59,6 +59,7 @@
 | src/ui/tabs.js | swipeAxisFor | 383 | 9 | 10 |
 | src/xlsx.js | xlsxByLib | 973 | 9 | 10 |
 | tools/race-059.mjs | c3FirstDownload | 250 | 9 | 10 |
+| src/incoming.js | receive | 51 | 9 | 9 |
 | src/ocr-byo.js | writeNative | 142 | 9 | 9 |
 | src/ocr-byo.js | setPanelOpen | 199 | 9 | 9 |
 | src/pdf-layout.js | detectColumns | 32 | 9 | 9 |
@@ -67,8 +68,10 @@
 | src/ui/files.js | shareHistoryRecord | 421 | 9 | 9 |
 | tools/measure-xlsx-peak.mjs | main | 282 | 9 | 9 |
 | tools/privacy-gate.mjs | loadDenylist | 257 | 9 | 9 |
-| src/convert.js | isOcrHash | 205 | 9 | 8 |
-| src/convert.js | runConverter | 247 | 9 | 8 |
+| src/convert.js | convert | 126 | 9 | 8 |
+| src/convert.js | isOcrHash | 220 | 9 | 8 |
+| src/convert.js | runConverter | 262 | 9 | 8 |
+| src/incoming.js | readIncoming | 13 | 9 | 8 |
 | src/markdown-preview.js | mountPreview | 555 | 9 | 8 |
 | src/ocr-byo.js | byoEndpoint | 99 | 9 | 8 |
 | src/ui/files.js | wireSearchPage | 386 | 9 | 8 |
@@ -88,6 +91,7 @@
 | tools/privacy-gate.mjs | loadAllowlist | 230 | 8 | 12 |
 | src/docx.js | docxParseForMd | 250 | 8 | 11 |
 | src/ui/results.js | buildRowMenuItems | 327 | 8 | 11 |
+| src/app.js | handleFiles | 67 | 8 | 10 |
 | src/html2md.js | joinFrags | 12 | 8 | 10 |
 | src/ui/save.js | saveZipNative | 165 | 8 | 10 |
 | tools/baseline-check.mjs | checkContract | 186 | 8 | 10 |
@@ -106,7 +110,6 @@
 | src/xlsx.js | textPuller | 345 | 8 | 8 |
 | tools/apk-version-check.mjs | runCli | 205 | 8 | 8 |
 | tools/audit-delivery.mjs | main | 232 | 8 | 8 |
-| src/convert.js | convert | 115 | 8 | 7 |
 | src/history-store.js | relTime | 140 | 8 | 7 |
 | src/history-store.js | buildRecord | 358 | 8 | 7 |
 | src/history-store.js | checkNative | 476 | 8 | 7 |
@@ -162,9 +165,9 @@
 | tools/metrics.mjs | renderReport | 413 | 7 | 7 |
 | tools/privacy-gate.mjs | loadLegacyBaseline | 314 | 7 | 7 |
 | tools/race-060.mjs | suiteSeed | 159 | 7 | 7 |
-| src/app.js | listenForAndroidBack | 176 | 7 | 6 |
+| src/app.js | listenForAndroidBack | 205 | 7 | 6 |
 | src/convert.js | ocrOnce | 57 | 7 | 6 |
-| src/convert.js | unsupportedError | 182 | 7 | 6 |
+| src/convert.js | unsupportedError | 197 | 7 | 6 |
 | src/docx.js | ommlParts | 79 | 7 | 6 |
 | src/docx.js | placeFloat | 147 | 7 | 6 |
 | src/history-store.js | fmtSize | 158 | 7 | 6 |
@@ -207,7 +210,7 @@
 | tools/metrics.mjs | testB103Refresh | 609 | 7 | 6 |
 | tools/race-059.mjs | adbCandidates | 39 | 7 | 6 |
 | src/xlsx.js | scanSheetRowsStream | 392 | 6 | 13 |
-| src/convert.js | countOcrHashes | 221 | 6 | 11 |
+| src/convert.js | countOcrHashes | 236 | 6 | 11 |
 | src/html2md.js | liToLines | 248 | 6 | 11 |
 | src/html2md.js | blockChildToLines | 211 | 6 | 10 |
 | src/pdf.js | linesToMarkdown | 243 | 6 | 10 |
@@ -228,6 +231,7 @@
 | src/ui/results.js | toggleAllVisible | 158 | 6 | 8 |
 | src/xlsx.js | xlsxDegradeWarnings | 955 | 6 | 8 |
 | tools/audit-delivery.mjs | judged | 186 | 6 | 8 |
+| src/app.js | stageShare | 87 | 6 | 7 |
 | src/history-store.js | __setBackend | 272 | 6 | 7 |
 | src/markdown-preview.js | collectRefDefinitions | 348 | 6 | 7 |
 | src/ocr-byo.js | requestVision | 475 | 6 | 7 |
@@ -239,8 +243,7 @@
 | tools/apk-version-check.mjs | runMonotonicCli | 181 | 6 | 7 |
 | tools/baseline-check.mjs | compareDeliveryEntry | 266 | 6 | 7 |
 | tools/metrics.mjs | runSelftest | 621 | 6 | 7 |
-| src/app.js | handleFiles | 65 | 6 | 6 |
-| src/convert.js | runOrExplain | 146 | 6 | 6 |
+| src/convert.js | runOrExplain | 161 | 6 | 6 |
 | src/docx.js | docxInjectLatex | 284 | 6 | 6 |
 | src/markdown-preview.js | lineStartBefore | 399 | 6 | 6 |
 | src/ocr-byo.js | persist | 303 | 6 | 6 |
@@ -259,8 +262,10 @@
 | tools/ci-step-guard-check.mjs | checkSteps | 113 | 6 | 6 |
 | tools/gen-icons.mjs | onTextLine | 67 | 6 | 6 |
 | tools/privacy-gate.mjs | patchLineKind | 451 | 6 | 6 |
-| src/app.js | nativeOpenPlugin | 201 | 6 | 5 |
+| src/app.js | endBusy | 43 | 6 | 5 |
+| src/app.js | nativeOpenPlugin | 230 | 6 | 5 |
 | src/convert.js | ocrWarnings | 81 | 6 | 5 |
+| src/convert.js | validateShared | 118 | 6 | 5 |
 | src/docx.js | isRightFloat | 129 | 6 | 5 |
 | src/docx.js | dstrikeAttrPlan | 216 | 6 | 5 |
 | src/history-store.js | safeParse | 79 | 6 | 5 |
@@ -360,8 +365,8 @@
 | tools/privacy-gate.mjs | applyLegacyBaseline | 329 | 5 | 6 |
 | tools/privacy-gate.mjs | scanPatch | 498 | 5 | 6 |
 | tools/privacy-gate.mjs | reportSelfHits | 637 | 5 | 6 |
-| src/app.js | processOne | 86 | 5 | 5 |
-| src/app.js | safeHandleFiles | 112 | 5 | 5 |
+| src/app.js | processOne | 118 | 5 | 5 |
+| src/app.js | safeHandleFiles | 141 | 5 | 5 |
 | src/convert.js | tesseractConvert | 39 | 5 | 5 |
 | src/docx-archive.js | repack | 50 | 5 | 5 |
 | src/markdown-preview.js | findSegmentEnd | 333 | 5 | 5 |
@@ -382,10 +387,9 @@
 | tools/guard-selftest.mjs | ghaToNum | 385 | 5 | 5 |
 | tools/guard-selftest.mjs | lookupGhaPath | 395 | 5 | 5 |
 | tools/race-059.mjs | raceSuite | 215 | 5 | 5 |
-| src/app.js | endBusy | 42 | 5 | 4 |
-| src/convert.js | textConvert | 93 | 5 | 4 |
-| src/convert.js | xlsxPreflight | 135 | 5 | 4 |
-| src/convert.js | conversionWarnings | 238 | 5 | 4 |
+| src/convert.js | textConvert | 97 | 5 | 4 |
+| src/convert.js | xlsxPreflight | 150 | 5 | 4 |
+| src/convert.js | conversionWarnings | 253 | 5 | 4 |
 | src/docx-archive.js | docxImageElement | 26 | 5 | 4 |
 | src/docx.js | ommlDelim | 62 | 5 | 4 |
 | src/docx.js | runContent | 140 | 5 | 4 |
@@ -490,12 +494,13 @@
 | tools/measure-xlsx-peak.mjs | mirrorDir | 76 | 4 | 5 |
 | tools/metrics.mjs | childNodes | 45 | 4 | 5 |
 | tools/metrics.mjs | walkFiles | 59 | 4 | 5 |
-| src/app.js | noteBusyResult | 30 | 4 | 4 |
-| src/convert.js | readAndSniff | 158 | 4 | 4 |
+| src/app.js | noteBusyResult | 31 | 4 | 4 |
+| src/convert.js | readAndSniff | 173 | 4 | 4 |
 | src/docx.js | floatStyle | 121 | 4 | 4 |
 | src/history-store.js | collectRecords | 88 | 4 | 4 |
 | src/html2md.js | collectFrags | 24 | 4 | 4 |
 | src/html2md.js | (anonymous) | 25 | 4 | 4 |
+| src/incoming.js | pull | 86 | 4 | 4 |
 | src/markdown-preview.js | dropMediaContainers | 125 | 4 | 4 |
 | src/markdown-preview.js | fenceStateAt | 380 | 4 | 4 |
 | src/ocr.js | (anonymous) | 37 | 4 | 4 |
@@ -519,11 +524,11 @@
 | tools/race-059.mjs | assertClip | 178 | 4 | 4 |
 | tools/race-059.mjs | tapTAP | 303 | 4 | 4 |
 | tools/race-060.mjs | emitTap | 212 | 4 | 4 |
-| src/app.js | (anonymous) | 118 | 4 | 3 |
+| src/app.js | (anonymous) | 147 | 4 | 3 |
 | src/bline.js | (anonymous) | 2 | 4 | 3 |
 | src/convert.js | imageConvert | 24 | 4 | 3 |
-| src/convert.js | done | 121 | 4 | 3 |
-| src/convert.js | withTruncationNotice | 194 | 4 | 3 |
+| src/convert.js | done | 132 | 4 | 3 |
+| src/convert.js | withTruncationNotice | 209 | 4 | 3 |
 | src/docx-archive.js | extForContentType | 8 | 4 | 3 |
 | src/docx-archive.js | unpackDocx | 39 | 4 | 3 |
 | src/docx-archive.js | docxToHtml | 62 | 4 | 3 |
@@ -654,6 +659,7 @@
 | src/docx.js | ommlChild | 37 | 3 | 3 |
 | src/history-store.js | evictIndex | 125 | 3 | 3 |
 | src/html2md.js | fragFor | 104 | 3 | 3 |
+| src/incoming.js | release | 70 | 3 | 3 |
 | src/markdown-preview.js | stripResourceAttrs | 134 | 3 | 3 |
 | src/markdown-preview.js | keepCheckboxInputsOnly | 155 | 3 | 3 |
 | src/pdf-layout.js | (anonymous) | 48 | 3 | 3 |
@@ -665,6 +671,7 @@
 | src/ui/files.js | paintSearchSummary | 328 | 3 | 3 |
 | src/ui/results.js | setRowSelected | 148 | 3 | 3 |
 | src/ui/results.js | copyResultError | 257 | 3 | 3 |
+| src/ui/shell.js | returnToConversion | 31 | 3 | 3 |
 | src/ui/theme.js | paintThemeButtons | 52 | 3 | 3 |
 | src/xlsx.js | checkTail | 308 | 3 | 3 |
 | src/xlsx.js | parseXfIds | 575 | 3 | 3 |
@@ -675,10 +682,10 @@
 | tools/gen-icons.mjs | pngRGBA | 77 | 3 | 3 |
 | tools/race-059.mjs | waitForLog | 105 | 3 | 3 |
 | tools/race-059.mjs | clearRaceVerified | 142 | 3 | 3 |
-| src/app.js | (anonymous) | 115 | 3 | 2 |
-| src/app.js | onBack | 183 | 3 | 2 |
+| src/app.js | (anonymous) | 144 | 3 | 2 |
+| src/app.js | onBack | 212 | 3 | 2 |
 | src/convert.js | cjkLatin | 64 | 3 | 2 |
-| src/convert.js | guardError | 168 | 3 | 2 |
+| src/convert.js | guardError | 183 | 3 | 2 |
 | src/docx-archive.js | docxSafeBase | 14 | 3 | 2 |
 | src/docx-archive.js | ownedBuffer | 20 | 3 | 2 |
 | src/docx.js | docxAltFromName | 21 | 3 | 2 |
@@ -701,6 +708,9 @@
 | src/html2md.js | quoteElToMd | 275 | 3 | 2 |
 | src/html2md.js | (anonymous) | 278 | 3 | 2 |
 | src/html2md.js | htmlToMarkdown | 332 | 3 | 2 |
+| src/incoming.js | validCount | 26 | 3 | 2 |
+| src/incoming.js | advance | 42 | 3 | 2 |
+| src/incoming.js | listenForShares | 97 | 3 | 2 |
 | src/markdown-preview.js | paddingOf | 57 | 3 | 2 |
 | src/markdown-preview.js | placeholderText | 78 | 3 | 2 |
 | src/markdown-preview.js | (anonymous) | 172 | 3 | 2 |
@@ -757,7 +767,7 @@
 | src/ui/ripple.js | beginRippleHost | 7 | 3 | 2 |
 | src/ui/ripple.js | endRippleHost | 14 | 3 | 2 |
 | src/ui/save.js | embedImagesIntoMd | 298 | 3 | 2 |
-| src/ui/shell.js | initShell | 45 | 3 | 2 |
+| src/ui/shell.js | initShell | 48 | 3 | 2 |
 | src/ui/tabs.js | onEnd | 29 | 3 | 2 |
 | src/ui/tabs.js | prepareMarkerTransition | 41 | 3 | 2 |
 | src/ui/tabs.js | afterTabChange | 192 | 3 | 2 |
@@ -841,16 +851,16 @@
 | tools/race-060.mjs | (anonymous) | 138 | 3 | 2 |
 | tools/race-060.mjs | (anonymous) | 231 | 3 | 2 |
 | tools/verify-release-online.mjs | fetchRaw | 46 | 3 | 2 |
-| src/app.js | (anonymous) | 106 | 2 | 1 |
-| src/app.js | (anonymous) | 192 | 2 | 1 |
-| src/app.js | (anonymous) | 218 | 2 | 1 |
+| src/app.js | (anonymous) | 135 | 2 | 1 |
+| src/app.js | (anonymous) | 221 | 2 | 1 |
+| src/app.js | (anonymous) | 247 | 2 | 1 |
 | src/bline.js | (anonymous) | 3 | 2 | 1 |
 | src/bline.js | fetchTxt | 3 | 2 | 1 |
 | src/bline.js | pdfWorkerUrl | 11 | 2 | 1 |
 | src/bline.js | tessWorkerUrl | 17 | 2 | 1 |
 | src/cjk.js | collapseCjkSpaces | 15 | 2 | 1 |
 | src/convert.js | ocrScore | 71 | 2 | 1 |
-| src/convert.js | (anonymous) | 195 | 2 | 1 |
+| src/convert.js | (anonymous) | 210 | 2 | 1 |
 | src/docx-archive.js | (anonymous) | 69 | 2 | 1 |
 | src/docx.js | docxCollapseWs | 16 | 2 | 1 |
 | src/docx.js | ommlChildren | 41 | 2 | 1 |
@@ -887,6 +897,8 @@
 | src/html2md.js | tableToMd | 316 | 2 | 1 |
 | src/html2md.js | isPreBlock | 324 | 2 | 1 |
 | src/html2md.js | (anonymous) | 337 | 2 | 1 |
+| src/incoming.js | receiveError | 30 | 2 | 1 |
+| src/incoming.js | cancel | 78 | 2 | 1 |
 | src/integrity.js | integrityOf | 20 | 2 | 1 |
 | src/markdown-preview.js | globalApi | 45 | 2 | 1 |
 | src/markdown-preview.js | dataUriBytes | 63 | 2 | 1 |
@@ -978,8 +990,8 @@
 | src/ui/save.js | (anonymous) | 299 | 2 | 1 |
 | src/ui/shell.js | (anonymous) | 20 | 2 | 1 |
 | src/ui/shell.js | back | 24 | 2 | 1 |
-| src/ui/shell.js | paintSaveLocation | 31 | 2 | 1 |
-| src/ui/shell.js | initHapticSwitch | 35 | 2 | 1 |
+| src/ui/shell.js | paintSaveLocation | 34 | 2 | 1 |
+| src/ui/shell.js | initHapticSwitch | 38 | 2 | 1 |
 | src/ui/tabs.js | panelOf | 10 | 2 | 1 |
 | src/ui/tabs.js | clearMarkerSettling | 15 | 2 | 1 |
 | src/ui/tabs.js | clearPanelOverride | 64 | 2 | 1 |
@@ -1074,22 +1086,25 @@
 | tools/race-060.mjs | suiteRestart | 174 | 2 | 1 |
 | tools/race-060.mjs | suiteMatrix | 187 | 2 | 1 |
 | tools/verify-release-online.mjs | readExpectFromReleaseMd | 37 | 2 | 1 |
-| src/app.js | beginBusy | 23 | 1 | 0 |
-| src/app.js | (anonymous) | 89 | 1 | 0 |
-| src/app.js | (anonymous) | 104 | 1 | 0 |
-| src/app.js | (anonymous) | 110 | 1 | 0 |
-| src/app.js | (anonymous) | 124 | 1 | 0 |
-| src/app.js | embedMaxBytes | 143 | 1 | 0 |
-| src/app.js | embedMaxBytes | 144 | 1 | 0 |
-| src/app.js | (anonymous) | 186 | 1 | 0 |
-| src/app.js | (anonymous) | 197 | 1 | 0 |
-| src/app.js | (anonymous) | 228 | 1 | 0 |
-| src/app.js | (anonymous) | 234 | 1 | 0 |
-| src/app.js | (anonymous) | 235 | 1 | 0 |
+| src/app.js | beginBusy | 24 | 1 | 0 |
+| src/app.js | cancel | 89 | 1 | 0 |
+| src/app.js | commitResult | 112 | 1 | 0 |
+| src/app.js | (anonymous) | 113 | 1 | 0 |
+| src/app.js | (anonymous) | 133 | 1 | 0 |
+| src/app.js | (anonymous) | 139 | 1 | 0 |
+| src/app.js | (anonymous) | 153 | 1 | 0 |
+| src/app.js | embedMaxBytes | 172 | 1 | 0 |
+| src/app.js | embedMaxBytes | 173 | 1 | 0 |
+| src/app.js | (anonymous) | 215 | 1 | 0 |
+| src/app.js | (anonymous) | 226 | 1 | 0 |
+| src/app.js | (anonymous) | 257 | 1 | 0 |
+| src/app.js | (anonymous) | 263 | 1 | 0 |
+| src/app.js | (anonymous) | 264 | 1 | 0 |
 | src/convert.js | poorOcr | 77 | 1 | 0 |
-| src/convert.js | (anonymous) | 213 | 1 | 0 |
-| src/convert.js | (anonymous) | 224 | 1 | 0 |
-| src/convert.js | (anonymous) | 226 | 1 | 0 |
+| src/convert.js | hasHtmlMarkup | 93 | 1 | 0 |
+| src/convert.js | (anonymous) | 228 | 1 | 0 |
+| src/convert.js | (anonymous) | 239 | 1 | 0 |
+| src/convert.js | (anonymous) | 241 | 1 | 0 |
 | src/docx-archive.js | (anonymous) | 53 | 1 | 0 |
 | src/docx-archive.js | (anonymous) | 66 | 1 | 0 |
 | src/docx.js | ommlFracTex | 44 | 1 | 0 |
@@ -1178,6 +1193,9 @@
 | src/html2md.js | (anonymous) | 320 | 1 | 0 |
 | src/html2md.js | (anonymous) | 320 | 1 | 0 |
 | src/html2md.js | (anonymous) | 334 | 1 | 0 |
+| src/incoming.js | constructor | 35 | 1 | 0 |
+| src/incoming.js | (anonymous) | 102 | 1 | 0 |
+| src/incoming.js | (anonymous) | 104 | 1 | 0 |
 | src/integrity.js | (anonymous) | 31 | 1 | 0 |
 | src/markdown-preview.js | markedApi | 49 | 1 | 0 |
 | src/markdown-preview.js | purifyApi | 53 | 1 | 0 |
@@ -1385,10 +1403,10 @@
 | src/ui/shell.js | (anonymous) | 22 | 1 | 0 |
 | src/ui/shell.js | (anonymous) | 22 | 1 | 0 |
 | src/ui/shell.js | (anonymous) | 25 | 1 | 0 |
-| src/ui/shell.js | (anonymous) | 39 | 1 | 0 |
-| src/ui/shell.js | (anonymous) | 57 | 1 | 0 |
+| src/ui/shell.js | (anonymous) | 42 | 1 | 0 |
 | src/ui/shell.js | (anonymous) | 60 | 1 | 0 |
-| src/ui/shell.js | (anonymous) | 61 | 1 | 0 |
+| src/ui/shell.js | (anonymous) | 63 | 1 | 0 |
+| src/ui/shell.js | (anonymous) | 64 | 1 | 0 |
 | src/ui/tabs.js | tabButtons | 7 | 1 | 0 |
 | src/ui/tabs.js | (anonymous) | 36 | 1 | 0 |
 | src/ui/tabs.js | (anonymous) | 60 | 1 | 0 |

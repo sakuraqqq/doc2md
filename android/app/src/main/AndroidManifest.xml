@@ -43,6 +43,29 @@
                 <data android:scheme="content" android:mimeType="*/*" android:pathPattern=".*\..*\.markdown" />
             </intent-filter>
 
+            <!-- 微信等“用其他应用打开”走 ACTION_VIEW；只收 content 白名单，原生逐项校验后进入本地转换。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/pdf" />
+                <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:scheme="content" android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:scheme="content" android:mimeType="image/*" />
+                <data android:scheme="content" android:mimeType="text/html" />
+            </intent-filter>
+
+            <!-- 分享流位于 EXTRA_STREAM，通常没有 data。限定 scheme 会漏配，接收时逐件检查 content URI。 -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="text/html" />
+            </intent-filter>
+
         </activity>
 
         <!-- 卡 013 / A1：FileProvider 的 <provider> 已**删除**（连同 res/xml/file_paths.xml）。

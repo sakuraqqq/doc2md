@@ -1,5 +1,6 @@
 package io.github.sakuraqqq.doc2md;
 
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.Log;
@@ -21,7 +22,24 @@ public class MainActivity extends BridgeActivity {
         SplashScreen.installSplashScreen(this);
         EdgeToEdge.enable(this);
         registerPlugin(Doc2mdNativePlugin.class);
+        // BridgeActivity.load 会在桥就绪时转发启动 Intent。恢复任务时不能重放已消费的分享。
+        Intent launch = getIntent();
+        if (ShareIntent.isIncoming(launch, getContentResolver()) && (savedInstanceState != null
+                || (launch.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0)) {
+            setIntent(new Intent(Intent.ACTION_MAIN));
+        }
         super.onCreate(savedInstanceState);
+    }
+
+    private boolean forwarded;
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        // 同一 Intent 对象只转交一次。用户稍后重新分享同一 URI 会得到新的 Intent。
+        if (forwarded && intent == getIntent() && ShareIntent.isIncoming(intent, getContentResolver())) return;
+        forwarded = true;
+        setIntent(intent);
+        super.onNewIntent(intent);
     }
 
     // manifest 的 configChanges 包含 uiMode，切换深浅色时由这里通知网页，无需重建 Activity。

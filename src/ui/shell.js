@@ -28,6 +28,9 @@ export function back() {
   close();
   return 'handled';
 }
+export function returnToConversion() {
+  for (const [isOpen, close] of BACK_LAYERS) if (isOpen()) close();
+}
 function paintSaveLocation() {
   const el = document.getElementById('saveLocationVal');
   if (el) el.textContent = DOWNLOAD_DIR_PATH;

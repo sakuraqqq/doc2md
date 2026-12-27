@@ -90,12 +90,14 @@ function ocrWarnings(text, conf) {
   return list;
 }
 
+function hasHtmlMarkup(text) {
+  return /<(!doctype|html|body|div|p|h[1-6]|table|ul|ol|section|article)\b/i.test(text.slice(0, 2000));
+}
+
 async function textConvert(file, buf) {
   const text = decodeText(buf);
   const name = (file.name || '').toLowerCase();
-  const probe = text.slice(0, 2000);
-  const looksHtml = name.endsWith('.html') || name.endsWith('.htm') ||
-    /<(!doctype|html|body|div|p|h[1-6]|table|ul|ol|section|article)\b/i.test(probe);
+  const looksHtml = name.endsWith('.html') || name.endsWith('.htm') || hasHtmlMarkup(text);
   if (looksHtml) {
     const warnings = [];
     const issues = [];
@@ -112,7 +114,16 @@ export const registry = {
   text: textConvert,
 };
 
-export async function convert(file) {
+// 分享文件沿用同一次嗅探。仅凭后缀不能把纯文本送入 HTML 转换器。
+function validateShared(file, read) {
+  if (read.error) throw new Error('read');
+  if (read.type === 'image') return new File([file], file.name, { type: 'image/' + read.detail });
+  if (['pdf', 'docx', 'xlsx'].includes(read.type)) return file;
+  if (read.type === 'text' && hasHtmlMarkup(decodeText(read.buf))) return file;
+  throw new Error('invalid');
+}
+
+export async function convert(file, shareSignal) {
   const t0 = performance.now();
   const meta = {
     name: file.name || '未命名文件', size: file.size,
@@ -122,6 +133,10 @@ export async function convert(file) {
   const guard = guardError(file);
   if (guard) return done({ error: guard });
   const read = await readAndSniff(file);
+  if (shareSignal) {
+    shareSignal.throwIfAborted();
+    file = validateShared(file, read);
+  }
   if (read.error) return done({ error: read.error });
   meta.type = read.type;
   if (read.ole2Subtype) meta.ole2Subtype = read.ole2Subtype;
@@ -159,7 +174,7 @@ async function readAndSniff(file) {
   try {
     const buf = new Uint8Array(await file.arrayBuffer());
     const s = await sniff(buf);
-    return { buf, type: s.type, ole2Subtype: s.ole2Subtype };
+    return { buf, ...s };
   } catch (e) {
     return { error: '读取文件失败：' + (e && e.message ? e.message : '未知错误') };
   }
