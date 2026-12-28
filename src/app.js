@@ -258,9 +258,26 @@ if (openPlugin) {
   }
 }
 
+// 首次升级时旧 worker 仍可能接管导航。只复用它缓存的当前应用响应，不能序列化含用户输入的页面。
+async function syncLegacyEntry(script) {
+  const legacy = 'doc2md-sw-v6-atomic';
+  const scope = new URL('./', navigator.serviceWorker.controller.scriptURL);
+  const index = new URL('index.html', scope);
+  const entry = location.pathname === scope.pathname || location.pathname === index.pathname;
+  if (!entry || !await caches.has(legacy)) return;
+  const cache = await caches.open(legacy);
+  const response = await cache.match(location.href);
+  if (!response?.ok || response.redirected) return;
+  const html = await response.clone().text();
+  if (!html.replace(/\r\n?/g, '\n').includes(script.textContent)) return;
+  await Promise.all([cache.put(index.href, response.clone()), cache.put(scope.href, response)]);
+}
+
 // file:// 下跳过注册。注册失败不影响当前页面使用。
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  const script = document.currentScript;
   window.addEventListener('load', () => {
+    if (script && navigator.serviceWorker.controller) syncLegacyEntry(script).catch(() => {});
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   });
 }

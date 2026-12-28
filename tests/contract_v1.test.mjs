@@ -1622,8 +1622,11 @@ for (const { name, previous, failure } of [
     const calls = [];
     const errors = [];
     const sw = fs.readFileSync(nodePath.join(ROOT, 'sw.js'), 'utf8');
+    const scope = 'https://example.com/app/';
     const precache = Array.from(runInNewContext(sw + '\nPRECACHE;', {
+      Request, URL,
       self: {
+        registration: { scope },
         addEventListener: (event, callback) => handlers.set(event, callback),
         skipWaiting: () => { calls.push('skipWaiting'); },
         clients: { claim: () => { calls.push('claim'); } },
@@ -1634,7 +1637,12 @@ for (const { name, previous, failure } of [
           if (!cacheStore.has(key)) cacheStore.set(key, new Map());
           const entries = cacheStore.get(key);
           return {
-            add: async (url) => {
+            add: async (request) => {
+              const url = typeof request === 'string' ? request : './' + request.url.slice(scope.length);
+              if (url === './' || url === './index.html') {
+                assert.equal(request.cache, 'reload', '升级时不能复用 HTTP 缓存中的旧页面');
+                assert.equal(request.url, new URL(url, scope).href);
+              }
               if (url === target && failure) throw failure;
               entries.set(url, '新版本资源');
             },

@@ -44,14 +44,16 @@ async function site(t, legacy) {
     if (!req.url.startsWith('/app/')) { res.writeHead(404); return res.end(); }
     const path = new URL(req.url, files.base).pathname.slice('/app'.length);
     res.setHeader('Cache-Control', 'no-store');
-    if (legacy && path === '/sw.js') {
+    if (legacy && !state.upgrade && path === '/sw.js') {
       res.setHeader('Content-Type', 'text/javascript');
       return res.end(legacyWorker);
     }
     if (state.old && ['/', '/index.html'].includes(path)) {
+      if (state.fresh) res.setHeader('Cache-Control', 'public, max-age=3600');
       res.setHeader('Content-Type', 'text/html');
       return res.end('<title>old</title><script>navigator.serviceWorker.register("./sw.js")</script>');
     }
+    if (path === '/langs/eng.traineddata') return res.end('offline language');
     if (path === '/other.html' || req.url.endsWith('?error')) {
       res.setHeader('Content-Type', 'text/html');
       res.statusCode = path === '/other.html' ? 200 : 500;
@@ -85,6 +87,35 @@ async function checkOffline(page, url) {
   assert.ok(readFileSync(await file.path(), 'utf8') === '本地识别结果', '下载内容必须是本地识别结果');
 }
 
+test('新 worker 安装时刷新仍在 HTTP 缓存中的旧首页，保留同版离线语言包', async t => {
+  const browser = await launchBrowser(chromium);
+  t.after(() => browser.close());
+  const { state, root } = await site(t, true);
+  state.fresh = true;
+  const page = await browser.newPage({ serviceWorkers: 'allow' });
+  page.setDefaultTimeout(10000);
+  await page.goto(root + 'index.html');
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const before = await page.evaluate(async () => {
+    await fetch('./langs/eng.traineddata');
+    return (await caches.match('./langs/eng.traineddata')).text();
+  });
+  assert.equal(before, 'offline language');
+  state.old = false;
+  state.upgrade = true;
+  await page.evaluate(async () => {
+    const sw = navigator.serviceWorker;
+    const registration = await sw.ready;
+    window.oldController = sw.controller;
+    await registration.update();
+  });
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== window.oldController);
+  state.offline = true;
+  await page.goto(root);
+  assert.ok(await page.evaluate(() => !!window.__doc2md), '安装时复用了旧首页');
+  assert.equal(await page.evaluate(async () => (await fetch('./langs/eng.traineddata')).text()), before);
+});
+
 for (const legacy of [true, false]) {
   test('PWA 在线更新后离线启动保留回显防护 · ' + (legacy ? '旧 worker 尚未替换' : '当前 worker'), async t => {
     const browser = await launchBrowser(chromium);
@@ -117,8 +148,11 @@ for (const legacy of [true, false]) {
       const cached = await page.evaluate(async () => {
         const until = performance.now() + 3000;
         do {
-          const response = await caches.match('./index.html');
-          if (response && (await response.text()).includes('__doc2md')) return true;
+          const pages = await Promise.all(['./', './index.html'].map(async path => {
+            const response = await caches.match(path);
+            return response && response.text();
+          }));
+          if (pages[0]?.includes('__doc2md') && pages[0] === pages[1]) return true;
           await new Promise(resolve => setTimeout(resolve, 50));
         } while (performance.now() < until);
         return false;
@@ -131,7 +165,7 @@ for (const legacy of [true, false]) {
       await checkOffline(page, root);
       await checkOffline(page, root + 'index.html');
       await checkOffline(page, root + '?offline');
-      assert.ok(cached, '成功导航未更新离线入口');
+      assert.ok(cached, '两个离线入口必须更新为相同的页面');
       assert.equal(confirmations, 3);
       assert.deepEqual(posts.splice(0), [true, true, true]);
       await page.close();

@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-27T18:38:08.740Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-28T06:27:10.702Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：61；函数总数：1663；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：61；函数总数：1665；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1663 个，超限 0 个。
+重构后当前：函数 1665 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -167,6 +167,7 @@
 | tools/privacy-gate.mjs | loadLegacyBaseline | 314 | 7 | 7 |
 | tools/race-060.mjs | suiteSeed | 159 | 7 | 7 |
 | src/app.js | listenForAndroidBack | 205 | 7 | 6 |
+| src/app.js | syncLegacyEntry | 262 | 7 | 6 |
 | src/convert.js | ocrOnce | 57 | 7 | 6 |
 | src/convert.js | unsupportedError | 197 | 7 | 6 |
 | src/docx.js | ommlParts | 79 | 7 | 6 |
@@ -688,6 +689,7 @@
 | tools/race-059.mjs | clearRaceVerified | 142 | 3 | 3 |
 | src/app.js | (anonymous) | 144 | 3 | 2 |
 | src/app.js | onBack | 212 | 3 | 2 |
+| src/app.js | (anonymous) | 279 | 3 | 2 |
 | src/convert.js | cjkLatin | 64 | 3 | 2 |
 | src/convert.js | guardError | 183 | 3 | 2 |
 | src/docx-archive.js | docxSafeBase | 14 | 3 | 2 |
@@ -1106,8 +1108,8 @@
 | src/app.js | (anonymous) | 215 | 1 | 0 |
 | src/app.js | (anonymous) | 226 | 1 | 0 |
 | src/app.js | (anonymous) | 257 | 1 | 0 |
-| src/app.js | (anonymous) | 263 | 1 | 0 |
-| src/app.js | (anonymous) | 264 | 1 | 0 |
+| src/app.js | (anonymous) | 280 | 1 | 0 |
+| src/app.js | (anonymous) | 281 | 1 | 0 |
 | src/convert.js | poorOcr | 77 | 1 | 0 |
 | src/convert.js | hasHtmlMarkup | 93 | 1 | 0 |
 | src/convert.js | (anonymous) | 228 | 1 | 0 |
