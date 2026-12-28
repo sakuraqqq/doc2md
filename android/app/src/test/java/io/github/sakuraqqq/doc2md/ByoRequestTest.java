@@ -144,6 +144,26 @@ public class ByoRequestTest {
         assertThrows(Exception.class, () -> request.send("{}"));
     }
 
+    @Test public void storedCredentialsUseJavascriptWhitespaceButRejectRawLineBreaks() throws Exception {
+        String pad = "\t\u000b\f \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007"
+            + "\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+        String secret = UUID.randomUUID().toString();
+        for (String value : new String[] { "", secret, "\u001c" + secret + "\u0085" }) {
+            HttpURLConnection mock = new HttpURLConnection(new URL("https://example.com" + PATH)) {
+                @Override public void disconnect() {}
+                @Override public void connect() { fail(); }
+                @Override public boolean usingProxy() { return false; }
+            };
+            ByoRequest req = new ByoRequest(mock);
+            req.prepare(pad + value + pad);
+            if (value.isEmpty()) assertNull(mock.getRequestProperty("Authorization"));
+            else assertTrue(("Bearer " + value).equals(mock.getRequestProperty("Authorization")));
+            for (String raw : new String[] { "\r" + secret, secret + "\n", secret + "\r\n" + secret }) {
+                assertThrows(IllegalArgumentException.class, () -> req.prepare(raw));
+            }
+        }
+    }
+
     @Test public void echoedCredentialsCannotBecomeMarkdown() {
         String secret = UUID.randomUUID().toString();
         assertThrows(IllegalStateException.class, () -> ByoRequest.checkContent("Bearer " + secret, secret));

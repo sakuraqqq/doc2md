@@ -33,9 +33,16 @@ final class ByoBridge {
         return raw == null ? null : new JSONObject(raw);
     }
 
+    private static boolean misplaced(JSONObject input, String key) throws JSONException {
+        // 短串常见于域名和版本路径，只对长于掩码尾部的密钥作地址子串检查。
+        return !key.isEmpty() && (key.equals(input.getString("model"))
+            || (key.length() > 4 && input.getString("base").contains(key)));
+    }
+
     private static JSObject view(JSONObject record) throws JSONException {
         if (record == null) return new JSObject().put("config", JSONObject.NULL);
-        String key = record.getString("key");
+        String key = ByoRequest.effectiveKey(record.getString("key"));
+        if (misplaced(record, key)) throw new IllegalArgumentException();
         String hint = key.isEmpty() ? "" : "••••" + (key.length() > 4 ? key.substring(key.length() - 4) : "");
         JSObject config = new JSObject()
             .put("base", record.getString("base"))
@@ -49,7 +56,15 @@ final class ByoBridge {
     void read(Context context, PluginCall call) {
         synchronized (LOCK) {
             try {
-                call.resolve(view(load(vault(context))));
+                JSONObject record = load(vault(context));
+                if (call.getData().has("base")) {
+                    // 保存前只答复是否误贴，不能把存量密钥交给页面做比较。
+                    checkVersion(call, record);
+                    String key = ByoRequest.effectiveKey(record.getString("key"));
+                    call.resolve(new JSObject().put("misplaced", misplaced(call.getData(), key)));
+                } else {
+                    call.resolve(view(record));
+                }
             } catch (Exception ignored) {
                 call.reject("Configuration unavailable");
             }
@@ -72,7 +87,8 @@ final class ByoBridge {
             ByoRequest.checkTarget(old.getString("endpoint"), target);
             key = old.getString("key");
         }
-        if (key.contains("\r") || key.contains("\n")) throw new IllegalArgumentException();
+        key = ByoRequest.effectiveKey(key);
+        if (misplaced(input, key)) throw new IllegalArgumentException();
         return new JSONObject()
             .put("endpoint", target)
             .put("base", input.getString("base"))
@@ -122,8 +138,7 @@ final class ByoBridge {
                 if (ACTIVE.containsKey(id) || network.isShutdown()) throw new IllegalStateException();
                 URL url = ByoRequest.endpoint(target);
                 ByoRequest req = new ByoRequest((HttpURLConnection) url.openConnection());
-                String key = record.getString("key");
-                req.prepare(key);
+                String key = req.prepare(record.getString("key"));
                 String body = call.getData().getJSONObject("data").toString();
                 ACTIVE.put(id, req);
                 owned.put(id, req);

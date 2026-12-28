@@ -40,6 +40,8 @@
 | C4 | 默认转换零外发，C、N 的非本地请求断言保持不变 | 集合为空 | 默认路径 |
 | C4-BYO | 仅用户配置并开启后，逐张确认的单独图片可发给指定的单一端点，不跟随重定向 | 契约组 BYO，取消、关闭及未配置均零调用，失败可见并回退 Tesseract | 专项路径 |
 | BYO 凭据 | Android 默认不创建凭据，完整配置经 Keystore 加密后存放于非备份目录。网页与 PWA 明示本机未加密。 | `byo-storage.test.mjs` 覆盖开关两态迁移、回读、重启、回执丢失、旧键删除失败、拒写、损坏、并发编辑、过期清除与在途取消。 | 模拟原生桥 |
+| BYO 密钥与端点 | 原值先拒绝 CR/LF，再按 JS trim 去除首尾空白。掩码、鉴权和回显用同一有效值，空值不鉴权。模型与非空密钥相等或地址包含完整密钥时拒绝保存，地址子串检查排除不超过四位的短串。 | `byo-storage.test.mjs` 覆盖新输入、同端点复用、首次保存前换预设与手改、等价地址、换协议/端口/路径确认与取消、核对中关闭或清除及迟到响应。切换预设保留输入，确认换端点不继承旧密钥、不开启、不替代逐图确认。 | 浏览器与模拟原生桥 |
+| BYO 响应与输出 | JSON 解码后的首选正文含完整非空密钥即回退，包括短密钥。仅其他字段或响应头命中、仅匹配长密钥尾四位时保留正常正文。 | `byo-output.test.mjs` 检查 PWA 重载、错误响应和双重失败、诊断、预览、重试、单项及混合批次的实际 Markdown 与文档 ZIP。Android `ByoJsonTest` 以真实 org.json 检查正常投影和回显拦截，不能使用 android.jar 的 JSON 桩。 | 浏览器与 Android |
 | BYO 泄漏防护 | Android 拒写时也不新增明文。保存后页面只显示掩码，诊断、导出、后续请求参数不含完整 Key。 | `byo-privacy.test.mjs` 检查页面、存储写入、日志与导出边界。Android JVM 测试检查密文、篡改、提交中断、密钥删除和请求限制。系统 Keystore、升级及私有目录残留另须真机验证。 | 浏览器、源码与 JVM |
 | C5 | `convert` 不返回 `error`（转换器可 throw 但 UI 入口不得崩） | `error === undefined` | 🔴 红 |
 | C6 | docx 保留 GFM 表格（仅 docx 用例附加）：表格行 ≥2 行 + 表头分隔行（`| --- |`）+ 表头单元格文本「项目」「状态」 | `gfmTableIssues()` 为空（纯函数，见 contract_v1.test.mjs） | 🟢 绿（宿主浏览器实测 docx 输出 `| 项目 | 状态 |` + `| --- | --- |`，DD-11 附录） |
@@ -170,6 +172,7 @@
 | H7 B091 | 必需 PRECACHE 单项 404 或 abort 时，报告失败资源、删除本次新缓存、拒绝安装并保留旧缓存。全部成功时先完整写入独立缓存，激活后才清理旧缓存并接管客户端。 | VM 模拟 install/activate，断言拒绝、缓存内容和调用顺序 | 🟢 绿（原 H7 前缀过滤断言保留） |
 | H8 | ocr.js 含 `file:` 检测分支 + 可行动错误文案 | location.protocol + 文案 | 🔴 红（**t23 新增·先红**：实测 ocr.js 无 `location.protocol` 检测、无可行动文案（仅注释提及 file://）；修复方向=t24 `location.protocol === 'file:'` → setStatus/throw 可行动提示（如「OCR 需在 http 服务下使用」）） |
 | H9 | sw.js 浮动 `caches.open(...).then(...)` 均链式带 `.catch` | 链式 .catch | 🔴 红（**t23 新增·先红**：实测 2 处（navigate/资源路径）`caches.open(CACHE_NAME).then((c) => c.put(...))` 未接 `.catch`——v3 有 catch、v4 重写丢失（备注：断言用精确链式匹配，不误吞外层 fetch 的 .catch）；修复方向=t24 补链式 `.catch`） |
+| PWA 离线升级 | 旧 worker 接管首屏或新 worker 已激活时，从作用域根目录、清单地址及其带查询参数的地址在线更新后，两份离线入口内容一致。断开站点而 OCR 端点仍可用时，预览与实际下载的 Markdown 只能包含本地回退正文。安装不得沿用 HTTP 缓存中的旧首页，已下载的同版语言包仍可离线读取。 | `pwa-upgrade.test.mjs` 真实浏览器、子路径和独立回环服务，另测无关导航及 500 不覆盖首页 | 浏览器 |
 | H10 | sw.js **导航分支**：`cache.put` 前须有 `res.ok` 判断（非 2xx 不得缓存——404/500 离线回放） | 导航块内 ok 先于 put | 🔴 红（**t10 新增·先红**：实测导航分支（`req.mode === 'navigate'`）写缓存无 `res.ok`（资源分支已有 `if (res.ok)`，导航分支缺失——修复=同款一行包裹；报告 §2.5）） |
 | H11 | `docs/licenses.md` 登记 vendor/cmaps 许可（cmaps + Adobe——168 个 .bcmap + LICENSE 随库分发义务） | includes ×2（cmaps/Adobe） | 🔴 红（**t10 新增·先红**：实测 licenses.md 无「cmaps」/「Adobe」——pdf.js 官方 cmaps 资产未登记（「逐库一手证据」纪律缺口；修复=补 1 行条目，注明 Adobe 1990-2009 可再分发条款；报告 §2.1 合规）） |
 | H12 | `.github/workflows/deploy-pages.yml` 不得以 `path: .` 整仓部署（显式站点白名单） | !includes 'path: .' | 🔴 红（**t10 新增·先红**：实测 `path: .`（第 32 行）——tests/data（外部样例）与 docs/ 随 Pages 公开；用户 2026-09-08 确认 §2.2「部署白名单」方案；修复=显式白名单：index.html/vendor/langs/icons/manifest/sw/.nojekyll 等必要项） |

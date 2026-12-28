@@ -10,8 +10,8 @@
  *       此时页面以同目录相对路径加载 vendor/ 与 langs/，天然离线可用）。
  * ============================================================ */
 const CACHE_NAME = 'doc2md-sw-v6';
-// 与线上旧 v5 的缓存隔离。发布新 SW 脚本时更换此后缀，避免安装期间改写活动缓存。
-const CACHE_KEY = `${CACHE_NAME}-atomic`;
+// 安装时不改写仍在提供离线服务的旧缓存。
+const CACHE_KEY = `${CACHE_NAME}-entry`;
 const PRECACHE = [
   './',
   './index.html',
@@ -36,10 +36,16 @@ const PRECACHE = [
   //       首次 CID PDF 转换时同源加载即被下方 cache-first 路径写入（H3 契约锁 CACHE_NAME v6，PRECACHE 不含 cmaps）
 ];
 
+// 首页即使仍在 HTTP 缓存有效期内，也不能把旧代码安装进新版离线缓存。
+function precacheRequest(path) {
+  if (path !== './' && path !== './index.html') return path;
+  return new Request(new URL(path, self.registration.scope), { cache: 'reload', redirect: 'error' });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_KEY)
-      .then((cache) => Promise.allSettled(PRECACHE.map((u) => cache.add(u))))
+      .then((cache) => Promise.allSettled(PRECACHE.map((u) => cache.add(precacheRequest(u)))))
       .then(async (results) => {
         const failures = results.flatMap((result, i) =>
           result.status === 'rejected' ? [`${PRECACHE[i]}: ${result.reason}`] : []
@@ -55,12 +61,31 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// 外壳换代不应让已下载的同版离线 OCR 和字体映射失效。
+async function retainRuntime(keys) {
+  const previous = `${CACHE_NAME}-atomic`;
+  if (!keys.includes(previous)) return;
+  const old = await caches.open(previous);
+  const current = await caches.open(CACHE_KEY);
+  const scope = self.registration.scope;
+  const runtime = (await old.keys()).filter(({ url }) =>
+    url.startsWith(scope + 'langs/') || url.startsWith(scope + 'vendor/cmaps/') ||
+    url.startsWith(scope + 'vendor/tesseract-core-'));
+  await Promise.allSettled(runtime.map(async (req) => {
+    const hit = await old.match(req);
+    if (hit) await current.put(req, hit);
+  }));
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(
-        keys.filter((k) => k.startsWith('doc2md-') && k !== CACHE_KEY).map((k) => caches.delete(k))
-      ))
+      .then(async (keys) => {
+        await retainRuntime(keys);
+        return Promise.all(
+          keys.filter((k) => k.startsWith('doc2md-') && k !== CACHE_KEY).map((k) => caches.delete(k))
+        );
+      })
       .then(() => self.clients.claim())
   );
 });
@@ -72,17 +97,18 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // 外域交给默认网络（页面本无外域引用）
 
   if (req.mode === 'navigate') {
-    // 导航：网络优先（刷新即最新，修复线上更新被旧缓存卡住的问题）；
-    // 离线时回退预缓存 index.html（离线可用）
+    // 根目录和清单入口共用离线页。其他页面、重定向和错误响应不能覆盖它。
+    const scope = self.registration.scope;
+    url.search = '';
+    const entry = url.href === scope || url.href === scope + 'index.html';
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          // t11 §2.5：非 2xx 导航响应不得入缓存（404/500 离线回放——与资源分支同口径；不 bump CACHE_NAME）
-          if (res.ok) {
+      fetch(req, entry ? { cache: 'no-cache' } : {})
+        .then(async (res) => {
+          if (entry && res.ok && res.status === 200 && !res.redirected &&
+              res.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() === 'text/html') {
             const copy = res.clone();
-            // 写缓存失败不得阻塞响应（拒绝处理；多行链式——H9 契约形态）
-            caches.open(CACHE_KEY)
-              .then((c) => c.put(req, copy))
+            await caches.open(CACHE_KEY)
+              .then((c) => Promise.all([c.put('./index.html', copy.clone()), c.put('./', copy)]))
               .catch(() => {});
           }
           return res;
