@@ -241,11 +241,11 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 
 ### 8.2 service worker 离线策略
 
-- **install**：使用独立的 `CACHE_KEY` 和 `Promise.allSettled` 预缓存应用外壳及转换器必需资源。全部成功后调用 `skipWaiting`。任一失败时在 SW 控制台记下资源和原因，删除本次缓存并拒绝安装。上一版继续控制页面并保有缓存，下次更新重新尝试。
-- **activate**：新 SW 安装成功后，清理除当前 `CACHE_KEY` 外的 `doc2md-` 缓存，再调用 `clients.claim()`。同源其他应用的缓存保留。
+- **install**：使用独立的 `CACHE_KEY` 和 `Promise.allSettled` 预缓存应用外壳及转换器必需资源。根目录和清单入口请求使用 `cache: 'reload'`，避免把尚未过期的旧页面装入新缓存。全部成功后调用 `skipWaiting`。任一失败时在 SW 控制台记下资源和原因，删除本次缓存并拒绝安装。上一版继续控制页面并保有缓存，下次更新重新尝试。
+- **activate**：新 SW 安装成功后，先从同一清单版本的旧缓存尽量复用已下载的语言包、OCR 核心与字体映射，再清理除当前 `CACHE_KEY` 外的 `doc2md-` 缓存，最后调用 `clients.claim()`。同源其他应用的缓存保留。
 - **fetch**：
   - 仅处理**同源 GET**；外域/非 GET 一律不拦截（页面本无外域引用，双保险）。
-  - 导航请求优先走网络，离线时从缓存回退到 `index.html` 或 `./`。
+  - 导航请求优先走网络。作用域根目录和 `index.html` 的成功导航（含查询参数）将同一份未重定向的 HTML 同步至两个离线入口，其他页面和错误响应不能替换它们。离线时优先回退到 `index.html`。升级首屏仍由旧 worker 控制时，页面仅在旧缓存中的当前导航响应包含正在执行的完整应用脚本时同步两个入口，不复制运行时 DOM。
   - 其余同源资源：cache-first，miss 则网络并写入缓存（运行时缓存兜底）。
 - **版本管理**：`CACHE_NAME` 标识 PRECACHE 清单版本，`CACHE_KEY` 是实际存储键。发布新 SW 脚本时必须换用新的存储键，使安装可与活动版本隔离。
 - **局限**：SW 仅 http(s)/localhost 生效；`file://` 双击打开时应用仍离线可用（单文件本质），PWA 安装提示不出现（无桌面安装入口）——这是浏览器的平台限制，如实记录。

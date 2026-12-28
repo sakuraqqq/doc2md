@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 730,
-        "pass": 727,
+        "total": 733,
+        "pass": 730,
         "fail": 0,
         "skip": 3
       },
       "measured": {
         "at": "2026-12-28",
-        "source": "Linux 干净检出 npm test 全量 TAP 对账，含图片 OCR 凭据、端点确认、异步取消与实际输出测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
+        "source": "Linux 干净检出 npm test 全量 TAP 对账，含图片 OCR 凭据、端点确认、异步取消、实际输出与 PWA 离线升级测试。可选 PDF 样例缺失时 B5、C2 按干净检出口径跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }
@@ -90,11 +90,11 @@
       "bytes": 730
     },
     "sw_js": {
-      "bytes": 4986
+      "bytes": 6081
     },
     "measured": {
-      "at": "2026-12-12",
-      "source": "dompurify 3.4.17 → 3.5.1（vendor/dompurify.min.js +1,468 B）与 sw.js CACHE_NAME v5 → v6（+50 B）；仓根与 www/ 同源。"
+      "at": "2026-12-28",
+      "source": "按交付面清单回读磁盘，sw.js 同步离线入口并隔离升级缓存，仓根与 www/ 同源。"
     },
     "scope": "交付面清单：文件数 + 总字节（不含 SHA —— SHA 由 deploy-smoke / vendor-manifest 各自守卫）；vendor 含 cmaps/tessdata"
   }
