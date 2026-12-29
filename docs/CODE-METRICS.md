@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-29T16:52:43.565Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-29T18:02:07.751Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -177,7 +177,7 @@
 | src/convert.js | ocrOnce | 57 | 7 | 6 |
 | src/convert.js | unsupportedError | 211 | 7 | 6 |
 | src/docx-archive.js | docxImageElement | 26 | 7 | 6 |
-| src/docx-parts.js | compactBody | 38 | 7 | 6 |
+| src/docx-parts.js | compactBody | 37 | 7 | 6 |
 | src/docx.js | ommlParts | 79 | 7 | 6 |
 | src/docx.js | placeFloat | 147 | 7 | 6 |
 | src/history-store.js | fmtSize | 164 | 7 | 6 |
@@ -226,7 +226,7 @@
 | src/ui/language.js | repaint | 38 | 6 | 12 |
 | src/convert.js | countOcrHashes | 250 | 6 | 11 |
 | src/html2md.js | liToLines | 248 | 6 | 11 |
-| src/docx-parts.js | paragraphs | 17 | 6 | 10 |
+| src/docx-parts.js | paragraphs | 15 | 6 | 10 |
 | src/html2md.js | blockChildToLines | 211 | 6 | 10 |
 | src/pdf.js | linesToMarkdown | 244 | 6 | 10 |
 | src/sniff.js | gb18030Fallback | 91 | 6 | 10 |
@@ -248,7 +248,7 @@
 | src/xlsx.js | xlsxDegradeWarnings | 999 | 6 | 8 |
 | tools/audit-delivery.mjs | judged | 186 | 6 | 8 |
 | src/app.js | stageShare | 89 | 6 | 7 |
-| src/docx-parts.js | readParts | 104 | 6 | 7 |
+| src/docx-parts.js | readParts | 103 | 6 | 7 |
 | src/history-store.js | __setBackend | 278 | 6 | 7 |
 | src/markdown-preview.js | collectRefDefinitions | 350 | 6 | 7 |
 | src/ocr-byo.js | requestVision | 553 | 6 | 7 |
@@ -369,7 +369,7 @@
 | tools/gen-handoff-baseline.mjs | reportSelftest | 353 | 5 | 7 |
 | tools/privacy-gate.mjs | runPathPositiveCases | 700 | 5 | 7 |
 | tools/privacy-gate.mjs | runPathNegativeCases | 711 | 5 | 7 |
-| src/docx-parts.js | expand | 53 | 5 | 6 |
+| src/docx-parts.js | expand | 52 | 5 | 6 |
 | src/docx.js | docxMathFragment | 197 | 5 | 6 |
 | src/docx.js | insideQuotes | 225 | 5 | 6 |
 | src/integrity.js | unsupportedImages | 24 | 5 | 6 |
@@ -411,8 +411,8 @@
 | tools/race-059.mjs | raceSuite | 215 | 5 | 5 |
 | src/convert.js | textConvert | 97 | 5 | 4 |
 | src/convert.js | conversionWarnings | 267 | 5 | 4 |
-| src/docx-parts.js | bodyStart | 10 | 5 | 4 |
-| src/docx-parts.js | readDocument | 115 | 5 | 4 |
+| src/docx-parts.js | bodyStart | 8 | 5 | 4 |
+| src/docx-parts.js | readDocument | 114 | 5 | 4 |
 | src/docx.js | ommlDelim | 62 | 5 | 4 |
 | src/docx.js | runContent | 140 | 5 | 4 |
 | src/history-store.js | nativePlugin | 178 | 5 | 4 |
@@ -508,7 +508,7 @@
 | tools/race-059.mjs | assertSecond | 170 | 5 | 4 |
 | tools/race-059.mjs | assertCommit | 183 | 5 | 4 |
 | src/xlsx.js | stripBracketed | 576 | 4 | 7 |
-| src/docx-parts.js | crcTable | 70 | 4 | 6 |
+| src/docx-parts.js | crcTable | 69 | 4 | 6 |
 | src/i18n.js | negotiate | 5 | 4 | 6 |
 | src/pdf.js | isCodeLine | 225 | 4 | 6 |
 | src/ui/results.js | syncResultEnterClock | 565 | 4 | 6 |
@@ -563,7 +563,7 @@
 | src/docx-archive.js | extForContentType | 8 | 4 | 3 |
 | src/docx-archive.js | unpackDocx | 41 | 4 | 3 |
 | src/docx-archive.js | docxToHtml | 64 | 4 | 3 |
-| src/docx-parts.js | (anonymous) | 43 | 4 | 3 |
+| src/docx-parts.js | (anonymous) | 42 | 4 | 3 |
 | src/docx.js | texText | 30 | 4 | 3 |
 | src/docx.js | ommlIs | 36 | 4 | 3 |
 | src/docx.js | ommlMathEntry | 182 | 4 | 3 |
@@ -735,7 +735,7 @@
 | src/convert.js | dispatch | 276 | 3 | 2 |
 | src/docx-archive.js | docxSafeBase | 14 | 3 | 2 |
 | src/docx-archive.js | ownedBuffer | 20 | 3 | 2 |
-| src/docx-parts.js | checksum | 83 | 3 | 2 |
+| src/docx-parts.js | checksum | 82 | 3 | 2 |
 | src/docx.js | docxAltFromName | 21 | 3 | 2 |
 | src/docx.js | ommlScript | 50 | 3 | 2 |
 | src/docx.js | docxParseDoc | 94 | 3 | 2 |
@@ -1201,9 +1201,9 @@
 | src/convert.js | (anonymous) | 255 | 1 | 0 |
 | src/docx-archive.js | (anonymous) | 55 | 1 | 0 |
 | src/docx-archive.js | (anonymous) | 68 | 1 | 0 |
-| src/docx-parts.js | (anonymous) | 78 | 1 | 0 |
-| src/docx-parts.js | next | 78 | 1 | 0 |
-| src/docx-parts.js | snapshot | 97 | 1 | 0 |
+| src/docx-parts.js | (anonymous) | 77 | 1 | 0 |
+| src/docx-parts.js | next | 77 | 1 | 0 |
+| src/docx-parts.js | snapshot | 96 | 1 | 0 |
 | src/docx.js | ommlFracTex | 44 | 1 | 0 |
 | src/docx.js | (anonymous) | 68 | 1 | 0 |
 | src/docx.js | (anonymous) | 72 | 1 | 0 |

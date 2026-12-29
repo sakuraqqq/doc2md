@@ -1,5 +1,3 @@
-import { normWs } from './sniff.js';
-
 const DOC = 'word/document.xml';
 const WORD = 'http' + '://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const MARK = '<w:p><w:r><w:t>plain</w:t></w:r></w:p>';
@@ -28,7 +26,8 @@ function paragraphs(xml, offset, emit) {
     }
     if (!xml.startsWith('</w:p>', pos)) return false;
     pos += 6;
-    if (emit) emit(normWs(text).trim());
+    // Mammoth 的 XML 解析器把 NEL 当换行，JavaScript 的 \s 不包含它。
+    if (emit) emit(text.replace(/[\s\u0085]+/g, ' ').trim());
   }
   return xml.slice(pos) === END;
 }

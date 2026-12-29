@@ -278,7 +278,10 @@ test('Office Worker 在真实浏览器中转移所有权并隔离每次转换', 
       const xml = fflate.strFromU8(entries[key]);
       const line = '第一段  emoji😀 ' + 'ab+/'.repeat(256);
       const paragraph = '<w:p><w:r><w:t>' + line + '</w:t></w:r><w:r><w:t>末</w:t></w:r></w:p>';
-      const tail = { mixed: '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>A&amp;B</w:t></w:r></w:p>',
+      const tail = {
+        nel: '<w:p><w:r><w:t xml:space="preserve">\u0085A\u0085B\r\u0085</w:t></w:r>'
+          + '<w:r><w:t>\u0085C\u2028D\u2029E\u0086F\u0085</w:t></w:r></w:p>',
+        mixed: '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>A&amp;B</w:t></w:r></w:p>',
         broken: '<w:p><w:r><w:t>]]></w:t></w:r></w:p>' }[kind] || '';
       if (kind === 'media') {
         const image = entries['word/media/image2.png'];
@@ -295,6 +298,7 @@ test('Office Worker 在真实浏览器中转移所有权并隔离每次转换', 
       const copy = image && new Uint8Array(await image.blob.arrayBuffer());
       const expected = Array(1100).fill(line.replace('  ', ' ') + '末').join('\n\n');
       return { log, error: result.error, warnings: result.meta.warnings, empty: result.markdown === '',
+        suffix: kind === 'nel' && result.markdown.startsWith(expected) ? result.markdown.slice(expected.length) : null,
         correct: result.markdown === expected + (kind === 'mixed' ? '\n\n**A&B**' : ''),
         image: copy && copy.length === original.length && copy.every((b, i) => b === original[i]),
         count: result.meta.assets?.length, type: image?.blob.type };
@@ -319,6 +323,14 @@ test('Office Worker 在真实浏览器中转移所有权并隔离每次转换', 
     const mixed = await largeDocument(tt, 'mixed');
     assert.ok(mixed.correct);
     assert.deepEqual(mixed.warnings, []);
+  });
+  await t.test('DOCX 普通段落折叠 NEL 和相邻空白，保留 U+0086', async tt => {
+    const r = await largeDocument(tt, 'nel');
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.warnings, []);
+    assert.equal(r.log.reads, 0);
+    assert.ok(r.log.sent[1].before[0] < 1024);
+    assert.equal(r.suffix, '\n\nA B C D E\u0086F');
   });
   await t.test('大正文末尾非法字符序列不交付前缀', async tt => {
     const r = await largeDocument(tt, 'broken');
