@@ -165,7 +165,9 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
   LSTM/legacy 引擎、放大/逐字符识别均无法正确识别 `DOC2MD`/`2026`。QA 已于 DD-8 将 '0' 改标准字形重生成样例（保留断言），**2026-09-04 B 线重测：`HELLO DOC2MD 2026` 三令牌全中（懒加载首次 427ms）**。
 - 交付规模与分段缓存：`vendor/` 与 `langs/` **全部同源分文件（不内联进 `index.html`）**。当前 `index.html`、`vendor/`、`langs/`、`icons/`、`manifest.json` 与 `sw.js` 的准确文件数和字节数以 [BASELINE.json](BASELINE.json) 和 `tools/vendor-manifest.json` 为准（可用 `node tools/baseline-check.mjs` 现场复算）；Service Worker 当前为 `sw.js` 的 `CACHE_NAME = 'doc2md-sw-v6'`（自 v4 起采用分段缓存：PRECACHE 覆盖外壳与必需解析/渲染库，wasm core、`langs/` 与 `vendor/cmaps/` 走运行时缓存）。*历史参考（2026-09-12 实测，v0.1.3 时期）*：当时 `index.html` 为 112,194 B（应用 bundle 74,174 B + 内联 fflate 30,163 B + CSS 4,862 B + HTML 骨架 2,995 B），SW 版本为 v4；后续新增预览、历史库、BYO 与移动 UI 后页面体积已演进，切勿将历史拆分数字当作现值。
 
-## 5. 错误处理策略（全部本地化，中文友好）
+## 5. 错误处理策略
+
+下表列出转换接口的中文消息。显示和复制错误时按当前界面语言本地化，转换元数据和 Markdown 中的截断说明保持原样。
 
 | 场景 | 表现 |
 |---|---|
@@ -265,6 +267,20 @@ Android 成功结果的行菜单通过 `Doc2mdNative.share` 和 `Doc2mdNative.op
 - 现状：本仓库已安装 Capacitor 依赖并将 Android 原生工程纳入版本控制，具体依赖与工程结构以 `package.json` 与 `android/` 为准（不在此处缓存版本号或计数）。
 - 兼容性：Capacitor 作为本地 WebView 容器，与零外发型离线 Web 产物完全兼容（无服务端、无 CDN）；构建时由 `tools/build.mjs` 同步交付面至 `www/` 供原生打包。
 - 原生能力边界：Android 侧系统打开方式（intent-filter）与转换历史库规格分别见 §9 与 §10。
+
+### 8.5 界面语言与会话
+
+| 环境 | 偏好的唯一持久来源 | 跟随系统 |
+|---|---|---|
+| 浏览器与 PWA | 本地存储 `doc2md-language` | 按 `navigator.languages` 的顺序匹配，监听 `languagechange` 与其他标签页的存储变化 |
+| Android 13 及以上 | `LocaleManager.applicationLocales` | 空列表表示跟随系统，候选语言取自 `systemLocales` |
+| Android 12 及以下 | 原生私有偏好 | 启动时在 Activity 初始化前将选择交给 AppCompat，候选语言取自系统资源配置 |
+
+首次没有偏好时使用 `zh-CN`。系统已经为应用指定语言时尊重该选择。Android 13 起只保留初始化标志，首次启动时若系统列表为空，使用旧版持久化选择或默认值。迁移后移除旧选择，防止每次启动都覆盖系统中主动选择的「跟随系统」。匹配语言时只识别中文和英文，其他语言跳过，找不到匹配项就显示简体中文。
+
+`AppLanguage` 和 `src/ui/language.js` 之间的桥接及 `src/i18n.js` 的小型消息字典为项目自写。WebView 串行提交选择，启动、恢复和配置变化时从原生回读，丢弃迟到的旧回执。系统变化只触发回读。Activity 接管 `locale` 和 `layoutDirection`，以免切换时重建 WebView、丢失内存中的文档或重放分享。语言切换不会另行持久化文档、附件或密钥。进程终止后仍遵循原有的会话生命周期。
+
+界面中文原句作为消息标识和缺译兜底。`src/en.js` 按整句提供翻译，使用命名变量和 `Intl` 格式化日期、数字与复数。启动时只登记静态模板，随后通过节点绑定重绘动态标签与无障碍属性。转换器消息由 `src/ui/report.js` 在显示时匹配整句。添加转换警告时同步更新消息模板和测试，避免改写用户正文、附件名或工作表名。
 
 ## 9. 打开方式（系统 intent-filter · 卡 059 / B018）
 
