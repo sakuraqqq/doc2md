@@ -8,9 +8,9 @@
 
 ## 界面语言
 
-首次打开默认使用简体中文。在「设置 → 语言」选择简体中文、English 或跟随系统。跟随系统按设备或浏览器的语言顺序选择中文或英文，均不匹配时使用简体中文。Android 13 及以上的应用语言设置与应用内选择同步。切换界面语言会保留当前结果，文档和导出的 Markdown 内容保持原样。
+未选择过语言时，界面默认跟随系统，按设备或浏览器的偏好顺序匹配中文或英文。都不匹配时使用简体中文。可在「设置 → 语言」选择「跟随系统 / 简体中文 / English」。已保存的选择会保留。Android 13 及以上的应用语言设置与应用内选择同步。切换界面语言会保留当前结果，文档和导出的 Markdown 内容保持原样。
 
-To use English, open the rightmost tab (设置), then choose **English** in the second group (语言). Choose **System** to follow your device or browser. Changing the interface language keeps your documents and Markdown output intact.
+By default, **System** uses the first Chinese or English entry in your device or browser preferences. If neither is listed, the interface uses Simplified Chinese. To keep using English, open Settings (设置) and choose **English** under Language (语言). Changing the interface language keeps your documents and Markdown output intact.
 
 ## 支持的格式
 
