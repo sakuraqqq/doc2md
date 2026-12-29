@@ -58,11 +58,24 @@ test('Web 保存位置不提供系统目录选择，仍由浏览器下载', asyn
   assert.equal((await dl).suggestedFilename(), 'note.md');
 });
 
+async function checkDirectoryLayout(p) {
+  const row = p.locator('.row').filter({ has: p.locator('#saveLocationVal') });
+  const title = await row.locator('.row-name').boundingBox();
+  const path = await row.locator('#saveLocationVal').boundingBox();
+  assert.equal(path.x, title.x, '目录名应与标题左对齐');
+  assert.ok(path.y >= title.y + title.height, '目录名应在标题下方');
+  const actions = await row.locator('.folder-actions').boundingBox();
+  assert.ok(actions.x >= path.x + path.width, '操作按钮应在目录名右侧');
+  assert.ok(actions.y < path.y + path.height && actions.y + actions.height > title.y, '操作区不另起一行');
+}
+
 test('Android 目录切换、取消、重载、恢复和历史路径相互独立', async ctx => {
   const p = await page(ctx);
   assert.equal(await p.textContent('#saveLocationVal'), 'Download/WenZhuanMD');
   assert.ok(await p.isVisible('#pickSaveDirectory'));
+  await checkDirectoryLayout(p);
   await p.click('#pickSaveDirectory');
+  await checkDirectoryLayout(p);
   const location = () => p.textContent('#saveLocationVal');
   assert.equal(await location(), 'Notes <A> {name}');
   await p.evaluate(() => { window.cancel = true; });

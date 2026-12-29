@@ -1046,7 +1046,10 @@
   #panel-settings .row-name { font-size: 14px; line-height: 1.35; font-weight: 500; overflow-wrap: break-word; }
   #panel-settings .row-sub { margin-top: 1px; font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: break-word; }
   #panel-settings .row-val { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; font-size: 12px; line-height: 1.4; color: var(--muted); white-space: normal; overflow-wrap: anywhere; text-align: right; }
-  .folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; width: 100%; }
+  .folder-actions { display: grid; gap: 8px; }
+  @media (min-width: 480px) {
+    .folder-actions { grid-auto-flow: column; }
+  }
   #panel-settings .row-val.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   #panel-settings .row-chev { flex: 0 0 auto; font-size: 18px; line-height: 1; color: var(--muted); }
   .seg, .md-viewer-actions {
@@ -1407,8 +1410,11 @@
       <div class="list">
         <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v10"/><path d="m8.5 10.5 3.5 3.5 3.5-3.5"/><path d="M4.5 16v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg></span>
-          <span class="row-main"><span class="row-name">保存位置</span><span class="row-sub" id="saveLocationHint">APK 默认目录</span></span>
-          <span class="row-val mono" id="saveLocationVal" aria-live="polite"></span>
+          <span class="row-main">
+            <span class="row-name">保存位置</span>
+            <span class="row-sub" id="saveLocationVal" aria-live="polite"></span>
+            <span class="row-sub" id="saveLocationHint">APK 默认目录</span>
+          </span>
           <span class="folder-actions" hidden>
             <button type="button" class="row-action" id="pickSaveDirectory" hidden>选择目录</button>
             <button type="button" class="row-action" id="resetSaveDirectory" hidden>恢复默认</button>
