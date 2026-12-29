@@ -1,0 +1,163 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { chromium } from '@playwright/test';
+import { launchBrowser } from './lib/browser.mjs';
+import { startServer } from './lib/server.mjs';
+
+const read = path => readFileSync(path, 'utf8');
+test('消息缺译时保留中文整句和变量，英文字典无漏项或残余占位符', async () => {
+  const { t, negotiate } = await import('../src/i18n.js');
+  const { en } = await import('../src/en.js');
+  assert.equal(t('未收录的提示 {name}', {name: 'A'}, 'en'), '未收录的提示 A');
+  assert.equal(negotiate(['de', 'en-GB', 'zh']), 'en');
+  assert.equal(negotiate(['zh-Hant', 'en']), 'zh-CN');
+  assert.equal(negotiate(['fr', 'ja']), 'zh-CN');
+  const slots = s => (s.match(/\{\w+\}/g) || []).sort();
+  for (const [source, entry] of Object.entries(en)) {
+    for (const value of typeof entry === 'string' ? [entry] : [entry.one, entry.other]) {
+      assert.ok(value?.trim(), source);
+      assert.doesNotMatch(value, /\p{Script=Han}/u);
+      assert.deepEqual(slots(value), slots(source), source);
+    }
+  }
+});
+
+test('Android 应用语言声明和原生资源成对提供', () => {
+  const root = 'android/app/src/main/';
+  const manifest = read(root + 'AndroidManifest.xml');
+  assert.match(manifest, /android:localeConfig="@xml\/locales_config"/);
+  for (const tag of ['locale', 'layoutDirection']) assert.ok(manifest.match(/configChanges="([^"]+)"/)[1].split('|').includes(tag));
+  assert.deepEqual([...read(root + 'res/xml/locales_config.xml').matchAll(/android:name="([^"]+)"/g)].map(m => m[1]), ['zh-CN', 'en']);
+  const strings = dir => Object.fromEntries([...read(root + 'res/' + dir + '/strings.xml').matchAll(/<string name="([^"]+)">([^<]+)<\/string>/g)].map(m => [m[1], m[2]]));
+  const zh = strings('values'), en = strings('values-en');
+  assert.ok(zh.open_with && zh.expired);
+  assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort());
+  for (const [key, text] of Object.entries(en)) {
+    assert.ok(text.trim());
+    if (['app_name', 'title_activity_main'].includes(key)) assert.equal(text, '文转MD助手');
+    else assert.doesNotMatch(text, /\p{Script=Han}/u);
+  }
+});
+
+async function open(ctx, setup) {
+  const server = await startServer(process.cwd());
+  const browser = await launchBrowser(chromium);
+  ctx.after(async () => { await browser.close(); await server.close(); });
+  const p = await browser.newPage({ viewport: {width: 360, height: 800}, isMobile: true, locale: 'en-US', reducedMotion: 'reduce' });
+  p.setDefaultTimeout(4000);
+  if (setup) await p.addInitScript(setup);
+  await p.goto(server.base + '/index.html');
+  assert.equal(await p.locator('[data-language]').count(), 3);
+  return p;
+}
+const lang = p => p.locator('html').getAttribute('lang');
+const choose = (p, value) => p.locator('[data-language="' + value + '"]').click();
+const file = (name, body) => ({name, mimeType:'text/plain', buffer:Buffer.from(body)});
+
+async function scan(p) {
+  const errors = await p.evaluate(() => {
+    const bad = [];
+    for (const el of document.querySelectorAll('body *,title,meta[name="description"]')) {
+      if (el.matches('style,script')) continue;
+      const strings = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.data);
+      for (const key of ['aria-label','title','placeholder','alt','content']) {
+        if (el.hasAttribute(key)) {
+          const s = el.getAttribute(key);
+          if (!s.trim()) bad.push(key);
+          strings.push(s);
+        }
+      }
+      for (const s of strings) if (/\p{Script=Han}|\{\w+\}/u.test(s.replaceAll('文转MD助手',''))) bad.push(s);
+      if (!el.getClientRects().length || !el.matches('button,.row-name,.row-sub,.row-val,.picker-sub,.results-count,.batch-bar')) continue;
+      if (el.scrollWidth > el.clientWidth + 1) bad.push('overflow ' + (el.id || el.className));
+      if (el.matches('button') && !el.textContent.trim() && !el.getAttribute('aria-label') && !el.querySelector('svg')) bad.push(el.id);
+    }
+    return bad;
+  });
+  assert.deepEqual(errors, []);
+}
+test('默认中文、持久化和浏览器语言变更，历史时间及复数', async ctx => {
+  const p = await open(ctx);
+  assert.equal(await lang(p), 'zh-CN');
+  assert.equal(await p.innerText('#pickBtn'), '选择文件');
+  await p.click('#tab-settings');
+  await choose(p, 'en');
+  await p.reload();
+  assert.equal(await lang(p), 'en');
+  const times = await p.evaluate(() => [1,2,1440,2880].map(n => window.__doc2md.history.relTime(1, 1 + n*60000)));
+  assert.deepEqual(times, ['1 minute ago','2 minutes ago','1 day ago','2 days ago']);
+  await p.click('#tab-settings');
+  await choose(p, 'system');
+  await p.reload();
+  assert.equal(await lang(p), 'en');
+  await p.evaluate(() => {
+    Object.defineProperty(navigator, 'languages', {value:['fr','ja']});
+    dispatchEvent(new Event('languagechange'));
+  });
+  assert.equal(await lang(p), 'zh-CN');
+});
+
+test('英文覆盖设置、结果、预览、批量、搜索、错误与文件页，切换保留选择、文档和配置草稿', async ctx => {
+  const p = await open(ctx);
+  await p.setInputFiles('input[type=file]', [file('a.txt','Hello'), file('empty.txt','')]);
+  await p.waitForSelector('.failed');
+  await p.click('.row-select');
+  await p.click('#tab-settings');
+  await p.click('#byoConfigBtn');
+  await p.fill('#byoModel','vision-a');
+  await choose(p, 'en');
+  assert.equal(await p.inputValue('#byoModel'), 'vision-a');
+  await scan(p);
+  await p.click('#tab-convert');
+  assert.equal(await p.innerText('#batchCount'), '1');
+  assert.match(await p.innerText('#resultsCount'), /2 files/);
+  await scan(p);
+  await p.click('.row-preview');
+  assert.equal(await p.getAttribute('#mdViewerCopy','title'), 'Copy Markdown');
+  await p.click('#mdViewerRaw');
+  assert.equal((await p.inputValue('#mdViewerBody textarea')).trim(), 'Hello');
+  await scan(p);
+  await p.click('#mdViewerClose');
+  await p.click('.failed .row-menu-btn');
+  await scan(p);
+  await p.getByRole('menuitem',{name:'View error'}).click();
+  await scan(p);
+  await p.click('#resultErrorDialog button[type=submit]');
+  await p.click('#filesSearchBtn');
+  await p.fill('#searchPageInput','none');
+  await scan(p);
+  await p.click('#searchPageBack');
+  await p.click('#tab-files');
+  await scan(p);
+  await p.click('#tab-settings');
+  await choose(p, 'zh-CN');
+  assert.match(await p.textContent('.row-error'), /文件为空/);
+});
+
+test('Android 由原生偏好驱动，系统变更不回写，保存与诊断使用当前语言', async ctx => {
+  const p = await open(ctx, () => {
+    localStorage.setItem('doc2md-language', 'en');
+    let choice = 'system';
+    window.writes = [];
+    window.Capacitor = { getPlatform: () => 'android', Plugins: { Doc2mdNative: {
+      addListener(name, callback) { if (name === 'languageChanged') window.change = value => { choice = value; callback(); }; },
+      async getLanguage() { return {choice, languages:['fr','zh-TW','en']}; },
+      async setLanguage({choice: value}) { window.writes.push(value); choice = value; },
+      async saveText({filename,text}) { window.saved = text; return {filename}; },
+    }}};
+  });
+  await p.click('#tab-settings');
+  assert.equal(await lang(p), 'zh-CN');
+  await choose(p,'en');
+  await p.waitForSelector('html[lang=en]');
+  await p.click('#exportLog');
+  await p.waitForFunction(() => window.saved);
+  assert.match(await p.evaluate(() => window.saved), /Diagnostics.*\n.*\d+\/\d+\/\d+/i);
+  await p.evaluate(() => window.__doc2md.__saveTextArtifact('原文','a.txt'));
+  assert.match(await p.textContent('#status'), /Downloads\/WenZhuanMD/);
+  assert.equal(await p.evaluate(() => window.saved), '原文');
+  await p.evaluate(() => window.change('system'));
+  await p.waitForSelector('html[lang=zh-CN]');
+  assert.deepEqual(await p.evaluate(() => window.writes), ['en']);
+});
