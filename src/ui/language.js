@@ -2,7 +2,7 @@ import { label, locale, negotiate, setLocale } from '../i18n.js';
 import { isAndroidRuntime, nativePluginObject } from './native.js';
 
 const key = 'doc2md-language';
-const choices = ['zh-CN', 'en', 'system'];
+const choices = ['system', 'zh-CN', 'en'];
 const bindings = new WeakMap();
 
 // 只登记界面拥有的节点。文档正文、搜索词、文件名和密钥永远不作为翻译输入。
@@ -101,7 +101,7 @@ export function initLanguage(report) {
   templateBindings();
   const buttons = document.querySelectorAll('[data-language]');
   function apply({ choice, languages }) {
-    const current = choices.includes(choice) ? choice : 'zh-CN';
+    const current = choices.includes(choice) ? choice : 'system';
     for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.language === current));
     const next = current === 'system' ? negotiate(languages) : current;
     if (next === locale) return;

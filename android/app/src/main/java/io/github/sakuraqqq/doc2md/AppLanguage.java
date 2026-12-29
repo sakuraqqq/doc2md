@@ -14,23 +14,22 @@ import com.getcapacitor.JSObject;
 import java.util.Locale;
 
 final class AppLanguage {
-    private static final String DEFAULT = "zh-CN";
+    private static final String CHINESE = "zh-CN";
     private static final String SYSTEM = "system";
 
     private static SharedPreferences storage(Context context) {
         return context.getSharedPreferences("language", Context.MODE_PRIVATE);
     }
 
-    // An empty platform list means follow system after the first launch. Never replay
-    // the default over a system choice, including after upgrading from Android 12.
+    // Only migrate a saved pre-13 choice. An empty platform list already follows the system.
     static void initialize(Context context) {
         SharedPreferences prefs = storage(context);
-        String choice = prefs.getString("choice", DEFAULT);
+        String choice = prefs.getString("choice", SYSTEM);
         if (Build.VERSION.SDK_INT >= 33) {
-            if (prefs.getBoolean("initialized", false)) return;
+            if (!prefs.contains("choice")) return;
             LocaleManager manager = context.getSystemService(LocaleManager.class);
-            if (manager.getApplicationLocales().isEmpty()) apply(context, choice);
-            prefs.edit().remove("choice").putBoolean("initialized", true).apply();
+            if (!SYSTEM.equals(choice) && manager.getApplicationLocales().isEmpty()) apply(context, choice);
+            prefs.edit().remove("choice").apply();
         } else {
             AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags(choice)));
         }
@@ -41,7 +40,7 @@ final class AppLanguage {
     }
 
     static void apply(Context context, String choice) {
-        if (!DEFAULT.equals(choice) && !"en".equals(choice) && !SYSTEM.equals(choice)) {
+        if (!CHINESE.equals(choice) && !"en".equals(choice) && !SYSTEM.equals(choice)) {
             throw new IllegalArgumentException();
         }
         if (Build.VERSION.SDK_INT >= 33) {
@@ -53,7 +52,7 @@ final class AppLanguage {
     }
 
     private static String choice(Context context) {
-        if (Build.VERSION.SDK_INT < 33) return storage(context).getString("choice", DEFAULT);
+        if (Build.VERSION.SDK_INT < 33) return storage(context).getString("choice", SYSTEM);
         LocaleList list = context.getSystemService(LocaleManager.class).getApplicationLocales();
         return list.isEmpty() ? SYSTEM : supported(list);
     }
@@ -66,10 +65,10 @@ final class AppLanguage {
     private static String supported(LocaleList list) {
         for (int i = 0; i < list.size(); i++) {
             String lang = list.get(i).getLanguage();
-            if ("zh".equals(lang)) return DEFAULT;
+            if ("zh".equals(lang)) return CHINESE;
             if ("en".equals(lang)) return "en";
         }
-        return DEFAULT;
+        return CHINESE;
     }
 
     static JSObject snapshot(Context context) {
