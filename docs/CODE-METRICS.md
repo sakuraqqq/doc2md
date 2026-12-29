@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-29T11:29:34.836Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-29T11:36:56.996Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -445,7 +445,7 @@
 | src/ui/language.js | webLanguage | 54 | 5 | 4 |
 | src/ui/language.js | apply | 103 | 5 | 4 |
 | src/ui/native.js | nativePluginObject | 4 | 5 | 4 |
-| src/ui/native.js | nativeBinaryPlugin | 48 | 5 | 4 |
+| src/ui/native.js | nativeBinaryPlugin | 49 | 5 | 4 |
 | src/ui/notice.js | noticeIconOf | 39 | 5 | 4 |
 | src/ui/results.js | syncSelectAll | 89 | 5 | 4 |
 | src/ui/results.js | copySelected | 184 | 5 | 4 |
@@ -592,8 +592,8 @@
 | src/ui/files.js | (anonymous) | 510 | 4 | 3 |
 | src/ui/files.js | resetHistory | 585 | 4 | 3 |
 | src/ui/fmt.js | durationText | 67 | 4 | 3 |
-| src/ui/native.js | triggerHaptic | 36 | 4 | 3 |
-| src/ui/native.js | isNativeRuntime | 58 | 4 | 3 |
+| src/ui/native.js | triggerHaptic | 37 | 4 | 3 |
+| src/ui/native.js | isNativeRuntime | 59 | 4 | 3 |
 | src/ui/notice.js | isViewerOpen | 86 | 4 | 3 |
 | src/ui/results.js | finish | 31 | 4 | 3 |
 | src/ui/results.js | saveSelected | 203 | 4 | 3 |
@@ -778,9 +778,9 @@
 | src/ui/fmt.js | makeEl | 81 | 3 | 2 |
 | src/ui/language.js | (anonymous) | 58 | 3 | 2 |
 | src/ui/native.js | nativeSavePlugin | 9 | 3 | 2 |
-| src/ui/native.js | nativeHapticPlugin | 23 | 3 | 2 |
-| src/ui/native.js | setHapticEnabled | 30 | 3 | 2 |
-| src/ui/native.js | baseName | 85 | 3 | 2 |
+| src/ui/native.js | nativeHapticPlugin | 24 | 3 | 2 |
+| src/ui/native.js | setHapticEnabled | 31 | 3 | 2 |
+| src/ui/native.js | baseName | 86 | 3 | 2 |
 | src/ui/notice.js | clearIfError | 61 | 3 | 2 |
 | src/ui/notice.js | applyToastColors | 111 | 3 | 2 |
 | src/ui/report.js | compile | 6 | 3 | 2 |
@@ -1010,9 +1010,9 @@
 | src/ui/language.js | refresh | 56 | 2 | 1 |
 | src/ui/language.js | (anonymous) | 64 | 2 | 1 |
 | src/ui/language.js | (anonymous) | 87 | 2 | 1 |
-| src/ui/native.js | isHapticEnabled | 27 | 2 | 1 |
-| src/ui/native.js | isAndroidRuntime | 62 | 2 | 1 |
-| src/ui/native.js | savedFolder | 78 | 2 | 1 |
+| src/ui/native.js | isHapticEnabled | 28 | 2 | 1 |
+| src/ui/native.js | isAndroidRuntime | 63 | 2 | 1 |
+| src/ui/native.js | savedFolder | 79 | 2 | 1 |
 | src/ui/notice.js | (anonymous) | 153 | 2 | 1 |
 | src/ui/notice.js | isRippleNode | 176 | 2 | 1 |
 | src/ui/notice.js | flashCopiedButton | 180 | 2 | 1 |
@@ -1416,9 +1416,9 @@
 | src/ui/language.js | (anonymous) | 94 | 1 | 0 |
 | src/ui/language.js | (anonymous) | 95 | 1 | 0 |
 | src/ui/language.js | (anonymous) | 112 | 1 | 0 |
-| src/ui/native.js | (anonymous) | 41 | 1 | 0 |
-| src/ui/native.js | savedNotice | 81 | 1 | 0 |
-| src/ui/native.js | (anonymous) | 82 | 1 | 0 |
+| src/ui/native.js | (anonymous) | 42 | 1 | 0 |
+| src/ui/native.js | savedNotice | 82 | 1 | 0 |
+| src/ui/native.js | (anonymous) | 83 | 1 | 0 |
 | src/ui/notice.js | clearErrorStatus | 67 | 1 | 0 |
 | src/ui/notice.js | (anonymous) | 99 | 1 | 0 |
 | src/ui/notice.js | nativeNotice | 158 | 1 | 0 |

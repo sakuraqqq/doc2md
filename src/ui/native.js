@@ -12,11 +12,12 @@ export function nativeSavePlugin() {
 }
 // 原生异常消息可能含内部细节，只展示已知错误码对应的提示。
 export function saveErrorMessage(error) {
-  if (error?.code === 'write_failed') return '保存失败，请检查目录写入权限和剩余空间后重试';
-  if (error?.code === 'directory_unavailable') return '保存目录不可用或授权已失效，请重新选择或恢复默认目录';
-  if (error?.code === 'cleanup_failed') return '保存失败，无法清理未完成的文件，请到保存目录检查';
-  if (error?.code === 'save_busy') return '正在保存或选择目录，请稍后重试';
-  if (error?.code === 'no_pending_file') return '保存失败：文件已失效，请重新打开后再下载';
+  const code = error?.code;
+  if (code === 'write_failed') return '保存失败，请检查目录写入权限和剩余空间后重试';
+  if (code === 'directory_unavailable') return '保存目录不可用或授权已失效，请重新选择或恢复默认目录';
+  if (code === 'cleanup_failed') return '保存失败，无法清理未完成的文件，请到保存目录检查';
+  if (code === 'save_busy') return '正在保存或选择目录，请稍后重试';
+  if (code === 'no_pending_file') return '保存失败：文件已失效，请重新打开后再下载';
   return '保存失败，请检查存储空间后重试';
 }
 const HAPTIC_KEY = 'doc2md-haptic';
