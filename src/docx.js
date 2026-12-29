@@ -329,10 +329,10 @@ function makeAsset({ name, buffer, type }) {
 
 export function finishDocx(parsed, result) {
   const { warnings, issues, maths } = parsed;
-  const assets = result.assets.map(makeAsset);
+  const assets = result.assets.map(a => a.blob ? { ...a, size: a.blob.size } : makeAsset(a));
   docxCollectWarnings(result, { warnings, issues, assets, missing: result.missing });
   // 生成 Markdown 后再恢复公式，避免转义 LaTeX 语法。
-  const md = htmlToMarkdown(result.html, { warnings, issues });
+  const md = result.text ? new TextDecoder().decode(result.text) : htmlToMarkdown(result.html, { warnings, issues });
   return { markdown: docxInjectLatex(md, maths), warnings, issues, assets, backend: 'mammoth' };
 }
 

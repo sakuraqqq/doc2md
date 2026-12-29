@@ -150,7 +150,7 @@ const PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
 async function xlsxPreflight(buf) {
   try {
     const hook = preflightHook;
-    const dir = zipDirectory(buf);
+    const dir = buf.file ? buf : zipDirectory(buf);
     if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
     await hook('正在处理大文件，请稍候——可能需要一点时间，请保持应用在前台。');
   } catch {
@@ -169,9 +169,23 @@ async function runOrExplain(file, buf, meta, t0, done) {
   }
 }
 
+// 大包只借用 File。首窗和原嗅探范围相同，尾窗必须包含完整目录才可跳过整包读取。
+async function readOffice(file) {
+  if (!(file instanceof Blob) || file.size <= 1024 * 1024) return null;
+  const head = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+  if (head[0] !== 0x50 || head[1] !== 0x4b) return null;
+  const { type } = await sniff(head);
+  if (!localOffice[type] || registry[type] !== localOffice[type]) return null;
+  const tail = new Uint8Array(await file.slice(-65557).arrayBuffer());
+  const dir = zipDirectory(tail, file.size - tail.length);
+  return dir && { type, buf: { ...dir, file } };
+}
+
 // 文件被移走或权限改变时，只让当前文件失败，避免整批停在处理中。
 async function readAndSniff(file) {
   try {
+    const office = await readOffice(file).catch(() => null);
+    if (office) return office;
     const buf = new Uint8Array(await file.arrayBuffer());
     const s = await sniff(buf);
     return { buf, ...s };
@@ -259,11 +273,16 @@ function conversionWarnings(type, res) {
   return warnings;
 }
 
+async function dispatch(type, file, buf) {
+  // 预检期间注册表可能被替换。外部转换器仍接收完整缓冲。
+  const converter = registry[type];
+  if (converter === localOffice[type]) return officeConvert(type, file, buf);
+  if (buf.file) buf = new Uint8Array(await file.arrayBuffer());
+  return converter.call(registry, file, buf);
+}
+
 async function runConverter(type, file, buf, meta, t0) {
-  // 只有 convert 自己读取的整包可以移交所有权。注册表直接调用仍借用调用方的缓冲区。
-  const res = registry[type] === localOffice[type]
-    ? await officeConvert(type, file, buf)
-    : await registry[type](file, buf);
+  const res = await dispatch(type, file, buf);
   meta.backend = res.backend || null;
   if (res.byoFailed) meta.byoFailed = true;
   meta.warnings = conversionWarnings(type, res);

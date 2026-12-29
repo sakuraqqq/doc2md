@@ -40,7 +40,7 @@ function connect({ worker, url }) {
     const reply = new Promise(resolve => { finish = resolve; });
     const timer = setTimeout(fail, WORKER_TIMEOUT);
     try {
-      worker.postMessage(message, [buffer]);
+      worker.postMessage(message, buffer ? [buffer] : []);
       return await reply;
     } catch {
       return null;
@@ -59,7 +59,8 @@ function connect({ worker, url }) {
   return { request, close };
 }
 
-async function runWorker(type, name, buffer) {
+async function runWorker(type, name, buf) {
+  const buffer = buf.buffer;
   if (type === 'docx' && location.protocol === 'file:') return null;
   const native = typeof DecompressionStream !== 'undefined';
   const session = openWorker(type === 'docx' || !native);
@@ -67,7 +68,7 @@ async function runWorker(type, name, buffer) {
   const { request, close } = connect(session);
   try {
     const mammothUrl = type === 'docx' ? new URL('./vendor/mammoth.browser.min.js', location.href).href : undefined;
-    const response = await request({ type, name, buffer, native, mammothUrl }, buffer);
+    const response = await request({ type, name, buffer, source: buf.file ? buf : null, native, mammothUrl }, buffer);
     if (response?.kind !== 'xml') return response;
     const parsed = await docxParseForMd(response.xml);
     const next = await request({ xml: parsed.xml }, parsed.xml);
@@ -78,7 +79,11 @@ async function runWorker(type, name, buffer) {
 }
 
 export async function officeConvert(type, file, buf) {
-  const reply = await runWorker(type, file.name, buf.buffer);
+  let reply = await runWorker(type, file.name, buf);
+  if (reply?.kind === 'retry' && buf.file) {
+    buf = new Uint8Array(await file.arrayBuffer());
+    reply = await runWorker(type, file.name, buf);
+  }
   switch (reply?.kind) {
     case 'docx': return finishDocx(reply.parsed, reply.result);
     case 'xlsx': return reply.result;

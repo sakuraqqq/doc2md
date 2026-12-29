@@ -151,7 +151,8 @@ const ASCII_IMAGE_SIGS = [
 export async function sniff(buf) {
   const head = buf.subarray(0, 65536);
   if (head.length === 0) return { type: 'unknown', detail: 'empty' };
-  const ascii = headAscii(head);
+  // ZIP 只查 ASCII 标记，单字节解码可以避免为每个字节拼接临时字符串。
+  const ascii = isZipHead(head) ? new TextDecoder('latin1').decode(head) : headAscii(head);
   if (isPdfHead(ascii)) return { type: 'pdf' };
   if (startsWith(head, OLE2_SIG)) return { type: 'doc', ole2Subtype: ole2SubtypeOf(ascii) };
   const image = imageKind(head, ascii, buf);

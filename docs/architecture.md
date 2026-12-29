@@ -35,9 +35,9 @@ runConverter ── Office Worker 或注册表转换器 ───┤
 | `ocr.js` | OCR 资源/WORKER | ocrAssetsWarm（SW 分段缓存就绪检测 + 首载下载量提示）、getOcrWorker（lazy-init 单例） |
 | `pdf.js` | PDF 转换器 | pdfjs 加载、逐页文本层/OCR 判断（单页 <10 字符或质量占比 <40%）、page N/M 进度、单页 OCR 兜底 |
 | `cjk.js` | 中文文本后处理 | collapseCjkSpaces（OCR 词间空格合并：CJK↔CJK/中文标点/数字；CJK↔拉丁保留、不跨行；零依赖纯函数，可 Node 单跑） |
-| `office.js`、`office-worker.js` | Office 调度 | 页面管理缓冲区所有权、超时与回退，专用线程处理单个文件 |
+| `office.js`、`office-worker.js`、`office-file.js` | Office 调度 | 页面管理缓冲区所有权、超时与回退，专用线程处理单个文件 |
 | `xlsx.js` | XLSX 转换器 | ZIP 中央目录、工作表映射、流式自解析、表格格式化与库回退 |
-| `docx-archive.js` | DOCX 包和图片 | fflate 解包与重打包、Mammoth 转换和图片全量抽取 |
+| `docx-archive.js`、`docx-parts.js` | DOCX 包和图片 | 按条目读取与兼容解包、Mammoth 转换和图片全量抽取 |
 | `docx.js` | DOCX 页面处理 | 原生 XML 预处理、图片描述、附件 Blob、HTML 转 Markdown 和公式还原 |
 | `integrity.js` | 完整性诊断 | 共享图片内嵌能力、mammoth 消息分类和完整性摘要 |
 | `convert.js` | 注册表/统一入口 | registry = { pdf, docx, xlsx, image, text }、convert()（护栏/嗅探调度/meta 同步） |
@@ -83,9 +83,9 @@ async function convert(file /* File */) -> Promise<{
 
 ### Office 文件的线程与所有权
 
-`convert(file)` 完成嗅探与预检后，为每份 DOCX 或 XLSX 创建独立的 Blob Worker。通过转移列表交出本次读取的原始 `ArrayBuffer`，页面保留 File 供异常恢复。直接调用 `registry` 的代码仍在页面执行，调用方保留缓冲区所有权。
+`convert(file)` 完成嗅探与预检后，为每份 DOCX 或 XLSX 创建独立的 Blob Worker。小包通过转移列表交出原始 `ArrayBuffer`。超过 1 MiB 的输入先用前 64 KiB 嗅探，命中内置 Office 转换器才查末尾 65,557 字节。常规单卷目录完整落在尾窗时，页面直接传 File 与目录，预检复用展开大小。目录不足、特殊压缩或自定义转换器仍读取整包。直接调用 `registry` 的代码仍在页面执行，调用方保留缓冲区所有权。
 
-每次等待后台回复的上限为 120 秒。创建、投递、脚本加载、通信失败或超时后，页面清理监听器与定时器、终止已创建的线程并撤销对象 URL。只有原缓冲已转移时才重读 File。页面最多接手一次，成功时追加一条性能警告。损坏的文档和缺失的正文直接返回转换错误。成功和文档错误也都会释放线程。
+每次等待后台回复的上限为 120 秒。创建、投递、脚本加载、通信失败或超时后，页面清理监听器与定时器、终止已创建的线程并撤销对象 URL。页面保留 File 供恢复，只有缺少完整输入时才读整包。区间读取不兼容时先由专用线程使用原路径验证，废弃试读结果，不拼接两次解析的输出。页面最多接手一次，成功时追加一条性能警告。损坏的文档和缺失的正文直接返回转换错误。成功和文档错误也都会释放线程。
 
 ### 转换完整性
 
@@ -129,7 +129,10 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 - 输出限制：单文件 ≤50MB 护栏同上。
 
 ### 4.2 docx（mammoth 1.12.2 vendor 分文件；约定 2026-09-04：保留 GFM 表格）
-- Worker 用 fflate 解开整个包，转移 `word/document.xml` 给页面。页面用原生 DOMParser 与 XMLSerializer 处理公式、图片位置和描述，转回处理过的 XML。Worker 重打包并调用 `mammoth.convertToHtml`，将 HTML、诊断及图片交回，图片缓冲逐一列入转移列表。页面构造附件 Blob，调用 `htmlToMarkdown` 后还原 LaTeX。
+- 区间路径逐项从 File 读取，原生解压按块写入条目缓冲，核对展开长度和 CRC32。无法核对时重走 fflate 整包解压，错误沿用该路径的判定。原解包器不保证拒绝所有 CRC 差异。
+- 常用格式的大图在后台逐张固化为独立 Blob。临时包内只放每张图随机生成的 16 字节引用，Mammoth 实际回调决定附件顺序、MIME 和名称。复用同一图片时共享只读字节，回调未选中的图片在线程退出时释放。其余图片继续转移独占缓冲。
+- 超过 256 KiB 的正文若整篇只有无格式段落、文本游程和可选保留空格属性，先完整识别，再按段合并空白，复用解压缓冲存放 UTF-8 正文。原生 XML 接口仍验证根与命名空间，Mammoth 处理缩小的结构并提供诊断。仅返回预期普通段落时才采用转移的正文，否则重新解析原包。含实体、字段、样式、图片、表格和公式等复杂正文保留完整 XML，仍可能有较高峰值。
+- 页面用 DOMParser 与 XMLSerializer 处理公式、图片位置和描述，转回处理过的 XML。Worker 重打包并调用 mammoth.convertToHtml，交回 HTML、诊断及图片。页面用 htmlToMarkdown 处理常规输出后还原 LaTeX。
 - 页面从自身地址解析 Mammoth 的绝对 URL。Worker 校验协议、来源和脚本路径，以 `mode: 'same-origin'`、`redirect: 'error'` 读取随附资源，仅对该响应生成的临时 Blob 调用 `importScripts`。离线时可由现有服务工作线程提供资源。`file://` 下 DOCX 直接走页面回退，XLSX 仍可使用内联线程。
 - 图片处理（契约组 I · 2026-09-07 方案 A 定版；2026-12-15 对齐修订，~~原 v1 忽略图片旧描述已废止~~）：阈值 0 全量抽取至 `meta.assets`，Markdown 内写入相对路径引用 `![alt](assets/<docBase>-<N>.<ext>)`，导出侧提供二选一（单文件内嵌 / zip 随附件）；alt 取 `descr` 优先、空 `descr` 回落 `name`（仅去已知图片扩展名）。
 - 契约：C6（GFM 表格结构断言，gfmTableIssues）+ keyTokens（`DOC2MD-DOCX-OK-2026` 等）——共享 htmlToMarkdown 的 TXT/HTML 回归由 text-html 契约用例保障。
@@ -145,7 +148,7 @@ GIF 需要非零画布和至少一帧图像。嗅探按长度跳过色表、扩�
 
 ### 4.4 xlsx（自解析主路径 + read-excel-file 5.8.7 回退；t33 流式 / t8 映射）
 - 主路径为内置流式自解析（零依赖 ZIP 中央目录 + DecompressionStream('deflate-raw')，t33）；`read-excel-file@5.8.7`（MIT）官方 browser bundle 同源分文件 `vendor/read-excel-file.min.js`（UMD，全局 `readXlsxFile`）仅作异常/护栏回退。
-- Worker 完成工作簿映射、逐表自解析和 Markdown 格式化。需要库回退时，转回原包与已知映射，由页面执行依赖 DOMParser 的库及其诊断。此路径沿用既有风险提示与后端标识。
+- Worker 完成工作簿映射、逐表自解析和 Markdown 格式化。区间路径一次只持有当前工作表或共享字符串的压缩输入，等尾部检查和错误重放结束后再释放。需要库回退时，转回原包与已知映射，由页面执行依赖 DOMParser 的库及其诊断。此路径沿用既有风险提示与后端标识。
 - 大型压缩条目分批送入原生解压器，按原生输出块宽度拼齐后再解码。工作表读到上限外第一行，共享字符串读到所需的最大索引。若首块已满足扫描窗口，保留首次读取后的取消行为。若读了多个块，再排空压缩流以检查写入错误，余量不进入文本解析和 `meta.scan.bytes`。若只有关闭流时才发现截短，用扫描期间拉取的压缩前缀复核原生取消时机。手动关闭的 WebIDL 包装前缀会剥回基础解压错误，使错误文案与单次输入一致。
 - sheet 映射（t8）：`xlsxWorkbookMap` 解析 `xl/workbook.xml`（`<sheet name + r:id>` 按 tab 顺序）+ `xl/_rels/workbook.xml.rels`（`Id→Target`）→ 自解析按 target 读表——不再按 `sheet{N}.xml` 索引（Excel 拖表重排/删表后文件名与顺序脱钩 → 旧实现静默张冠李戴；解析失败回退库路径）。
 - 库回退时若缺少 `DecompressionStream`，用内置 fflate 补读压缩的工作簿、关系和样式，按原标签名选前 5 张表。逐块探测工作表声明区域与前 1000 行实际范围，按表报告确认的丢行、丢列。表格内容仍由 read-excel-file 读取。
