@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 758,
-        "pass": 755,
+        "total": 764,
+        "pass": 761,
         "fail": 0,
         "skip": 3
       },
       "measured": {
         "at": "2026-12-30",
-        "source": "Windows 独立检出，Node 26 与系统 Edge 运行 npm test 全量 TAP 对账。新增 DOCX 普通段落的 U+0085 空白折叠及 U+0086 保留验证。可选 PDF 样例缺失时 B5、C2 跳过，组 Y 固定整组跳过。"
+        "source": "Windows 独立检出，Node 26 与系统 Edge 运行 npm test 全量 TAP 对账。新增 Office ZIP 分配守卫组及 5 个子测试。可选 PDF 样例缺失时 B5、C2 跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }

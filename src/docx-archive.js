@@ -1,3 +1,5 @@
+import { checkedZip } from './zip-size.js';
+
 const IMAGE_EXT_MAP = {
   jpeg: 'jpg',
   tiff: 'tif',
@@ -42,7 +44,7 @@ export function unpackDocx(buf) {
   const F = globalThis.fflate;
   if (!F) throw new Error('fflate 未加载');
   let entries;
-  try { entries = F.unzipSync(buf); }
+  try { entries = checkedZip(buf, true); }
   catch { throw new Error('文件已损坏或不是有效的 Office 文档（zip 解压失败）'); }
   const docEntry = entries['word/document.xml'];
   if (!docEntry) throw new Error('文件已损坏或不是有效的 Office 文档（缺 word/document.xml）');

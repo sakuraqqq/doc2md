@@ -1,3 +1,5 @@
+import { PREALLOC_LIMIT, sizeCheck, crcTable, checksum } from './zip-size.js';
+
 const DOC = 'word/document.xml';
 const WORD = 'http' + '://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const MARK = '<w:p><w:r><w:t>plain</w:t></w:r></w:p>';
@@ -49,46 +51,37 @@ function compactBody(data) {
   return used ? { xml: encoder.encode(start + MARK + END), text: data.subarray(0, used) } : null;
 }
 
+async function readInflated(blob, consume) {
+  const reader = blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      consume(value);
+      value.buffer.transfer?.(0);
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  }
+}
+
 async function expand({ blob, meta }) {
   if (!meta.method) return new Uint8Array(await blob.arrayBuffer());
-  const stream = blob.stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  const reader = stream.getReader();
+  // Blob 不可变。大条目先逐块校验再重读，不同时保留所有块和完整输出。
+  if (meta.uncompSize > PREALLOC_LIMIT) {
+    const check = sizeCheck(meta.uncompSize, meta.crc);
+    await readInflated(blob, check.push);
+    check.finish();
+  }
   const data = new Uint8Array(meta.uncompSize);
   let pos = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
+  await readInflated(blob, value => {
     data.set(value, pos);
     pos += value.length;
-    value.buffer.transfer?.(0);
-  }
+  });
   if (pos !== data.length) throw new Error('ZIP 条目长度不符');
   return data;
-}
-
-function crcTable() {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < table.length; i++) {
-    let v = i;
-    for (let bit = 0; bit < 8; bit++) v = (v >>> 1) ^ ((v & 1) ? 0xedb88320 : 0);
-    table[i] = v;
-  }
-  // 图片和正文共用四个字节位置的余数表，缩短逐字节校验的串行依赖。
-  const next = prev => prev.map(v => (v >>> 8) ^ table[v & 255]);
-  const second = next(table), third = next(second);
-  return [table, second, third, next(third)];
-}
-
-function checksum(data, [a, b, c, d]) {
-  let v = 0xffffffff;
-  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  let i = 0;
-  for (; i + 4 <= data.length; i += 4) {
-    v ^= view.getUint32(i, true);
-    v = d[v & 255] ^ c[(v >>> 8) & 255] ^ b[(v >>> 16) & 255] ^ a[v >>> 24];
-  }
-  for (; i < data.length; i++) v = (v >>> 8) ^ a[(v ^ data[i]) & 255];
-  return (v ^ 0xffffffff) >>> 0;
 }
 
 // 临时包只给图片回调传不透明引用。保留独立 Blob，源文件被移动后附件仍可读取。

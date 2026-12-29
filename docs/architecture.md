@@ -87,6 +87,8 @@ async function convert(file /* File */) -> Promise<{
 
 每次等待后台回复的上限为 120 秒。创建、投递、脚本加载、通信失败或超时后，页面清理监听器与定时器、终止已创建的线程并撤销对象 URL。页面保留 File 供恢复，只有缺少完整输入时才读整包。区间读取不兼容时先由专用线程使用原路径验证，废弃试读结果，不拼接两次解析的输出。页面最多接手一次，成功时追加一条性能警告。损坏的文档和缺失的正文直接返回转换错误。成功和文档错误也都会释放线程。
 
+Office ZIP 的解压尺寸来自不可信目录。单个 DEFLATE 条目超过 32 MiB 时，`zip-size.js` 先分块核对实际字节数和 CRC，再允许按声明分配。该值只决定是否预检，不限制合法文件大小。DOCX 区间读取重读同一个 Blob。完整解包利用 fflate 的目录过滤器，在分配前按目录顺序定位大条目。XLSX 通用库也会按目录预分配，调用前用同一过滤器只做预检。存储条目按实际输入区间读取。
+
 ### 转换完整性
 
 成功时 `meta.integrity = { status: 'complete' | 'partial', issues: Issue[] }`。转换器可额外返回 `issues`，由 convert 统一汇总。complete 表示没有检测到已知降级，issues 为空。partial 表示有可用输出且存在以下已知降级。失败沿用非空 error、空 Markdown 和空 warnings，不附 integrity。PDF 页数大于零且全部跳过，或图片本地 OCR 按既有重试和评分规则选定的文本为空时，均报告失败。这也适用于 BYO 失败后回退本地 OCR。原有 warnings（含非损失信息）、truncated、scan、assets 和截断首行注释保持原义。
