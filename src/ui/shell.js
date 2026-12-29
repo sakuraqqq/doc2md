@@ -2,11 +2,12 @@ import { initLanguage } from './language.js';
 import { diagBoot } from './diag.js';
 import { $, mdViewer, searchPage } from './dom.js';
 import { closeClearDialog, closeSearchPage, filesEls, initHistoryUI, paintSearchButton, paintSearchSummary, paintSessionResult, recordHistory, refreshFilesPanel, saveSummary, searchRecordButton, shareMimeOf, showingResultSearch } from './files.js';
-import { DOWNLOAD_DIR_PATH, isHapticEnabled, setHapticEnabled } from './native.js';
+import { initSaveDirectory } from './save-directory.js';
+import { isHapticEnabled, setHapticEnabled } from './native.js';
 import { setStatus } from './notice.js';
 import { closeRowMenu, initResultsControls } from './results.js';
 import { initRipple } from './ripple.js';
-import { exportDiagLog } from './save.js';
+import { exportDiagLog, reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
 import { activateTab, initSwipe, initTabs } from './tabs.js';
 import { applyTheme, initTheme, storedTheme } from './theme.js';
@@ -32,10 +33,6 @@ export function back() {
 export function returnToConversion() {
   for (const [isOpen, close] of BACK_LAYERS) if (isOpen()) close();
 }
-function paintSaveLocation() {
-  const el = document.getElementById('saveLocationVal');
-  if (el) el.textContent = DOWNLOAD_DIR_PATH;
-}
 function initHapticSwitch() {
   const sw = document.getElementById('hapticSwitch');
   if (!sw) return;
@@ -48,7 +45,7 @@ function initHapticSwitch() {
 }
 function initShell() {
   initLanguage(setStatus);
-  paintSaveLocation();
+  initSaveDirectory();
   initHapticSwitch();
   initTabs();
   initSwipe();
@@ -63,7 +60,7 @@ function initShell() {
   const exportLog = document.getElementById('exportLog');
   if (exportLog) {
     exportLog.addEventListener('click', () => {
-      exportDiagLog().catch(() => setStatus('诊断日志导出失败', true));
+      exportDiagLog().catch(reportSaveError);
     });
   }
   applyTheme(storedTheme(), false);

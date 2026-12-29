@@ -812,7 +812,7 @@ Z6-11 冻结深夜天青 V 的 monochrome XML、五档前景 PNG 与两份启动
 | 编号 | 断言 | 标准 | 当前 |
 |---|---|---|---|
 | Z10-0 | A1 数据层：`src/history-store.js` 存在；`LIMIT = 200` **唯一一处**；无 localStorage / sessionStorage / indexedDB / fetch / XHR / WebSocket（先剥注释再扫） | 静态 | ✅ 绿（2026-10-22 卡 060） |
-| Z10-1 | A1/A3/A6/A7 原生：`doc2md-history.json` + `.tmp` + `getFD().sync()` **先于** `renameTo`；`writeTextToDownloads` 回查真实 `DISPLAY_NAME`；打开 = `ACTION_VIEW` + 读授权 + `ClipData`；分享 = `ACTION_SEND` + `EXTRA_STREAM` + `createChooser`；`historyCheck` 区分 `FileNotFoundException`；release manifest 仅 INTERNET 且无 `<provider>`（剥注释） | 静态 | ✅ 绿 |
+| Z10-1 | A1/A3/A6/A7 原生：`doc2md-history.json` + `.tmp` + `getFD().sync()` **先于** `renameTo`；`Output.publish` 回查真实 `DISPLAY_NAME`；打开 = `ACTION_VIEW` + 读授权 + `ClipData`；分享 = `ACTION_SEND` + `EXTRA_STREAM` + `createChooser`；`historyCheck` 区分 `FileNotFoundException`；release manifest 仅 INTERNET 且无 `<provider>`（剥注释） | 静态 | ✅ 绿 |
 | Z10-2 | A2 200/201：恰好 200 不淘汰；第 201 条后仍 200、新记录在列、`createdAt` 最小者被淘汰、恰好 1 条 | 运行时（memory 后端） | ✅ 绿 |
 | Z10-2b | **F1 批量并发**：3 件同时 `append` + **慢写**（延迟写桩）⇒ 内存与磁盘都 **3 条**；迟到旧写不得覆盖新写 | 运行时（memory 后端 + 慢写桩） | ✅ 绿（2026-10-23 退回重修） |
 | Z10-3 | A2/A8 顺序与搜索：`createdAt` 倒序；同毫秒按插入序（后插入在前）；搜索大小写不敏感子串且**不改**数组 / 顺序 / `createdAt` | 运行时 | ✅ 绿 |
@@ -1382,7 +1382,7 @@ B143 批量保存改按「内嵌 `.md` 优先、`.zip` 兜底」处理带附件�
 | 107-3 | 老 APK 无 `nativeBinaryPlugin` 时，批量保存中的纯文本与小图内嵌 `.md` 照常保存并记历史；触发 zip 兜底的 WMF 项可见失败（不静默写裸 `.md`、不记历史、`#status` 与 `#toast` 均报失败）。 |
 | 107-4 | 文件 Tab 打开 4 行短历史 `.md`（`079-share-check.md`）点「复制原文」：下载按钮保持隐藏，剪贴板拿到完整原文，不出现「文件过大/复制已取消」，且 `copyPendingOriginal` / `savePendingOriginal` 调用均为 0；9 MB `truncated` 对照仍报 1 MB 上限与已保存原文件提示。 |
 | 107-5 | 错误横幅在关闭查看器、真实切换 Tab（重复点当前 Tab 不清）、直接打开下一份无错文件三个时点全部清除（`#status`、`#mdViewerStatus`、`#searchPageStatus` 无旧错误、无 `no pending file`）；`showExternalError` 当前文件错误、非错误进度（「正在处理…」）与无关成功提示（「完成：共 2 个文件。」）均不被误清。 |
-| 107-6 | 外部入口打开小文本并点「下载原文」：`savePendingOriginal` 真实写出一致内容与字节数并显示校验通过提示；字节数不匹配报「保存校验失败」，`no_pending_file` 报中文失效提示且不被误清；Java `savePendingOriginal` 仍走 `copyUriToDownloads` 流式写盘与结构化错误码。 |
+| 107-6 | 外部入口打开小文本并点「下载原文」：`savePendingOriginal` 真实写出一致内容与字节数并显示校验通过提示；字节数不匹配报「保存校验失败」，`no_pending_file` 报中文失效提示且不被误清；Java `savePendingOriginal` 仍走 `SaveSession.copy` 流式写盘与结构化错误码。 |
 
 ### 卡 108 高频交互收口（`B145` / `B146` / `B105`）
 
@@ -1435,3 +1435,10 @@ B145 在 `src/ui/notice.js` 的 `copyText()` 中抽出 `flashCopiedButton()`，�
 - 英文扫描包含文本、标题、输入提示和无障碍标签，覆盖转换、结果、批量、预览、搜索、历史、清除、错误、保存、诊断和自配图片 OCR。窄屏放宽字距，检查溢出与批量按钮的实际命中。
 - 切换后文档、勾选状态、历史记录和未提交的配置草稿应保留。Android 模拟桥覆盖过期回读、偏好隔离和系统反向同步，资源检查覆盖语言声明及原生中英字符串。真机另核对系统应用语言列表、重启和配置变更前后的结果。
 - 原生保存失效分支必须使用本地化资源、拒绝时返回 `no_pending_file` 并立即返回。中文路径仍校验原有提示与操作结果。
+
+### Android 保存目录与保存回执
+
+- `tests/save-directory.test.mjs` 使用浏览器和模拟原生桥。Web 隐藏目录操作并继续下载。Android 选择、取消、刷新与恢复默认时，目录显示值取自原生快照。历史保存真实文件名和文档 URI，自定义记录附带保存时的目录名。切换位置不修改已有记录，授权失效时预览和分享须明确报错。
+- 单份、内嵌、批量、ZIP、原文与日志使用各自保存回执中的目录。验证内嵌文本与解压后的附件字节一致、512 KiB 分块上限、会话标识、总长、失败回滚和清理失败提示。整批失败不显示保存成功，失败不得改走浏览器或默认目录。日志不含自定义目录、文件名或 URI。
+- JVM 的 `DirectoryChoiceTest` 验证重选、重建、释放重试、提交失败与授权数量边界。`SaveSessionTest` 验证唯一命名、排除已存在的文档 ID、分块和流式字节一致、打开失败、写入失败、关闭失败、长度不匹配、等长损坏、发布失败及取消时无法清理。
+- 设备验收另核对系统选择范围、重启后持久授权、实际目录与最终文件名、重名哨兵、逐件字节和 ZIP 解包、旧授权释放、无法删除及接收端读取。浏览器模拟与 JVM 用例均不覆盖系统提供方的实际行为。

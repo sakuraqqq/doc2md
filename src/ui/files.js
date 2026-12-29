@@ -14,7 +14,7 @@ import {
 } from '../history-store.js';
 import { $, batchBar, hintEl, resultsPanel, searchBackground, searchClear, searchCount, searchEmpty, searchInput, searchList, searchPage, searchResults, searchStatus } from './dom.js';
 import { fmtSize, renderHighlightedText } from './fmt.js';
-import { DOWNLOAD_DIR_PATH, nativePluginObject, triggerHaptic } from './native.js';
+import { ACCESS_LOST, DOWNLOAD_DIR_PATH, nativePluginObject, triggerHaptic } from './native.js';
 import { nativeNotice, setStatus } from './notice.js';
 import { ROW_ENTER_BUDGET_MS, closeRowMenu, markRowEnter, resultRows, updateResultsChrome } from './results.js';
 import { state as uiState } from './state.js';
@@ -26,7 +26,7 @@ let filesCleared = false;
 let checkFailed = false;
 let sessionLast = null;
 let invalidByUri = new Set();
-let checkErrorByUri = new Set();
+let checkErrorByUri = new Map();
 export function filesEls() {
   const byId = (id) => document.getElementById(id);
   return {
@@ -81,14 +81,15 @@ function emptyKind(state, shownCount, total) {
   if (filesCleared) return 'cleared';
   return 'never';
 }
-function filesMetaText(shownCount, total) {
+function filesMetaText(records, total) {
   // 核验失败时列表没有失效标记，需说明状态未知，避免让人误以为所有文件都存在。
   if (!total) return '共 0 项';
-  return msg(checkFailed ? '共 {count} 项 · 保存在 {folder} · 核验失败，文件状态未知' : '共 {count} 项 · 保存在 {folder}',
-    { count: total, folder: DOWNLOAD_DIR_PATH });
+  const folders = new Set(records.map(r => r.location || DOWNLOAD_DIR_PATH));
+  const source = checkFailed ? '共 {count} 项 · 保存在 {folder} · 核验失败，文件状态未知' : '共 {count} 项 · 保存在 {folder}';
+  return () => t(source, { count: total, folder: folders.size === 1 ? folders.values().next().value : t('多个目录') });
 }
-function paintMeta(el, shownCount, total) {
-  if (el.meta) setText(el.meta, filesMetaText(shownCount, total));
+function paintMeta(el, records, total) {
+  if (el.meta) setText(el.meta, filesMetaText(records, total));
 }
 // 文件页入口也适用于无法写入新历史、但仍可读取已有记录的系统。
 export function paintSearchButton(el) {
@@ -122,10 +123,10 @@ function paintClear(el, state, supported, total) {
     ? '只删除 App 内的记录，不会删除已经下载的文件'
     : unsupportedNote(state.support) || '当前不可用');
 }
-function paintChrome(state, shownCount, total) {
+function paintChrome(state, total) {
   const el = filesEls();
   const supported = Boolean(state.support && state.support.supported);
-  paintMeta(el, shownCount, total);
+  paintMeta(el, state.records, total);
   paintSearchButton(el);
   paintRetry(el, supported);
   paintKeep(el, state, supported);
@@ -151,7 +152,9 @@ function makeTypeIcon(rec, invalid) {
 }
 function recordMetaText(rec) {
   const parts = [historyRelTime(rec.createdAt), fmtSize(rec.bytes)];
-  if (invalidByUri.has(rec.uri)) parts.push(t('文件已不存在'));
+  if (rec.location) parts.push(rec.location);
+  if (checkErrorByUri.get(rec.uri) === 'access_lost') parts.push(t('目录授权已失效'));
+  else if (invalidByUri.has(rec.uri)) parts.push(t('文件已不存在'));
   else if (checkErrorByUri.has(rec.uri)) parts.push(t('无法确认文件状态'));
   return parts.filter(Boolean).join(' · ');
 }
@@ -245,7 +248,7 @@ function renderFilesPanel(state) {
     }
   }
   staggerFilesIfNeeded(rows, enterBatch);
-  paintChrome(state, all.length, all.length);
+  paintChrome(state, all.length);
   paintEmptyStates(state, all.length, all.length);
   if (uiState.activeTabName === 'files') renderSearchPage();
 }
@@ -257,12 +260,12 @@ function collectCheckResults(results) {
   for (const item of results) {
     if (!item || !item.uri) continue;
     if (item.exists === false) invalidByUri.add(item.uri);
-    else if (item.error) checkErrorByUri.add(item.uri);
+    else if (item.error) checkErrorByUri.set(item.uri, item.error);
   }
 }
 async function verifyRecords(state) {
   invalidByUri = new Set();
-  checkErrorByUri = new Set();
+  checkErrorByUri = new Map();
   checkFailed = false;
   if (!(state.support && state.support.supported) || !state.records.length) return;
   const chk = await historyCheck(state.records);
@@ -411,6 +414,7 @@ function wireSearchPage(entry) {
   });
 }
 function shareFailMessage(res) {
+  if (res?.error === 'access_lost') return ACCESS_LOST;
   if (!res) return '分享失败：未知错误';
   if (res.error === 'no_app') return '没有可用的分享应用';
   return () => t('分享失败：{reason}', { reason: t(res.error || '未知错误') });
@@ -433,7 +437,7 @@ async function shareHistoryRecord(rec) {
   setStatus('正在打开分享……');
   try {
     const res = await plugin.shareContentUri({ uri: rec.uri, mime: shareMimeOf(rec), name: rec.name });
-    if (!res || res.ok !== true) setStatus(shareFailMessage(res), true);
+    if (!res || res.ok !== true) nativeNotice(shareFailMessage(res), true);
     // 调起分享面板不代表已经发送。
     else setStatus(msg('已打开分享：{name}', { name: rec.name }));
 
@@ -444,10 +448,12 @@ async function shareHistoryRecord(rec) {
 async function openZipRecord(plugin, rec) {
   const res = await plugin.openContentUri({ uri: rec.uri, mime: rec.mime || 'application/zip' });
   if (res && res.ok === true) return;
+  if (res?.error === 'access_lost') return nativeNotice(ACCESS_LOST, true);
   const msg = res && res.error === 'no_app' ? '没有可用的应用打开该 zip 文件' : () => t('打开失败：{reason}', { reason: t(res?.error || '未知错误') });
   setStatus(msg, true);
 }
 function showHistoryMarkdown(rec, res, trigger) {
+  if (res?.error === 'access_lost') return nativeNotice(ACCESS_LOST, true);
   if (res?.ok !== true) {
     setStatus(() => t('打开失败：{reason}', { reason: t(res?.error || '文件读取失败') }), true);
     return;
@@ -568,9 +574,10 @@ function batchDetailText(counts) {
 }
 export function saveSummary(ok, failed, where, note, counts) {
   const detail = batchDetailText(counts);
-  const args = { ok, failed, count: ok + failed, detail, where: t(where) };
+  const args = { ok, failed, count: ok + failed, detail, where: typeof where === 'function' ? where() : t(where) };
   let source;
-  if (failed === 0) source = detail ? '已保存 {count} 个文件（{detail}）到「{where}」' : '已保存 {count} 个 .md 到「{where}」';
+  if (!ok && failed) source = '{count} 个文件保存失败';
+  else if (failed === 0) source = detail ? '已保存 {count} 个文件（{detail}）到「{where}」' : '已保存 {count} 个 .md 到「{where}」';
   else source = detail ? '已保存 {ok} 个（{detail}） / {failed} 个失败（共 {count} 个）' : '已保存 {ok} 个 / {failed} 个失败（共 {count} 个）';
   const base = t(source, args);
   return note ? base + ' · ' + note : base;
@@ -623,6 +630,7 @@ export function recordHistory(res, kind) {
     name: res.filename,
     uri: res.uri,
     bytes: res.bytes,
+    location: res.custom ? res.location : undefined,
     kind: isZip ? 'zip' : 'md',
     mime: isZip ? 'application/zip' : 'text/markdown',
   })

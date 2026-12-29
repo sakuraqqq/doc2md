@@ -13,6 +13,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
+import java.io.IOException;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 import android.util.Log;
@@ -47,7 +49,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 // MainActivity 注册此插件后，网页通过 Capacitor.Plugins.Doc2mdNative 调用。
-// WebView 不接管下载链接。文本直接写入 Downloads，ZIP 等二进制文件分块传输。
+// WebView 不接管下载链接。文本和原文写入当前目录，ZIP 等二进制文件分块传输。
 @CapacitorPlugin(name = "Doc2mdNative")
 public class Doc2mdNativePlugin extends Plugin {
 
@@ -56,16 +58,10 @@ public class Doc2mdNativePlugin extends Plugin {
     // API 29+ 的 MediaStore 和 24-28 的公共目录写入共用 Download/WenZhuanMD/。
     private static final String DOWNLOAD_SUBDIR = "WenZhuanMD";
 
-    // 整包转 Base64 会在网页和原生端同时占用多份内存。每个插件实例只维护一个分块写入会话。
-    private OutputStream binOut;
-    private Uri binUri;
-    private File binFile;
-    private String binName;
-    private long binBytes;
-
     @Override
     public void load() {
         themeInstance = this;
+        directory = new SaveDirectory(getContext());
         shares = new ShareInbox<>(new File(getContext().getCacheDir(), "incoming"), SHARE_READS, SHARE_CLEANUP,
                 seq -> bridge.execute(() -> notifyListeners("doc2mdShare", new JSObject().put("seq", seq), false)));
         // 冷启动时先在后台读取。Capacitor 还可能把启动 Intent 转给 handleOnNewIntent，由 startOpenRead 去重。
@@ -615,24 +611,27 @@ public class Doc2mdNativePlugin extends Plugin {
             call.reject(AppLanguage.text(getActivity(), R.string.expired), "no_pending_file");
             return;
         }
-        new Thread(() -> {
+        SAVES.execute(() -> {
             try {
-                String[] actual = new String[1];
-                long bytes = copyUriToDownloads(uri, name == null ? "opened.md" : name, mime,
-                        sizeKnown ? expected : -1, actual);
-                JSObject r = new JSObject();
-                r.put("bytes", bytes);
-                r.put("expected", sizeKnown ? expected : -1);
-                r.put("filename", actual[0] != null ? actual[0] : name);
-                raceLog("SAVE_ORIGINAL name=" + shortUri(uri) + " filename=" + actual[0]
-                        + " bytes=" + bytes + " expected=" + (sizeKnown ? expected : -1) + " pendingCleared=1");
-                call.resolve(r);
+                long length = sizeKnown ? expected : -1;
+                Output output = new Output(name == null ? "opened.md" : name,
+                        mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
+                try (SaveSession session = new SaveSession(output, length)) {
+                    try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                        if (in == null) throw new IOException("source");
+                        session.copy(in);
+                    }
+                    JSObject result = output.finish(session).put("expected", length);
+                    raceLog("SAVE_ORIGINAL name=" + shortUri(uri) + " filename=" + result.optString("filename")
+                            + " bytes=" + session.bytes() + " expected=" + length + " pendingCleared=1");
+                    call.resolve(result);
+                }
             } catch (Exception e) {
-                Log.w(TAG, "SAVE_ORIGINAL_FAIL " + e);
-                raceLog("SAVE_ORIGINAL_FAIL name=" + shortUri(uri) + " reason=" + e.getMessage());
-                call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
+                raceLog("SAVE_ORIGINAL_FAIL name=" + shortUri(uri) + " reason="
+                        + ("size mismatch".equals(e.getMessage()) ? "size mismatch" : "write failed"));
+                rejectSave(call, e);
             }
-        }, "doc2md-save").start();
+        });
     }
 
     // 仅调试版记录查看器状态，以便对照原生读取顺序。
@@ -706,126 +705,6 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    private long copyUriToDownloads(Uri src, String name, String mime, long expected, String[] actualName)
-            throws Exception {
-        ContentResolver cr = getContext().getContentResolver();
-        InputStream in = cr.openInputStream(src);
-        if (in == null) {
-            throw new Exception("openInputStream returned null");
-        }
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, name);
-                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBDIR);
-                values.put(MediaStore.Downloads.MIME_TYPE,
-                        mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
-                values.put(MediaStore.Downloads.IS_PENDING, 1);
-                Uri target = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (target == null) {
-                    throw new Exception("MediaStore insert returned null");
-                }
-                try {
-                    OutputStream out = cr.openOutputStream(target);
-                    if (out == null) {
-                        throw new Exception("openOutputStream returned null");
-                    }
-                    long bytes = 0;
-                    try {
-                        byte[] buf = new byte[64 * 1024];
-                        int n;
-                        while ((n = in.read(buf)) != -1) {
-                            out.write(buf, 0, n);
-                            bytes += n;
-                        }
-                    } finally {
-                        try {
-                            out.close();
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    if (expected >= 0 && bytes != expected) {
-                        throw new Exception("size mismatch: written=" + bytes + " expected=" + expected);
-                    }
-                    ContentValues done = new ContentValues();
-                    done.put(MediaStore.Downloads.IS_PENDING, 0);
-                    if (cr.update(target, done, null, null) <= 0) {
-                        throw new Exception("update IS_PENDING failed");
-                    }
-                    String real = queryDisplayName(cr, target);
-                    actualName[0] = real == null ? "" : real;
-                    return bytes;
-                } catch (Exception e) {
-                    // 保存失败时回滚，避免留下半截文件或待发布的记录。
-                    try {
-                        cr.delete(target, null, null);
-                    } catch (Exception ignored) {
-                    }
-                    throw e;
-                }
-            }
-            File dir = new File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DOWNLOAD_SUBDIR);
-            if (!dir.exists() && !dir.mkdirs()) {
-                throw new Exception("mkdirs failed");
-            }
-            File f = new File(dir, name);
-            long bytes = 0;
-            try {
-                OutputStream out = new FileOutputStream(f);
-                try {
-                    byte[] buf = new byte[64 * 1024];
-                    int n;
-                    while ((n = in.read(buf)) != -1) {
-                        out.write(buf, 0, n);
-                        bytes += n;
-                    }
-                } finally {
-                    try {
-                        out.close();
-                    } catch (Exception ignored) {
-                    }
-                }
-                if (expected >= 0 && bytes != expected) {
-                    throw new Exception("size mismatch: written=" + bytes + " expected=" + expected);
-                }
-            } catch (Exception e) {
-                if (f.exists()) {
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
-                }
-                throw e;
-            }
-            actualName[0] = name;
-            return bytes;
-        } finally {
-            try {
-                in.close();
-            } catch (Exception ignored) {
-            }
-        }
-    }
-
-    // 原文下载后回查系统分配的显示名，重名时可能与请求名不同。查不到就返回 null。
-    private String queryDisplayName(ContentResolver cr, Uri uri) {
-        Cursor c = null;
-        try {
-            c = cr.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null);
-            if (c != null && c.moveToFirst()) {
-                String n = c.getString(0);
-                if (n != null && !n.isEmpty()) {
-                    return n;
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (c != null) {
-                c.close();
-            }
-        }
-        return null;
-    }
-
     private static String sha256Hex(String text) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -896,150 +775,170 @@ public class Doc2mdNativePlugin extends Plugin {
         return out.toString();
     }
 
+    // 目录变更和所有写入在同一后台队列上执行，阻止分块期间释放正在使用的授权。
+    private static final Executor SAVES = Executors.newSingleThreadExecutor();
+    private SaveDirectory directory;
+    private SaveSession binary;
+    private Output binaryOutput;
+    private String binaryId;
+    private boolean picking;
+
+    @PluginMethod
+    public void getSaveDirectory(PluginCall call) {
+        directoryRequest(call, null);
+    }
+
+    @PluginMethod
+    public void resetSaveDirectory(PluginCall call) {
+        directoryRequest(call, "");
+    }
+
+    private void directoryRequest(PluginCall call, String selection) {
+        SAVES.execute(() -> {
+            try {
+                if (selection != null && binary != null) {
+                    call.reject("busy", "save_busy");
+                    return;
+                }
+                call.resolve(directory.snapshot(selection));
+            } catch (Exception e) {
+                call.reject("directory", "directory_unavailable");
+            }
+        });
+    }
+
+    @PluginMethod
+    public synchronized void pickSaveDirectory(PluginCall call) {
+        if (picking) {
+            call.reject("busy", "save_busy");
+            return;
+        }
+        picking = true;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(SaveDirectory.ACCESS | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        try {
+            startActivityForResult(call, intent, "saveDirectoryResult");
+        } catch (RuntimeException e) {
+            picking = false;
+            call.reject("picker", "directory_unavailable");
+        }
+    }
+
+    @ActivityCallback
+    private synchronized void saveDirectoryResult(PluginCall call, ActivityResult result) {
+        picking = false;
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK) {
+            call.resolve(new JSObject().put("cancelled", true));
+            return;
+        }
+        Intent data = result.getData();
+        Uri tree = data == null ? null : data.getData();
+        if (tree == null || !ContentResolver.SCHEME_CONTENT.equals(tree.getScheme())
+                || !DocumentsContract.isTreeUri(tree) || (data.getFlags() & SaveDirectory.ACCESS) != SaveDirectory.ACCESS) {
+            call.reject("grant", "directory_unavailable");
+            return;
+        }
+        directoryRequest(call, tree.toString());
+    }
+
+    private void rejectSave(PluginCall call, Exception e) {
+        String code = e instanceof SaveDirectory.Unavailable || e instanceof SecurityException
+                ? "directory_unavailable" : "write_failed";
+        if (e instanceof SaveSession.CleanupFailed) code = "cleanup_failed";
+        for (Throwable t : e.getSuppressed()) {
+            if (t instanceof SaveSession.CleanupFailed) code = "cleanup_failed";
+        }
+        call.reject(AppLanguage.text(getActivity(), R.string.save_failed), code);
+    }
+
     @PluginMethod
     public void saveText(PluginCall call) {
-        String filename = call.getString("filename", "doc2md-output.txt");
-        String text = call.getString("text", "");
-        String mime = call.getString("mime", "text/plain");
-        try {
-            call.resolve(writeTextToDownloads(filename, text, mime));
-        } catch (Exception e) {
-            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
-        }
+        SAVES.execute(() -> {
+            try {
+                byte[] text = call.getString("text", "").getBytes(StandardCharsets.UTF_8);
+                Output output = new Output(call.getString("filename", "doc2md-output.txt"),
+                        call.getString("mime", "text/plain"));
+                try (SaveSession session = new SaveSession(output, text.length)) {
+                    session.write(text);
+                    call.resolve(output.finish(session));
+                }
+            } catch (Exception e) {
+                rejectSave(call, e);
+            }
+        });
     }
 
-    // API 29 及以上先创建待发布的 MediaStore 记录，提交前不显示半成品。
-    // API 24–28 写公共下载目录需要 WRITE_EXTERNAL_STORAGE。当前应用未声明该权限，通常会写入失败。
-    // 特殊授权允许写入时，ZIP 直接使用请求名，可能覆盖同名文件。
     @PluginMethod
     public void beginBinary(PluginCall call) {
-        String filename = call.getString("filename", "doc2md-output.zip");
-        String mime = call.getString("mime", "application/octet-stream");
-        abortBinaryQuietly();
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-                values.put(
-                        MediaStore.Downloads.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBDIR);
-                values.put(MediaStore.Downloads.MIME_TYPE, mime);
-                values.put(MediaStore.Downloads.IS_PENDING, 1);
-                ContentResolver cr = getContext().getContentResolver();
-                Uri target = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (target == null) {
-                    throw new Exception("MediaStore insert returned null");
-                }
-                OutputStream os = cr.openOutputStream(target);
-                if (os == null) {
-                    cr.delete(target, null, null);
-                    throw new Exception("openOutputStream returned null");
-                }
-                binUri = target;
-                binOut = os;
-            } else {
-                File dir = new File(
-                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DOWNLOAD_SUBDIR);
-                if (!dir.exists() && !dir.mkdirs()) {
-                    Log.w(TAG, "SUBDIR_MKDIR_FAIL " + dir);
-                }
-                binFile = new File(dir, filename);
-                binOut = new FileOutputStream(binFile);
+        SAVES.execute(() -> {
+            if (binary != null) {
+                call.reject("busy", "save_busy");
+                return;
             }
-            binName = filename;
-            binBytes = 0;
-            JSObject ret = new JSObject();
-            ret.put("filename", filename);
-            call.resolve(ret);
-        } catch (Exception e) {
-            abortBinaryQuietly();
-            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
-        }
+            try {
+                String id = java.util.UUID.randomUUID().toString();
+                Output output = new Output(call.getString("filename", "doc2md-output.zip"),
+                        call.getString("mime", "application/octet-stream"));
+                binary = new SaveSession(output, call.getData().optLong("expected", -1));
+                binaryOutput = output;
+                binaryId = id;
+                call.resolve(new JSObject().put("session", id));
+            } catch (Exception e) {
+                rejectSave(call, e);
+            }
+        });
     }
 
-    // 每次只解码当前块，避免在原生端重新拼出整份 Base64。
+    private boolean ownsBinary(PluginCall call) {
+        if (binary != null && binaryId.equals(call.getString("session"))) return true;
+        call.reject("session", "write_failed");
+        return false;
+    }
+
     @PluginMethod
     public void appendBinary(PluginCall call) {
-        if (binOut == null) {
-            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
-            return;
-        }
-        try {
-            byte[] chunk = Base64.decode(call.getString("data", ""), Base64.NO_WRAP);
-            binOut.write(chunk);
-            binBytes += chunk.length;
-            JSObject ret = new JSObject();
-            ret.put("bytes", binBytes);
-            call.resolve(ret);
-        } catch (Exception e) {
-            abortBinaryQuietly();
-            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
-        }
+        SAVES.execute(() -> {
+            if (!ownsBinary(call)) return;
+            try {
+                binary.write(Base64.decode(call.getString("data", ""), Base64.NO_WRAP));
+                call.resolve(new JSObject().put("bytes", binary.bytes()));
+            } catch (Exception e) {
+                try {
+                    clearBinary().close();
+                } catch (SaveSession.CleanupFailed failure) {
+                    e.addSuppressed(failure);
+                }
+                rejectSave(call, e);
+            }
+        });
     }
 
-    // 取消时删除未写完的文件。提交后只认 MediaStore 回查的 DISPLAY_NAME，不能用请求名 binName 代替。
-    // 查不到名称或在 API 24–28 直接写文件时返回空名，网页据此跳过历史记录。
+    private SaveSession clearBinary() {
+        SaveSession session = binary;
+        binary = null;
+        binaryId = null;
+        binaryOutput = null;
+        return session;
+    }
+
     @PluginMethod
     public void endBinary(PluginCall call) {
-        if (binOut == null) {
-            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
-            return;
-        }
-        boolean commit = Boolean.TRUE.equals(call.getBoolean("commit", Boolean.TRUE));
-        try {
-            binOut.flush();
-        } catch (Exception e) {
-            Log.w(TAG, "BINARY_FLUSH_WARN " + e);
-        }
-        try {
-            binOut.close();
-        } catch (Exception e) {
-            Log.w(TAG, "BINARY_CLOSE_WARN " + e);
-        }
-        binOut = null;
-        if (!commit) {
-            discardPending();
-            JSObject ret = new JSObject();
-            ret.put("cancelled", true);
-            call.resolve(ret);
-            return;
-        }
-        try {
-            if (binUri != null) {
-                ContentValues done = new ContentValues();
-                done.put(MediaStore.Downloads.IS_PENDING, 0);
-                if (getContext().getContentResolver().update(binUri, done, null, null) <= 0) {
-                    // 发布失败时尝试删除待发布记录，再报告原始错误。
-                    try {
-                        getContext().getContentResolver().delete(binUri, null, null);
-                    } catch (Exception ignored) {
-                    }
-                    binUri = null;
-                    binBytes = 0;
-                    throw new Exception("update IS_PENDING failed");
+        SAVES.execute(() -> {
+            if (!ownsBinary(call)) return;
+            Output output = binaryOutput;
+            try (SaveSession session = clearBinary()) {
+                if (Boolean.TRUE.equals(call.getBoolean("commit", true))) {
+                    call.resolve(output.finish(session));
+                    return;
                 }
+            } catch (Exception e) {
+                rejectSave(call, e);
+                return;
             }
-            String real = (binUri != null) ? queryDisplayName(binUri) : null;
-            if (real == null) real = "";
-            JSObject ret = new JSObject();
-            ret.put("filename", real);
-            ret.put("bytes", binBytes);
-            if (binUri != null) {
-                ret.put("uri", binUri.toString());
-                ret.put("location", "Downloads/" + DOWNLOAD_SUBDIR + " (MediaStore, user-visible)");
-            } else {
-                ret.put("path", binFile == null ? "" : binFile.getAbsolutePath());
-                ret.put("location", "Downloads/" + DOWNLOAD_SUBDIR + " (legacy public dir)");
-            }
-            binUri = null;
-            binFile = null;
-            binName = null;
-            binBytes = 0;
-            call.resolve(ret);
-        } catch (Exception e) {
-            discardPending();
-            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
-        }
+            call.resolve(new JSObject().put("cancelled", true));
+        });
     }
 
     // 网页按 src/history-store.js 定义的格式提交整份 JSON，保存在应用私有目录。
@@ -1238,6 +1137,20 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
+    private boolean canForward(Uri uri) {
+        if (!DocumentsContract.isTreeUri(uri)) return true;
+        try (InputStream in = getContext().getContentResolver().openInputStream(checkedUri(uri))) {
+            return in != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private Uri checkedUri(Uri uri) {
+        if (!directory.readable(uri)) throw new SecurityException("access_lost");
+        return uri;
+    }
+
     @PluginMethod
     public void historyCheck(PluginCall call) {
         // 只有明确找不到文件才能判为不存在，权限或读取异常都保留未知状态。
@@ -1255,11 +1168,12 @@ public class Doc2mdNativePlugin extends Plugin {
                 }
                 try {
                     android.content.res.AssetFileDescriptor afd =
-                            getContext().getContentResolver().openAssetFileDescriptor(Uri.parse(s), "r");
-                    if (afd != null) {
-                        afd.close();
-                    }
+                            getContext().getContentResolver().openAssetFileDescriptor(checkedUri(Uri.parse(s)), "r");
+                    if (afd == null) throw new IOException("unavailable");
+                    afd.close();
                     item.put("exists", true);
+                } catch (SecurityException e) {
+                    item.put("error", "access_lost");
                 } catch (java.io.FileNotFoundException e) {
                     item.put("exists", false);
                 } catch (Exception e) {
@@ -1283,7 +1197,7 @@ public class Doc2mdNativePlugin extends Plugin {
         try {
             Uri uri = Uri.parse(s);
             ContentResolver cr = getContext().getContentResolver();
-            byte[] data = readPrefix(cr, uri, maxChars * 4 + 1);
+            byte[] data = readPrefix(cr, checkedUri(uri), maxChars * 4 + 1);
             boolean truncated = data.length > maxChars * 4;
             byte[] use = truncated ? java.util.Arrays.copyOf(data, maxChars * 4) : data;
             String text = decodeUtf8(use, !truncated);
@@ -1298,7 +1212,7 @@ public class Doc2mdNativePlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             ret.put("ok", false);
-            ret.put("error", String.valueOf(e.getMessage()));
+            ret.put("error", DocumentsContract.isTreeUri(Uri.parse(s)) ? "access_lost" : "read_failed");
             call.resolve(ret);
         }
     }
@@ -1317,6 +1231,10 @@ public class Doc2mdNativePlugin extends Plugin {
         Uri uri = requestedContentUri(call);
         if (uri == null) {
             resolveContentAction(call, "no_uri");
+            return;
+        }
+        if (!canForward(uri)) {
+            resolveContentAction(call, "access_lost");
             return;
         }
         try {
@@ -1357,6 +1275,10 @@ public class Doc2mdNativePlugin extends Plugin {
         Uri uri = requestedContentUri(call);
         if (uri == null) {
             resolveContentAction(call, "no_uri");
+            return;
+        }
+        if (!canForward(uri)) {
+            resolveContentAction(call, "access_lost");
             return;
         }
         if (forceShareNoApp) {
@@ -1426,43 +1348,12 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
-    // 关闭输出流后还要删除未提交的记录，挂起的 MediaStore 条目不会因为关流而自动消失。
-    private void abortBinaryQuietly() {
-        if (binOut != null) {
-            try {
-                binOut.close();
-            } catch (Exception e) {
-                Log.w(TAG, "BINARY_CLOSE_WARN " + e);
-            }
-            binOut = null;
-        }
-        discardPending();
-    }
-
-    private void discardPending() {
-        if (binUri != null) {
-            try {
-                getContext().getContentResolver().delete(binUri, null, null);
-            } catch (Exception e) {
-                Log.w(TAG, "BINARY_DELETE_WARN " + e);
-            }
-            binUri = null;
-        }
-        if (binFile != null) {
-            if (binFile.exists() && !binFile.delete()) {
-                Log.w(TAG, "BINARY_DELETE_FILE_FAIL " + binFile);
-            }
-            binFile = null;
-        }
-        binBytes = 0;
-    }
-
     // 回查插入后的显示名，查不到就返回 null，不能拿请求名代替。
     private String queryDisplayName(Uri uri) {
         Cursor cursor = null;
         try {
             cursor = getContext().getContentResolver().query(
-                    uri, new String[] {MediaStore.Downloads.DISPLAY_NAME}, null, null, null);
+                    uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null);
             if (cursor != null && cursor.moveToFirst()) {
                 String name = cursor.getString(0);
                 if (name != null) {
@@ -1470,7 +1361,7 @@ public class Doc2mdNativePlugin extends Plugin {
                 }
             }
         } catch (Exception e) {
-            Log.w(TAG, "DISPLAY_NAME_QUERY_FAIL " + e);
+            Log.w(TAG, "DISPLAY_NAME_QUERY_FAIL");
         } finally {
             if (cursor != null) {
                 cursor.close();
@@ -1484,7 +1375,14 @@ public class Doc2mdNativePlugin extends Plugin {
     public void handleOnDestroy() {
         shares.close();
         byo.close();
-        abortBinaryQuietly();
+        SAVES.execute(() -> {
+            if (binary == null) return;
+            try {
+                clearBinary().close();
+            } catch (SaveSession.CleanupFailed e) {
+                Log.w(TAG, "SAVE_CLEANUP_FAILED");
+            }
+        });
         super.handleOnDestroy();
     }
 
@@ -1508,9 +1406,6 @@ public class Doc2mdNativePlugin extends Plugin {
 
     // 在目标目录中查重，把序号放在扩展名前，以免系统追加的后缀影响文件类型识别。
     private String resolveUniqueDownloadName(ContentResolver cr, String requested) {
-        String[] parts = splitFileName(requested);
-        String base = parts[0];
-        String ext = parts[1];
         Set<String> existing = new HashSet<>();
         String relNoSlash = Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBDIR;
         String relWithSlash = relNoSlash + "/";
@@ -1533,17 +1428,7 @@ public class Doc2mdNativePlugin extends Plugin {
         } finally {
             if (cursor != null) cursor.close();
         }
-        String candidate = base + ext;
-        if (!existing.contains(candidate.toLowerCase(Locale.ROOT))) {
-            return candidate;
-        }
-        for (int i = 1; i <= 9999; i++) {
-            String next = base + " (" + i + ")" + ext;
-            if (!existing.contains(next.toLowerCase(Locale.ROOT))) {
-                return next;
-            }
-        }
-        return base + " (" + System.currentTimeMillis() + ")" + ext;
+        return SaveSession.unique(requested, existing);
     }
 
     // API 24–28 直接在文件系统查重，序号同样放在扩展名前。
@@ -1560,76 +1445,82 @@ public class Doc2mdNativePlugin extends Plugin {
         return new File(dir, base + " (" + System.currentTimeMillis() + ")" + ext);
     }
 
-    // API 29 及以上通过 MediaStore.Downloads 保存文本，不需要存储权限。
-    // API 24–28 直写公共下载目录需要 WRITE_EXTERNAL_STORAGE，当前应用未声明，通常会失败。
-    private JSObject writeTextToDownloads(String filename, String text, String mime) throws Exception {
-        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        JSObject ret = new JSObject();
-        ret.put("bytes", bytes.length);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ContentResolver cr = getContext().getContentResolver();
-            String uniqueName = resolveUniqueDownloadName(cr, filename);
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Downloads.DISPLAY_NAME, uniqueName);
-            values.put(
-                    MediaStore.Downloads.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBDIR);
-            values.put(MediaStore.Downloads.MIME_TYPE, normalizeMime(mime));
-            values.put(MediaStore.Downloads.IS_PENDING, 1);
-            Uri target = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            if (target == null) {
-                throw new Exception("MediaStore insert returned null");
+    // 三种后端只负责创建、回读、发布与撤销。只在确认新建后才允许打开输出流。
+    private final class Output implements SaveSession.Target {
+        private final ContentResolver cr = getContext().getContentResolver();
+        private final Uri target;
+        private final File file;
+        private final String folder;
+        private final boolean custom;
+
+        Output(String filename, String mime) throws IOException {
+            String name = filename.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_");
+            if (name.isEmpty() || name.equals(".") || name.equals("..")) name = "doc2md-output.txt";
+            String type = normalizeMime(mime);
+            SaveDirectory.Created created = directory.create(name, type);
+            custom = created != null;
+            folder = custom ? created.folder() : Environment.DIRECTORY_DOWNLOADS + "/" + DOWNLOAD_SUBDIR;
+            if (custom) {
+                target = created.uri();
+                file = null;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, resolveUniqueDownloadName(cr, name));
+                values.put(MediaStore.Downloads.RELATIVE_PATH, folder);
+                values.put(MediaStore.Downloads.MIME_TYPE, type);
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+                target = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (target == null) throw new IOException("insert");
+                file = null;
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS), DOWNLOAD_SUBDIR);
+                if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("mkdir");
+                file = resolveUniqueLegacyFile(dir, name);
+                if (!file.createNewFile()) throw new IOException("collision");
+                target = null;
             }
-            OutputStream os = null;
-            try {
-                os = cr.openOutputStream(target);
-                if (os == null) {
-                    throw new Exception("openOutputStream returned null");
-                }
-                os.write(bytes);
-                os.flush();
-            } finally {
-                if (os != null) {
-                    os.close();
-                }
-            }
-            ContentValues done = new ContentValues();
-            done.put(MediaStore.Downloads.IS_PENDING, 0);
-            if (cr.update(target, done, null, null) <= 0) {
-                // 提交失败时先删除待发布记录，再报错。
-                try {
-                    cr.delete(target, null, null);
-                } catch (Exception ignored) {
-                }
-                throw new Exception("update IS_PENDING failed");
-            }
-            ret.put("uri", target.toString());
-            // 重名时系统可能另取文件名。回查失败就返回空名，避免把不存在的请求名写进历史。
-            String realName = queryDisplayName(target);
-            ret.put("filename", realName == null ? "" : realName);
-            ret.put("location", "Downloads/" + DOWNLOAD_SUBDIR + " (MediaStore, user-visible)");
-        } else {
-            // API 24–28 缺少 WRITE_EXTERNAL_STORAGE 时通常无法写入。建目录失败只记日志，打开输出流仍可能抛错。
-            File dir = new File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DOWNLOAD_SUBDIR);
-            if (!dir.exists() && !dir.mkdirs()) {
-                Log.w(TAG, "SUBDIR_MKDIR_FAIL " + dir);
-            }
-            File out = resolveUniqueLegacyFile(dir, filename);
-            FileOutputStream fos = null;
-            try {
-                fos = new FileOutputStream(out);
-                fos.write(bytes);
-                fos.flush();
-            } finally {
-                if (fos != null) {
-                    fos.close();
-                }
-            }
-            ret.put("path", out.getAbsolutePath());
-            ret.put("filename", out.getName());
-            ret.put("location", "Downloads/" + DOWNLOAD_SUBDIR + " (legacy public dir)");
         }
-        return ret;
+
+        @Override public OutputStream open() throws IOException {
+            return file != null ? new FileOutputStream(file) : cr.openOutputStream(target);
+        }
+
+        @Override public InputStream readBack() throws IOException {
+            return file != null ? new FileInputStream(file) : cr.openInputStream(target);
+        }
+
+        @Override public String publish() throws IOException {
+            if (file != null) return file.getName();
+            if (!custom) {
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Downloads.IS_PENDING, 0);
+                if (cr.update(target, done, null, null) <= 0) throw new IOException("publish");
+            }
+            String real = queryDisplayName(target);
+            if (real == null || real.isEmpty()) {
+                if (custom) throw new IOException("display name");
+                return "";
+            }
+            return real;
+        }
+
+        @Override public boolean discard() {
+            try {
+                if (custom) return SaveDirectory.deleteNew(cr, target);
+                return file != null ? file.delete() : cr.delete(target, null, null) > 0;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        JSObject finish(SaveSession session) throws IOException {
+            String actual = session.commit();
+            JSObject result = new JSObject().put("filename", actual).put("bytes", session.bytes())
+                    .put("location", folder).put("custom", custom);
+            if (target != null) result.put("uri", target.toString());
+            else result.put("path", file.getAbsolutePath());
+            return result;
+        }
     }
 }

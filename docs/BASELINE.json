@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 746,
-        "pass": 743,
+        "total": 753,
+        "pass": 750,
         "fail": 0,
         "skip": 3
       },
       "measured": {
         "at": "2026-12-29",
-        "source": "Windows 无可选夹具的独立检出，Node 26 与系统 Edge 运行 npm test 全量 TAP 对账，含无偏好默认跟随系统、中英文分段顺序与对齐、离线刷新、语言协商、Android 桥接及原生资源检查。可选 PDF 样例缺失时 B5、C2 跳过，组 Y 固定整组跳过。"
+        "source": "Windows 无可选夹具的独立检出，Node 26 与系统 Edge 运行 npm test 全量 TAP 对账，含 Android 保存目录模拟桥、切换与取消、历史兼容、错误提示、内嵌和分块 ZIP 字节核验。可选 PDF 样例缺失时 B5、C2 跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }

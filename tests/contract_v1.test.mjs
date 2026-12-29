@@ -8421,7 +8421,10 @@ test('契约组 Z10：转换历史库（200 FIFO / 只记成功 / 只删记录 /
     assert.ok(java.includes('getFD().sync()'), '缺 fsync（原子写判据）');
     assert.ok(java.includes('renameTo'), '缺 rename（原子写判据）');
     assert.ok(java.indexOf('getFD().sync()') < java.indexOf('renameTo'), '顺序不对：必须先 fsync 再 rename');
-    const wt = java.slice(java.indexOf('private JSObject writeTextToDownloads'));
+    const save = java.match(/public void saveText\([^]*?\n    }/)?.[0] || '';
+    assert.match(save, /new Output\([\s\S]*output\.finish\(session\)/);
+    const wt = java.slice(java.indexOf('private final class Output implements SaveSession.Target'));
+    assert.match(wt, /String actual = session\.commit\(\)/);
     assert.ok(wt.includes('queryDisplayName(target'), 'saveText 未回查 MediaStore 真实 DISPLAY_NAME');
     const openBlock = java.slice(java.indexOf('public void openContentUri'), java.indexOf('public void shareContentUri'));
     assert.ok(openBlock.includes('ACTION_VIEW'), '打开不是 ACTION_VIEW（⛔ 用 ACTION_SEND 代替）');
@@ -14278,7 +14281,7 @@ test('卡 104：发版前发布卫生（B071 关 Android Auto Backup + B070 删�
     const loadMatch = javaSrc.match(/public\s+void\s+load\s*\(\s*\)\s*\{([\s\S]*?)\n\s{4}\}/);
     if (!loadMatch) {
       errors.push('缺少 public void load()');
-    } else if (/writeTextToDownloads|runSelftestOnce/.test(loadMatch[1])) {
+    } else if (/writeTextToDownloads|new Output\(|runSelftestOnce/.test(loadMatch[1])) {
       errors.push('load() 内仍包含写盘/自测调用');
     }
     if (!/@PluginMethod\s+public\s+void\s+echo\s*\(\s*PluginCall\s+call\s*\)/.test(javaSrc)) {
@@ -15026,9 +15029,10 @@ test('卡 107 批量保存附件与历史预览收口（B143/B134/B135）', asyn
       // 核对原生 Java savePendingOriginal 流式写出与错误码结构
       const java = fs.readFileSync(nodePath.join(ROOT, 'android/app/src/main/java/io/github/sakuraqqq/doc2md/Doc2mdNativePlugin.java'), 'utf8');
       const method = java.match(/public void savePendingOriginal\([^]*?\n    }/)?.[0] || '';
-      assert.match(method, /copyUriToDownloads\(/);
-      assert.match(method, /r\.put\("bytes", bytes\)/);
-      assert.match(method, /r\.put\("filename"/);
+      assert.match(method, /openInputStream\(uri\)[\s\S]*session\.copy\(in\)[\s\S]*output\.finish\(session\)/);
+      const finish = java.match(/JSObject finish\(SaveSession session\)[^]*?\n        }/)?.[0] || '';
+      assert.match(finish, /put\("bytes", session\.bytes\(\)\)/);
+      assert.match(finish, /String actual = session\.commit\(\)[\s\S]*put\("filename", actual\)/);
       assert.match(method, /"no_pending_file"/);
     }));
   } finally {

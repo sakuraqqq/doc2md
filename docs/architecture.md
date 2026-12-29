@@ -305,7 +305,7 @@ Android 13 及以上只在存在旧版私有选择、系统应用语言列表为
 | 能力 | 实现 | 全文是否过 bridge |
 |---|---|---|
 | **C1 预览**（默认） | 原生只回 ≤ **4 Mi 字符**（UTF-16）预览 + `truncated` / `size` 元数据；JS 再兜一层硬限 | ❌ 不过 |
-| **C3 原文下载** | 原生按 URI **流式**写 Downloads（MediaStore Q+／legacy 回退），不经 bridge | ❌ 不过 |
+| **C3 原文下载** | 原生按 URI **流式**写当前保存目录，不经 bridge | ❌ 不过 |
 | **C4 原文复制** | 原生 `ClipboardManager`；**≤1 MiB（UTF-8 字节）**，超限/已截断 ⇒ 明确拒绝并提示下载 | ❌ 不过 |
 | **C2 全文查看**（候选） | `convertFileSrc` + `fetch`；**先 spike（A14）后实现**，未通过不写 | —（未实现） |
 | **C5 失败提示** | 预览/下载/复制/全文四条能力**各自**可见失败文案 | — |
@@ -365,6 +365,14 @@ Capacitor 的 BridgeActivity.load 已转发启动 Intent。热启动先 setInten
 
 Doc2mdNative 在开始和结束时发送只含 seq 的 doc2mdShare。页面先监听，再主动 consumePendingShare。重复通知不会再次取走结果。新批次使旧复制和页面任务失效。通过 convertFileSrc 逐件读取同源缓存，空 POST 由 Capacitor 本地路径处理器响应，避开 Service Worker 对 GET 的运行时缓存，禁止重定向。按实际字节数复核后创建 File，复用 handleFiles、sniff 和 Office Worker。文本必须有 HTML 结构特征。整批读完并确认仍是当前批次才提交结果行，历史仍只记成功保存。结束时按 seq 调用 releaseShare。替换、退出和异常均回收临时文件，下次启动在首批写入前清扫残留。
 
+### Android 保存目录与提交
+
+设置通过 `getSaveDirectory`、`pickSaveDirectory` 和 `resetSaveDirectory` 读写原生偏好。只有 Android 显示目录操作。系统 `ACTION_OPEN_DOCUMENT_TREE` 决定可选范围。原生检查返回的读写标志、持久授权和目录创建能力。应用私有偏好保存树 URI、显示名及待释放的授权，不推导文件系统路径。取得新授权前先登记，提交新选择后才释放旧授权。重选同一目录不释放当前授权。未回收成功时阻止申请更多目录，仍允许恢复默认。启动与再次读取时重试回收。
+
+`saveText`、`savePendingOriginal` 和 `beginBinary/appendBinary/endBinary` 共用后台队列和 `SaveSession`。原文从源 URI 流式读取。ZIP 每块至多 512 KiB，开始时传总长，后续调用带本次会话标识。分块期间拒绝目录变更和并发分块会话。无自定义选择时使用 MediaStore 的待发布记录，低于 API 29 时沿用公共下载目录，系统可能拒绝写入。自定义目录不可用时直接失败。
+
+SAF 枚举子文档，拒绝不完整列表，在扩展名前避开重名。通过 `createDocument` 创建，只对返回的同树新文档写入。输出关闭后分块回读，核验长度与 SHA-256，再发布并查询真实显示名。结果含 `filename`、`bytes`、`location`、`custom` 和文档 `uri`（旧版公共目录返回 `path`）。SAF 失败或取消只允许删除本次创建且有 `FLAG_SUPPORTS_DELETE` 的文档。提供方不保证原子发布，删除失败时提示检查残留，进程被强制终止时无法保证运行清理。
+
 ## 10. 转换历史库（批次 2 · 2-5「文件」Tab · 卡 060）
 
 ### 10.1 数据面（app 私有 JSON）
@@ -372,7 +380,7 @@ Doc2mdNative 在开始和结束时发送只含 seq 的 doc2mdShare。页面先�
 - 位置：`filesDir/doc2md-history.json`（原生插件 `historyFile()`）；⛔ SQLite / Room；⛔ localStorage / sessionStorage / IndexedDB。
 - schema **v1**：`{ "schemaVersion": 1, "keepHistory": boolean, "records": [ { "id", "name", "uri", "bytes", "mime", "kind", "createdAt" } ] }`；`kind ∈ {md, zip}`；`createdAt` = epoch ms；列表按 `createdAt` 倒序（同值按插入序）。
 - **稳定 ID** = UUID v4（创建时一次并持久化）；⛔ 用文件名 / 索引 / 纯时间戳判身份。`crypto.randomUUID` 缺失时回退 `getRandomValues`（旧 WebView）。
-- 只记**成功保存**：`uri` 非空 + `bytes > 0` + 真实 MediaStore `DISPLAY_NAME`（`writeTextToDownloads` 插入后回查；重名 = `x (1).md`）。失败 / 取消 / keep off / 浏览器 `<a download>` 一律不记。
+- 只记**成功保存**：`uri` 非空 + `bytes > 0` + 回查到的 MediaStore 或 SAF `DISPLAY_NAME`。自定义目录另存可选的 `location` 显示名，缺省沿用默认目录。切换目录不迁移历史，旧树授权失效时阻止预览与转发并提示重新选择。失败 / 取消 / keep off / 浏览器 `<a download>` 一律不记。
 
 ### 10.2 上限 / 淘汰 / 删除语义
 
@@ -390,7 +398,7 @@ Doc2mdNative 在开始和结束时发送只含 seq 的 doc2mdShare。页面先�
 - 行点击：`.md` → 内置查看器（`readContentUri` 经 `ContentResolver` 读，≤4 Mi 字符 + 截断标记；复用 058 `openMarkdownViewer`）；`.zip` → `ACTION_VIEW` + content URI + `FLAG_GRANT_READ_URI_PERMISSION` + `ClipData`；失败可见且分享仍可用。⛔ 用 `ACTION_SEND` 代替打开。
 - 右侧图标：`ACTION_SEND` + `EXTRA_STREAM` = content URI + 正确 MIME + 临时读授权 + `ClipData` + `createChooser`；真机验收要求**接收方实际打开 / 保存**（只看面板弹出不算过）。
 - **分享 MIME（兼容例外 · 2026-10-23 约定 A）**：文件分享 Intent 的 `.md` = `application/octet-stream` —— QQ 收到 `text/markdown` 会当**文本预览**（只存进「QQ > 文件」，没有发送动作）。⚠️ 这是**兼容性例外**，⛔ 不得描述为 Android 官方推荐标准。MediaStore 保存的 MIME 仍为 `text/markdown`、扩展名保持 `.md`；ZIP 分享仍 `application/zip`；⛔ `*/*`、⛔ 按目标应用分流。接收方读到的字节不变。
-- ⛔ 不引入 FileProvider（卡 013 删掉的不是原样恢复）；分享 / 打开只用 MediaStore `content://` + 临时授权。⛔ 新增任何权限（release 仍只有 `INTERNET`）。
+- ⛔ 不引入 FileProvider（卡 013 删掉的不是原样恢复）；分享 / 打开只用 MediaStore 或 SAF 文档 `content://` + 临时授权。⛔ 新增任何权限（release 仍只有 `INTERNET`）。
 
 ### 10.5 支持矩阵（写死；Z10 与真机共用）
 

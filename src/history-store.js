@@ -64,6 +64,10 @@ export function uuidV4() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
+function savedLocation(record) {
+  return asString(record.location) ? { location: record.location } : {};
+}
+
 /** 单条记录的字段校验；不合法返回 null（调用方按「损坏」处理）。 */
 export function normalizeRecord(r) {
   if (!r || typeof r !== 'object') return null;
@@ -74,7 +78,7 @@ export function normalizeRecord(r) {
   const bytes = asCount(r.bytes);
   const createdAt = asCount(r.createdAt);
   if (!id || !name || !uri || !kind || bytes < 0 || createdAt < 0) return null;
-  return { id, name, uri, bytes, mime: mimeOf(r.mime, kind), kind, createdAt };
+  return { id, name, uri, bytes, ...savedLocation(r), mime: mimeOf(r.mime, kind), kind, createdAt };
 }
 
 function safeParse(text) {
@@ -370,6 +374,7 @@ function buildRecord(input) {
     name,
     uri,
     bytes,
+    ...savedLocation(input),
     mime: mimeOf(input.mime, kind),
     kind,
     createdAt: createdAt > 0 ? createdAt : Date.now(),

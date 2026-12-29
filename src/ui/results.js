@@ -4,7 +4,7 @@ import { setLabel, setText } from './language.js';
 import { diag } from './diag.js';
 import { $, actionSheet, actionSheetBackdrop, actionSheetList, actionSheetPanel, actionSheetTitle, batchBar, batchClose, batchCopy, batchCount, batchSave, batchSpacer, fileInput, hintEl, pickBtn, pickerTitle, resultsCount, resultsEl, resultsPanel, searchInput, selectAllBtn, selectAllEl, selectedCountEl } from './dom.js';
 import { makeEl, metaText, prefersReducedMotion, renderHighlightedText, truncatePreview } from './fmt.js';
-import { DOWNLOAD_DIR_DISPLAY, isAndroidRuntime, nativePluginObject, triggerHaptic } from './native.js';
+import { ACCESS_LOST, savedFolder, isAndroidRuntime, nativePluginObject, triggerHaptic } from './native.js';
 import { copyText, nativeNotice, renderNotice, setStatus, showToast } from './notice.js';
 import { downloadEmbeddedMarkdown, downloadMarkdown, downloadZip, saveAllArtifacts } from './save.js';
 import { state as uiState } from './state.js';
@@ -293,14 +293,15 @@ function reportMarkdownAction(res, sharing, name) {
     return;
   }
   let message;
-  if (res?.error === 'no_app') message = sharing ? '没有可用的应用分享此文件' : '没有可用的应用打开此文件';
+  if (res?.error === 'access_lost') message = ACCESS_LOST;
+  else if (res?.error === 'no_app') message = sharing ? '没有可用的应用分享此文件' : '没有可用的应用打开此文件';
   else message = sharing ? '分享失败，请重新下载 .md 后再试' : '打开失败，请重新下载 .md 后再试';
   nativeNotice(message, true);
 }
 async function actOnSavedMarkdown(row, action) {
   const sharing = action === 'share';
-  const folder = () => t(DOWNLOAD_DIR_DISPLAY);
   const saved = row.savedMarkdown;
+  const folder = () => savedFolder(saved);
   if (!saved) {
     nativeNotice(sharing ? '请先下载 .md，再分享' : '请先下载 .md，再打开', true);
     return;
