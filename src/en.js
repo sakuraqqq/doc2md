@@ -26,6 +26,21 @@ export const reports = {
 };
 
 export const en = {
+  "保存失败，请检查目录写入权限和剩余空间后重试": "Could not save. Check folder permissions and free space, then try again.",
+  "{count} 个文件保存失败": { one: "Failed to save {count} file", other: "Failed to save {count} files" },
+  "选择目录": "Choose folder",
+  "恢复默认": "Restore default",
+  "目录不可用，请重新选择或恢复默认目录": "Folder unavailable. Choose again or restore the default.",
+  "旧目录授权尚未释放，将重试": "Could not release the old folder permission. Will retry.",
+  "无法读取保存位置，请重试": "Could not read the save location. Try again.",
+  "正在读取保存位置…": "Checking save location…",
+  "已取消选择，保存位置未变": "Selection cancelled. Save location unchanged.",
+  "保存目录不可用或授权已失效，请重新选择或恢复默认目录": "Save folder unavailable or permission lost. Choose again or restore the default.",
+  "保存失败，无法清理未完成的文件，请到保存目录检查": "Could not save or remove the incomplete file. Check the save folder.",
+  "正在保存或选择目录，请稍后重试": "A save or folder selection is in progress. Try again shortly.",
+  "文件不可用或目录授权已失效，请检查文件或重新选择原目录": "File unavailable or folder permission lost. Check the file or choose the original folder again.",
+  "目录授权已失效": "Folder permission lost",
+  "多个目录": "multiple folders",
   ...reports,
   // Navigation and document picker
   "doc2md — 文档转 Markdown（本地 · 离线 · 默认零外发）": "doc2md — Convert documents to Markdown offline",
@@ -135,7 +150,7 @@ export const en = {
   "{count} 分钟前": { one: "{count} minute ago", other: "{count} minutes ago" },
   "{count} 小时前": { one: "{count} hour ago", other: "{count} hours ago" },
   "{count} 天前": { one: "{count} day ago", other: "{count} days ago" },
-  "已经下载的文件还在 Download/WenZhuanMD，可在文件管理器中查看。": "Find your downloads in Download/WenZhuanMD using your file manager.",
+  "已经下载的文件仍在原保存位置，可在文件管理器中查看。": "Your files are still in their original folders. Find them in your file manager.",
   "已选择 {count} 个": "{count} selected",
   "已选择 {count} 个文件": { one: "{count} file selected", other: "{count} files selected" },
   // Image OCR
@@ -240,7 +255,7 @@ export const en = {
   "保存失败，请检查存储空间后重试": "Could not save. Check your storage space and try again.",
   "保存失败：本机未加载保存插件，文件未保存": "Save plugin unavailable. The file was not saved.",
   "保存失败：本机（APK）未提供 zip 写入能力，请改用「🖼 下载 .md（图片内嵌）」": "This app cannot save ZIP files. Choose “Download .md with embedded images”.",
-  "已导出诊断日志：{name}": "Exported diagnostics: {name}",
+  "已导出诊断日志到「{folder}」：{name}": "Exported diagnostics to {folder}: {name}",
   // File history and downloads
   "浏览器版不保存历史；APK 可用。": "History is available in the Android app only.",
   "当前系统不支持历史记录（需 Android 10+）。": "History requires Android 10 or later.",
@@ -340,7 +355,7 @@ export const en = {
   "已复制原文": "Copied original",
   "已复制 Markdown": "Copied Markdown",
   "保存校验失败：写入 {bytes} B ≠ 源 {expected} B": "Verification failed. Saved {bytes} B instead of {expected} B.",
-  "已保存原文：{name}（{size}，字节数校验通过）": "Saved original: {name} ({size}, size verified)",
+  "已保存原文：{name}（{size}，字节数校验通过） · {folder}": "Saved original: {name} ({size}, size verified) · {folder}",
   "大文件仅支持在原生壳中「下载原文」": "Use the Android app to download large originals.",
   "（预览已截断，完整内容请复制/下载）": "(Preview shortened. Copy or download for the full text.)",
   "（渲染预览已截断，完整内容请复制/下载）": "(Preview shortened. Copy or download for the full text.)",

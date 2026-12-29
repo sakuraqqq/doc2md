@@ -3,7 +3,7 @@ import { setLabel, setText } from './language.js';
 import { mountPreview } from '../markdown-preview.js';
 import { mdViewer, mdViewerBody, mdViewerClose, mdViewerCopy, mdViewerDownload, mdViewerExt, mdViewerName, mdViewerPreview, mdViewerRaw, searchInput, searchPage } from './dom.js';
 import { anchorDownload, clearCopiedFlash, flashCopied, fmtSize, truncatePreview } from './fmt.js';
-import { savedNotice, nativePluginObject, nativeSavePlugin, triggerHaptic } from './native.js';
+import { isNativeRuntime, NATIVE_LIMIT, savedFolder, savedNotice, nativePluginObject, nativeSavePlugin, triggerHaptic } from './native.js';
 import { clearErrorStatus, copyText, nativeNotice, setStatus, showToast } from './notice.js';
 import { reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
@@ -163,12 +163,13 @@ function saveExternalText(name, text) {
     plugin
       .saveText({ filename: name, text: text, mime: 'text/plain;charset=utf-8' })
       .then((res) => {
-        nativeNotice(savedNotice(((res && res.filename) || name)));
+        nativeNotice(savedNotice(res?.filename || name, res));
         triggerHaptic();
       })
       .catch(reportSaveError);
     return;
   }
+  if (isNativeRuntime()) return nativeNotice(NATIVE_LIMIT.noPlugin, true);
   anchorDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
   triggerHaptic();
 }
@@ -277,14 +278,15 @@ function copyViewerRaw() {
   if (viewerState.entry === 'external' && copyExternalOriginalNative()) return;
   copyViewerText();
 }
-function handleSavedOriginal(res) {
+function handleSavedOriginal(res, expected) {
   const bytes = (res && res.bytes) || 0;
-  const expected = viewerState && viewerState.sizeKnown ? viewerState.size : -1;
   if (expected >= 0 && bytes !== expected) {
     setStatus(msg('保存校验失败：写入 {bytes} B ≠ 源 {expected} B', { bytes, expected }), true);
     return;
   }
-  nativeNotice(msg('已保存原文：{name}（{size}，字节数校验通过）', { name: res?.filename || '', size: fmtSize(bytes) }));
+  nativeNotice(() => t('已保存原文：{name}（{size}，字节数校验通过） · {folder}', {
+    name: res?.filename || '', size: fmtSize(bytes), folder: savedFolder(res),
+  }));
   triggerHaptic();
 }
 function saveNativeOriginal() {
@@ -293,9 +295,10 @@ function saveNativeOriginal() {
     setStatus('大文件仅支持在原生壳中「下载原文」', true);
     return;
   }
+  const expected = viewerState && viewerState.sizeKnown ? viewerState.size : -1;
   plugin
     .savePendingOriginal()
-    .then(handleSavedOriginal)
+    .then(res => handleSavedOriginal(res, expected))
     .catch(reportSaveError);
 }
 function downloadViewerRaw() {

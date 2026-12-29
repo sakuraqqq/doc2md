@@ -512,7 +512,7 @@
   .file-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; background: transparent; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; }
   .file-main:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
   .file-name { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .file-meta { font-size: 12px; color: var(--muted); }
+  .file-meta { overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
   .file-invalid { color: var(--warm-ink); }
   .file-share { flex: 0 0 auto; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--border); background: var(--icon-bg); color: var(--ink); font-size: 15px; }
   .file-share[disabled] { opacity: .45; }
@@ -1046,6 +1046,7 @@
   #panel-settings .row-name { font-size: 14px; line-height: 1.35; font-weight: 500; overflow-wrap: break-word; }
   #panel-settings .row-sub { margin-top: 1px; font-size: 11.5px; line-height: 1.45; color: var(--muted); overflow-wrap: break-word; }
   #panel-settings .row-val { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; font-size: 12px; line-height: 1.4; color: var(--muted); white-space: normal; overflow-wrap: anywhere; text-align: right; }
+  .folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; width: 100%; }
   #panel-settings .row-val.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   #panel-settings .row-chev { flex: 0 0 auto; font-size: 18px; line-height: 1; color: var(--muted); }
   .seg, .md-viewer-actions {
@@ -1370,7 +1371,7 @@
     <div class="empty-state" id="filesEmptyCleared" hidden>
       <div class="empty-state-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3.5h8l4 4V20a.5.5 0 0 1-.5.5h-11A.5.5 0 0 1 6 20z"/><path d="M14 3.5V8h4"/><path d="M9.2 13.2l2 2 3.6-3.8"/></svg></div>
       <p class="empty-state-title">历史记录已清除</p>
-      <p class="empty-state-sub">已经下载的文件还在 Download/WenZhuanMD，可在文件管理器中查看。</p>
+      <p class="empty-state-sub">已经下载的文件仍在原保存位置，可在文件管理器中查看。</p>
       <button class="btn-ghost" type="button" id="goConvertCleared">去转换</button>
     </div>
     <div class="empty-state" id="filesError" hidden>
@@ -1406,8 +1407,12 @@
       <div class="list">
         <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v10"/><path d="m8.5 10.5 3.5 3.5 3.5-3.5"/><path d="M4.5 16v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg></span>
-          <span class="row-main"><span class="row-name">保存位置</span><span class="row-sub">APK 默认目录</span></span>
-          <span class="row-val mono" id="saveLocationVal"></span>
+          <span class="row-main"><span class="row-name">保存位置</span><span class="row-sub" id="saveLocationHint">APK 默认目录</span></span>
+          <span class="row-val mono" id="saveLocationVal" aria-live="polite"></span>
+          <span class="folder-actions" hidden>
+            <button type="button" class="row-action" id="pickSaveDirectory" hidden>选择目录</button>
+            <button type="button" class="row-action" id="resetSaveDirectory" hidden>恢复默认</button>
+          </span>
         </div>
         <div class="row">
           <span class="row-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M4 8.5v7M20 8.5v7"/></svg></span>
@@ -1644,6 +1649,21 @@
     "\u5DE5\u4F5C\u8868\u300C{sheet}\u300D\uFF1A\u6587\u4EF6\u58F0\u660E\u7684\u8868\u9AD8\uFF08{rows} \u884C\uFF09\u5C0F\u4E8E\u5B9E\u9645\u6570\u636E\uFF08{height} \u884C\uFF09\u2014\u2014 \u901A\u7528\u89E3\u6790\u6309\u58F0\u660E\u9AD8\u5EA6\u8F93\u51FA\uFF0C\u4E0B\u65B9 {count} \u884C\u5DF2\u88AB\u4E22\u5F03": "Sheet \u201C{sheet}\u201D: declared height {rows}, actual height {height}. Rows dropped at the bottom: {count}."
   };
   var en = {
+    "\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u76EE\u5F55\u5199\u5165\u6743\u9650\u548C\u5269\u4F59\u7A7A\u95F4\u540E\u91CD\u8BD5": "Could not save. Check folder permissions and free space, then try again.",
+    "{count} \u4E2A\u6587\u4EF6\u4FDD\u5B58\u5931\u8D25": { one: "Failed to save {count} file", other: "Failed to save {count} files" },
+    "\u9009\u62E9\u76EE\u5F55": "Choose folder",
+    "\u6062\u590D\u9ED8\u8BA4": "Restore default",
+    "\u76EE\u5F55\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6062\u590D\u9ED8\u8BA4\u76EE\u5F55": "Folder unavailable. Choose again or restore the default.",
+    "\u65E7\u76EE\u5F55\u6388\u6743\u5C1A\u672A\u91CA\u653E\uFF0C\u5C06\u91CD\u8BD5": "Could not release the old folder permission. Will retry.",
+    "\u65E0\u6CD5\u8BFB\u53D6\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u8BF7\u91CD\u8BD5": "Could not read the save location. Try again.",
+    "\u6B63\u5728\u8BFB\u53D6\u4FDD\u5B58\u4F4D\u7F6E\u2026": "Checking save location\u2026",
+    "\u5DF2\u53D6\u6D88\u9009\u62E9\uFF0C\u4FDD\u5B58\u4F4D\u7F6E\u672A\u53D8": "Selection cancelled. Save location unchanged.",
+    "\u4FDD\u5B58\u76EE\u5F55\u4E0D\u53EF\u7528\u6216\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6062\u590D\u9ED8\u8BA4\u76EE\u5F55": "Save folder unavailable or permission lost. Choose again or restore the default.",
+    "\u4FDD\u5B58\u5931\u8D25\uFF0C\u65E0\u6CD5\u6E05\u7406\u672A\u5B8C\u6210\u7684\u6587\u4EF6\uFF0C\u8BF7\u5230\u4FDD\u5B58\u76EE\u5F55\u68C0\u67E5": "Could not save or remove the incomplete file. Check the save folder.",
+    "\u6B63\u5728\u4FDD\u5B58\u6216\u9009\u62E9\u76EE\u5F55\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5": "A save or folder selection is in progress. Try again shortly.",
+    "\u6587\u4EF6\u4E0D\u53EF\u7528\u6216\u76EE\u5F55\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u68C0\u67E5\u6587\u4EF6\u6216\u91CD\u65B0\u9009\u62E9\u539F\u76EE\u5F55": "File unavailable or folder permission lost. Check the file or choose the original folder again.",
+    "\u76EE\u5F55\u6388\u6743\u5DF2\u5931\u6548": "Folder permission lost",
+    "\u591A\u4E2A\u76EE\u5F55": "multiple folders",
     ...reports,
     // Navigation and document picker
     "doc2md \u2014 \u6587\u6863\u8F6C Markdown\uFF08\u672C\u5730 \xB7 \u79BB\u7EBF \xB7 \u9ED8\u8BA4\u96F6\u5916\u53D1\uFF09": "doc2md \u2014 Convert documents to Markdown offline",
@@ -1753,7 +1773,7 @@
     "{count} \u5206\u949F\u524D": { one: "{count} minute ago", other: "{count} minutes ago" },
     "{count} \u5C0F\u65F6\u524D": { one: "{count} hour ago", other: "{count} hours ago" },
     "{count} \u5929\u524D": { one: "{count} day ago", other: "{count} days ago" },
-    "\u5DF2\u7ECF\u4E0B\u8F7D\u7684\u6587\u4EF6\u8FD8\u5728 Download/WenZhuanMD\uFF0C\u53EF\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u67E5\u770B\u3002": "Find your downloads in Download/WenZhuanMD using your file manager.",
+    "\u5DF2\u7ECF\u4E0B\u8F7D\u7684\u6587\u4EF6\u4ECD\u5728\u539F\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u53EF\u5728\u6587\u4EF6\u7BA1\u7406\u5668\u4E2D\u67E5\u770B\u3002": "Your files are still in their original folders. Find them in your file manager.",
     "\u5DF2\u9009\u62E9 {count} \u4E2A": "{count} selected",
     "\u5DF2\u9009\u62E9 {count} \u4E2A\u6587\u4EF6": { one: "{count} file selected", other: "{count} files selected" },
     // Image OCR
@@ -1858,7 +1878,7 @@
     "\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u7A7A\u95F4\u540E\u91CD\u8BD5": "Could not save. Check your storage space and try again.",
     "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u52A0\u8F7D\u4FDD\u5B58\u63D2\u4EF6\uFF0C\u6587\u4EF6\u672A\u4FDD\u5B58": "Save plugin unavailable. The file was not saved.",
     "\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\uFF08APK\uFF09\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u6539\u7528\u300C\u{1F5BC} \u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09\u300D": "This app cannot save ZIP files. Choose \u201CDownload .md with embedded images\u201D.",
-    "\u5DF2\u5BFC\u51FA\u8BCA\u65AD\u65E5\u5FD7\uFF1A{name}": "Exported diagnostics: {name}",
+    "\u5DF2\u5BFC\u51FA\u8BCA\u65AD\u65E5\u5FD7\u5230\u300C{folder}\u300D\uFF1A{name}": "Exported diagnostics to {folder}: {name}",
     // File history and downloads
     "\u6D4F\u89C8\u5668\u7248\u4E0D\u4FDD\u5B58\u5386\u53F2\uFF1BAPK \u53EF\u7528\u3002": "History is available in the Android app only.",
     "\u5F53\u524D\u7CFB\u7EDF\u4E0D\u652F\u6301\u5386\u53F2\u8BB0\u5F55\uFF08\u9700 Android 10+\uFF09\u3002": "History requires Android 10 or later.",
@@ -1958,7 +1978,7 @@
     "\u5DF2\u590D\u5236\u539F\u6587": "Copied original",
     "\u5DF2\u590D\u5236 Markdown": "Copied Markdown",
     "\u4FDD\u5B58\u6821\u9A8C\u5931\u8D25\uFF1A\u5199\u5165 {bytes} B \u2260 \u6E90 {expected} B": "Verification failed. Saved {bytes} B instead of {expected} B.",
-    "\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A{name}\uFF08{size}\uFF0C\u5B57\u8282\u6570\u6821\u9A8C\u901A\u8FC7\uFF09": "Saved original: {name} ({size}, size verified)",
+    "\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A{name}\uFF08{size}\uFF0C\u5B57\u8282\u6570\u6821\u9A8C\u901A\u8FC7\uFF09 \xB7 {folder}": "Saved original: {name} ({size}, size verified) \xB7 {folder}",
     "\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D": "Use the Android app to download large originals.",
     "\uFF08\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09": "(Preview shortened. Copy or download for the full text.)",
     "\uFF08\u6E32\u67D3\u9884\u89C8\u5DF2\u622A\u65AD\uFF0C\u5B8C\u6574\u5185\u5BB9\u8BF7\u590D\u5236/\u4E0B\u8F7D\uFF09": "(Preview shortened. Copy or download for the full text.)",
@@ -2100,6 +2120,10 @@
     return p && typeof p.saveText === "function" ? p : null;
   }
   function saveErrorMessage(error) {
+    if (error?.code === "write_failed") return "\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u76EE\u5F55\u5199\u5165\u6743\u9650\u548C\u5269\u4F59\u7A7A\u95F4\u540E\u91CD\u8BD5";
+    if (error?.code === "directory_unavailable") return "\u4FDD\u5B58\u76EE\u5F55\u4E0D\u53EF\u7528\u6216\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6062\u590D\u9ED8\u8BA4\u76EE\u5F55";
+    if (error?.code === "cleanup_failed") return "\u4FDD\u5B58\u5931\u8D25\uFF0C\u65E0\u6CD5\u6E05\u7406\u672A\u5B8C\u6210\u7684\u6587\u4EF6\uFF0C\u8BF7\u5230\u4FDD\u5B58\u76EE\u5F55\u68C0\u67E5";
+    if (error?.code === "save_busy") return "\u6B63\u5728\u4FDD\u5B58\u6216\u9009\u62E9\u76EE\u5F55\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5";
     if (error?.code === "no_pending_file") return "\u4FDD\u5B58\u5931\u8D25\uFF1A\u6587\u4EF6\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u540E\u518D\u4E0B\u8F7D";
     return "\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u5B58\u50A8\u7A7A\u95F4\u540E\u91CD\u8BD5";
   }
@@ -2154,8 +2178,12 @@
   var DOWNLOAD_SUBDIR = "WenZhuanMD";
   var DOWNLOAD_DIR_PATH = "Download/" + DOWNLOAD_SUBDIR;
   var DOWNLOAD_DIR_DISPLAY = "\u4E0B\u8F7D/" + DOWNLOAD_SUBDIR;
-  function savedNotice(name) {
-    return () => t("\u5DF2\u4FDD\u5B58\u5230\u300C{folder}\u300D\uFF1A{name}", { folder: t(DOWNLOAD_DIR_DISPLAY), name });
+  var ACCESS_LOST = "\u6587\u4EF6\u4E0D\u53EF\u7528\u6216\u76EE\u5F55\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u68C0\u67E5\u6587\u4EF6\u6216\u91CD\u65B0\u9009\u62E9\u539F\u76EE\u5F55";
+  function savedFolder(res) {
+    return res?.custom ? res.location : t(DOWNLOAD_DIR_DISPLAY);
+  }
+  function savedNotice(name, res) {
+    return () => t("\u5DF2\u4FDD\u5B58\u5230\u300C{folder}\u300D\uFF1A{name}", { folder: savedFolder(res), name });
   }
   function baseName(fileName) {
     return (fileName || "doc2md").replace(/\.[^.]+$/, "") || "doc2md";
@@ -4872,6 +4900,9 @@ ${xlsxRowsToMd(kept)}`);
     const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
   }
+  function savedLocation(record) {
+    return asString(record.location) ? { location: record.location } : {};
+  }
   function normalizeRecord(r) {
     if (!r || typeof r !== "object") return null;
     const id = asString(r.id);
@@ -4881,7 +4912,7 @@ ${xlsxRowsToMd(kept)}`);
     const bytes = asCount(r.bytes);
     const createdAt = asCount(r.createdAt);
     if (!id || !name || !uri || !kind || bytes < 0 || createdAt < 0) return null;
-    return { id, name, uri, bytes, mime: mimeOf(r.mime, kind), kind, createdAt };
+    return { id, name, uri, bytes, ...savedLocation(r), mime: mimeOf(r.mime, kind), kind, createdAt };
   }
   function safeParse(text) {
     try {
@@ -5138,6 +5169,7 @@ ${xlsxRowsToMd(kept)}`);
       name,
       uri,
       bytes,
+      ...savedLocation(input),
       mime: mimeOf(input.mime, kind),
       kind,
       createdAt: createdAt > 0 ? createdAt : Date.now()
@@ -5619,9 +5651,13 @@ ${xlsxRowsToMd(kept)}`);
     if (plugin) {
       const res = await plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" });
       diag("export", "native");
-      nativeNotice(() => t("\u5DF2\u5BFC\u51FA\u8BCA\u65AD\u65E5\u5FD7\uFF1A{name}", { name: res?.filename || name }));
+      nativeNotice(() => t("\u5DF2\u5BFC\u51FA\u8BCA\u65AD\u65E5\u5FD7\u5230\u300C{folder}\u300D\uFF1A{name}", { folder: savedFolder(res), name: res?.filename || name }));
       triggerHaptic();
       return "native";
+    }
+    if (isNativeRuntime()) {
+      nativeNotice(NATIVE_LIMIT.noPlugin, true);
+      return "blocked";
     }
     diag("export", "anchor");
     anchorDownload(new Blob([text], { type: "text/plain;charset=utf-8" }), name);
@@ -5635,15 +5671,22 @@ ${xlsxRowsToMd(kept)}`);
     if (how !== "blocked") triggerHaptic();
     return how;
   }
-  async function persistMarkdown(text, fileName, mime, row) {
+  function recordLocation(res, locations) {
+    locations?.add(res?.custom ? res.location : null);
+  }
+  function markdownReceipt(res, row, name, locations) {
+    recordLocation(res, locations);
+    if (row) row.savedMarkdown = { uri: res?.uri, name, custom: res?.custom, location: res?.location };
+    diag("save", "native");
+    nativeNotice(savedNotice(name, res));
+  }
+  async function persistMarkdown(text, fileName, mime, row, locations) {
     const base = baseName(fileName);
     const plugin = nativeSavePlugin();
     if (plugin) {
       const res = await plugin.saveText({ filename: base + ".md", text: String(text == null ? "" : text), mime });
       const name = res && res.filename || base + ".md";
-      if (row) row.savedMarkdown = { uri: res?.uri, name };
-      diag("save", "native");
-      nativeNotice(savedNotice(name));
+      markdownReceipt(res, row, name, locations);
       await state2.recordHistory(res, "md");
       return "native";
     }
@@ -5677,20 +5720,20 @@ ${xlsxRowsToMd(kept)}`);
       return null;
     }
   }
-  async function persistBatchWithAssets(item, assets) {
+  async function persistBatchWithAssets(item, assets, locations) {
     const embedded = unsupportedFormat(item.row) ? null : await tryBuildEmbeddedMd(item.text, assets);
     if (embedded !== null) {
-      const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row);
+      const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row, locations);
       return how === "blocked" ? "failed" : "embedded";
     }
-    const zipRes = await persistZip(item.text, item.fileName, assets, { strictAssets: true, haptic: false });
+    const zipRes = await persistZip(item.text, item.fileName, assets, { strictAssets: true, haptic: false, locations });
     if (zipRes.how === "blocked-zip") return "blocked-zip";
     return zipRes.how === "failed" ? "failed" : "zip";
   }
-  async function persistBatchItem(item) {
+  async function persistBatchItem(item, locations) {
     const assets = item.assets || item.row?.result?.meta?.assets || [];
-    if (assets.length) return persistBatchWithAssets(item, assets);
-    const how = await persistMarkdown(item.text, item.fileName, MARKDOWN_MIME, item.row);
+    if (assets.length) return persistBatchWithAssets(item, assets, locations);
+    const how = await persistMarkdown(item.text, item.fileName, MARKDOWN_MIME, item.row, locations);
     return how === "blocked" ? "failed" : "md";
   }
   function consumeRecordSkipNote() {
@@ -5701,28 +5744,42 @@ ${xlsxRowsToMd(kept)}`);
   function joinBatchNote(note, blockedZip) {
     return [note, blockedZip > 0 ? "\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301\u4FDD\u5B58 zip" : ""].filter(Boolean).map((value) => t(value)).join(" \xB7 ");
   }
+  function batchLocation(locations) {
+    if (!isNativeRuntime()) return () => t("\u6D4F\u89C8\u5668\u4E0B\u8F7D\u76EE\u5F55");
+    return () => [...locations].map((folder) => folder || t(DOWNLOAD_DIR_DISPLAY)).join(" \xB7 ");
+  }
+  function batchNotice(ok, counts, locations, errors2) {
+    const where = batchLocation(locations);
+    const skipped = consumeRecordSkipNote();
+    const msg2 = () => {
+      const notes = [joinBatchNote(skipped, counts.blockedZip), ...[...errors2].map((error) => t(error))];
+      if (ok && counts.failed && locations.size) notes.unshift(where());
+      return state2.saveSummary(ok, counts.failed, where, notes.filter(Boolean).join(" \xB7 "), counts);
+    };
+    setStatus(msg2, counts.failed > 0 || Boolean(skipped || counts.blockedZip));
+    if (isNativeRuntime()) showToast(msg2, counts.failed > 0);
+  }
   async function saveAllArtifacts(items) {
+    const locations = /* @__PURE__ */ new Set();
+    const errors2 = /* @__PURE__ */ new Set();
     const counts = { md: 0, embedded: 0, zip: 0, failed: 0, blockedZip: 0 };
     for (const it of items || []) {
       try {
-        const kind = await persistBatchItem(it);
+        const kind = await persistBatchItem(it, locations);
         if (kind === "blocked-zip") {
           counts.failed += 1;
           counts.blockedZip += 1;
         } else {
           counts[kind] += 1;
         }
-      } catch {
+      } catch (error) {
+        errors2.add(saveErrorMessage(error));
         counts.failed += 1;
       }
     }
     const ok = counts.md + counts.embedded + counts.zip;
     if (ok > 0) triggerHaptic();
-    const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : "\u6D4F\u89C8\u5668\u4E0B\u8F7D\u76EE\u5F55";
-    const skipped = consumeRecordSkipNote();
-    const msg2 = () => state2.saveSummary(ok, counts.failed, where, joinBatchNote(skipped, counts.blockedZip), counts);
-    setStatus(msg2, counts.failed > 0 || Boolean(skipped || counts.blockedZip));
-    if (isNativeRuntime()) showToast(msg2, counts.failed > 0);
+    batchNotice(ok, counts, locations, errors2);
     return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
   }
   function assetFailSlot(card) {
@@ -5749,29 +5806,30 @@ ${xlsxRowsToMd(kept)}`);
     if (card) renderNotice(assetFailSlot(card), msg2, "warn");
   }
   var ZIP_CHUNK = 512 * 1024;
-  async function saveZipNative(plugin, bytes, filename, opts = {}) {
-    let started = false;
+  async function writeChunks(plugin, bytes, filename) {
+    const begin = await plugin.beginBinary({ filename, mime: "application/zip", expected: bytes.length });
+    const session = begin?.session;
     try {
-      await plugin.beginBinary({ filename, mime: "application/zip" });
-      started = true;
       for (let off = 0; off < bytes.length; off += ZIP_CHUNK) {
-        await plugin.appendBinary({ data: bytesToB64(bytes.subarray(off, off + ZIP_CHUNK)) });
+        await plugin.appendBinary({ session, data: bytesToB64(bytes.subarray(off, off + ZIP_CHUNK)) });
       }
-      const res = await plugin.endBinary({ commit: true });
-      started = false;
-      nativeNotice(savedNotice(res && res.filename || filename));
-      if (opts.haptic !== false) triggerHaptic();
-      await state2.recordHistory(res, "zip");
-      return "native";
+      return await plugin.endBinary({ session, commit: true });
     } catch (e) {
-      if (started) {
-        try {
-          await plugin.endBinary({ commit: false });
-        } catch {
-        }
+      try {
+        await plugin.endBinary({ session, commit: false });
+      } catch (rollback) {
+        if (rollback?.code === "cleanup_failed") throw rollback;
       }
       throw e;
     }
+  }
+  async function saveZipNative(plugin, bytes, filename, opts) {
+    const res = await writeChunks(plugin, bytes, filename);
+    recordLocation(res, opts.locations);
+    const notice = savedNotice(res?.filename || filename, res);
+    nativeNotice(opts.fallbackReason ? () => t("{reason}\uFF0C\u5DF2\u6539\u7528 zip \u4FDD\u5B58", { reason: opts.fallbackReason() }) + " \xB7 " + notice() : notice);
+    if (opts.haptic !== false) triggerHaptic();
+    await state2.recordHistory(res, "zip");
   }
   function flashButtonFail(btn, label2) {
     if (!btn) return;
@@ -5781,9 +5839,9 @@ ${xlsxRowsToMd(kept)}`);
       btn.textContent = old;
     }, 1500);
   }
-  async function writeZipOutput(nativePlugin2, out, haptic) {
+  async function writeZipOutput(nativePlugin2, out, opts) {
     if (nativePlugin2) {
-      await saveZipNative(nativePlugin2, out.z, out.name, { haptic });
+      await saveZipNative(nativePlugin2, out.z, out.name, opts);
       return "native";
     }
     anchorDownload(new Blob([out.z], { type: "application/zip" }), out.name);
@@ -5800,7 +5858,7 @@ ${xlsxRowsToMd(kept)}`);
     const failedAssets = [];
     const out = await buildZipBytes(text, fileName, assets, failedAssets);
     if (opts.strictAssets && failedAssets.length) return { how: "failed", failedAssets };
-    const how = await writeZipOutput(nativePlugin2, out, opts.haptic !== false);
+    const how = await writeZipOutput(nativePlugin2, out, opts);
     return { how, failedAssets };
   }
   async function buildZipBytes(text, fileName, assets, failed2) {
@@ -5834,7 +5892,7 @@ ${xlsxRowsToMd(kept)}`);
       return;
     }
     try {
-      await writeZipOutput(nativePlugin2, out, true);
+      await writeZipOutput(nativePlugin2, out, {});
     } catch (e) {
       reportSaveError(e);
       return;
@@ -5900,7 +5958,6 @@ ${xlsxRowsToMd(kept)}`);
       const { how } = await persistZip(text, fileName, assets, { strictAssets: true, fallbackReason: reason });
       if (how === "blocked-zip") nativeNotice(() => t("{reason}\uFF0C\u4FDD\u5B58\u5931\u8D25\uFF1A\u672C\u673A\u672A\u63D0\u4F9B zip \u5199\u5165\u80FD\u529B\uFF0C\u8BF7\u4F7F\u7528\u652F\u6301 ZIP \u7684\u7248\u672C\u91CD\u8BD5", { reason: reason() }), true);
       else if (how === "failed") nativeNotice("\u56FE\u7247\u8BFB\u53D6\u5931\u8D25\uFF0C\u672A\u4FDD\u5B58 zip", true);
-      else if (how === "native") nativeNotice(() => t("{reason}\uFF0C\u5DF2\u6539\u7528 zip \u4FDD\u5B58", { reason: reason() }));
     } catch (e) {
       reportSaveError(e);
     }
@@ -6550,11 +6607,12 @@ ${xlsxRowsToMd(kept)}`);
     const plugin = nativeSavePlugin();
     if (plugin) {
       plugin.saveText({ filename: name, text, mime: "text/plain;charset=utf-8" }).then((res) => {
-        nativeNotice(savedNotice(res && res.filename || name));
+        nativeNotice(savedNotice(res?.filename || name, res));
         triggerHaptic();
       }).catch(reportSaveError);
       return;
     }
+    if (isNativeRuntime()) return nativeNotice(NATIVE_LIMIT.noPlugin, true);
     anchorDownload(new Blob([text], { type: "text/plain;charset=utf-8" }), name);
     triggerHaptic();
   }
@@ -6657,14 +6715,17 @@ ${xlsxRowsToMd(kept)}`);
     if (viewerState.entry === "external" && copyExternalOriginalNative()) return;
     copyViewerText();
   }
-  function handleSavedOriginal(res) {
+  function handleSavedOriginal(res, expected) {
     const bytes = res && res.bytes || 0;
-    const expected = viewerState && viewerState.sizeKnown ? viewerState.size : -1;
     if (expected >= 0 && bytes !== expected) {
       setStatus(msg("\u4FDD\u5B58\u6821\u9A8C\u5931\u8D25\uFF1A\u5199\u5165 {bytes} B \u2260 \u6E90 {expected} B", { bytes, expected }), true);
       return;
     }
-    nativeNotice(msg("\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A{name}\uFF08{size}\uFF0C\u5B57\u8282\u6570\u6821\u9A8C\u901A\u8FC7\uFF09", { name: res?.filename || "", size: fmtSize2(bytes) }));
+    nativeNotice(() => t("\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A{name}\uFF08{size}\uFF0C\u5B57\u8282\u6570\u6821\u9A8C\u901A\u8FC7\uFF09 \xB7 {folder}", {
+      name: res?.filename || "",
+      size: fmtSize2(bytes),
+      folder: savedFolder(res)
+    }));
     triggerHaptic();
   }
   function saveNativeOriginal() {
@@ -6673,7 +6734,8 @@ ${xlsxRowsToMd(kept)}`);
       setStatus("\u5927\u6587\u4EF6\u4EC5\u652F\u6301\u5728\u539F\u751F\u58F3\u4E2D\u300C\u4E0B\u8F7D\u539F\u6587\u300D", true);
       return;
     }
-    plugin.savePendingOriginal().then(handleSavedOriginal).catch(reportSaveError);
+    const expected = viewerState && viewerState.sizeKnown ? viewerState.size : -1;
+    plugin.savePendingOriginal().then((res) => handleSavedOriginal(res, expected)).catch(reportSaveError);
   }
   function downloadViewerRaw() {
     if (!viewerState) return;
@@ -6993,14 +7055,15 @@ ${xlsxRowsToMd(kept)}`);
       return;
     }
     let message;
-    if (res?.error === "no_app") message = sharing ? "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u5206\u4EAB\u6B64\u6587\u4EF6" : "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u6253\u5F00\u6B64\u6587\u4EF6";
+    if (res?.error === "access_lost") message = ACCESS_LOST;
+    else if (res?.error === "no_app") message = sharing ? "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u5206\u4EAB\u6B64\u6587\u4EF6" : "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u6253\u5F00\u6B64\u6587\u4EF6";
     else message = sharing ? "\u5206\u4EAB\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u4E0B\u8F7D .md \u540E\u518D\u8BD5" : "\u6253\u5F00\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u4E0B\u8F7D .md \u540E\u518D\u8BD5";
     nativeNotice(message, true);
   }
   async function actOnSavedMarkdown(row, action) {
     const sharing = action === "share";
-    const folder = () => t(DOWNLOAD_DIR_DISPLAY);
     const saved = row.savedMarkdown;
+    const folder = () => savedFolder(saved);
     if (!saved) {
       nativeNotice(sharing ? "\u8BF7\u5148\u4E0B\u8F7D .md\uFF0C\u518D\u5206\u4EAB" : "\u8BF7\u5148\u4E0B\u8F7D .md\uFF0C\u518D\u6253\u5F00", true);
       return;
@@ -7354,7 +7417,7 @@ ${xlsxRowsToMd(kept)}`);
   var checkFailed = false;
   var sessionLast = null;
   var invalidByUri = /* @__PURE__ */ new Set();
-  var checkErrorByUri = /* @__PURE__ */ new Set();
+  var checkErrorByUri = /* @__PURE__ */ new Map();
   function filesEls() {
     const byId = (id) => document.getElementById(id);
     return {
@@ -7405,15 +7468,14 @@ ${xlsxRowsToMd(kept)}`);
     if (filesCleared) return "cleared";
     return "never";
   }
-  function filesMetaText(shownCount, total) {
+  function filesMetaText(records, total) {
     if (!total) return "\u5171 0 \u9879";
-    return msg(
-      checkFailed ? "\u5171 {count} \u9879 \xB7 \u4FDD\u5B58\u5728 {folder} \xB7 \u6838\u9A8C\u5931\u8D25\uFF0C\u6587\u4EF6\u72B6\u6001\u672A\u77E5" : "\u5171 {count} \u9879 \xB7 \u4FDD\u5B58\u5728 {folder}",
-      { count: total, folder: DOWNLOAD_DIR_PATH }
-    );
+    const folders = new Set(records.map((r) => r.location || DOWNLOAD_DIR_PATH));
+    const source = checkFailed ? "\u5171 {count} \u9879 \xB7 \u4FDD\u5B58\u5728 {folder} \xB7 \u6838\u9A8C\u5931\u8D25\uFF0C\u6587\u4EF6\u72B6\u6001\u672A\u77E5" : "\u5171 {count} \u9879 \xB7 \u4FDD\u5B58\u5728 {folder}";
+    return () => t(source, { count: total, folder: folders.size === 1 ? folders.values().next().value : t("\u591A\u4E2A\u76EE\u5F55") });
   }
-  function paintMeta(el2, shownCount, total) {
-    if (el2.meta) setText(el2.meta, filesMetaText(shownCount, total));
+  function paintMeta(el2, records, total) {
+    if (el2.meta) setText(el2.meta, filesMetaText(records, total));
   }
   function paintSearchButton(el2) {
     if (!el2.searchBtn) return;
@@ -7442,10 +7504,10 @@ ${xlsxRowsToMd(kept)}`);
     if (!el2.clearSub) return;
     setText(el2.clearSub, supported ? "\u53EA\u5220\u9664 App \u5185\u7684\u8BB0\u5F55\uFF0C\u4E0D\u4F1A\u5220\u9664\u5DF2\u7ECF\u4E0B\u8F7D\u7684\u6587\u4EF6" : unsupportedNote(state3.support) || "\u5F53\u524D\u4E0D\u53EF\u7528");
   }
-  function paintChrome(state3, shownCount, total) {
+  function paintChrome(state3, total) {
     const el2 = filesEls();
     const supported = Boolean(state3.support && state3.support.supported);
-    paintMeta(el2, shownCount, total);
+    paintMeta(el2, state3.records, total);
     paintSearchButton(el2);
     paintRetry(el2, supported);
     paintKeep(el2, state3, supported);
@@ -7471,7 +7533,9 @@ ${xlsxRowsToMd(kept)}`);
   }
   function recordMetaText(rec) {
     const parts = [relTime(rec.createdAt), fmtSize2(rec.bytes)];
-    if (invalidByUri.has(rec.uri)) parts.push(t("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728"));
+    if (rec.location) parts.push(rec.location);
+    if (checkErrorByUri.get(rec.uri) === "access_lost") parts.push(t("\u76EE\u5F55\u6388\u6743\u5DF2\u5931\u6548"));
+    else if (invalidByUri.has(rec.uri)) parts.push(t("\u6587\u4EF6\u5DF2\u4E0D\u5B58\u5728"));
     else if (checkErrorByUri.has(rec.uri)) parts.push(t("\u65E0\u6CD5\u786E\u8BA4\u6587\u4EF6\u72B6\u6001"));
     return parts.filter(Boolean).join(" \xB7 ");
   }
@@ -7562,7 +7626,7 @@ ${xlsxRowsToMd(kept)}`);
       }
     }
     staggerFilesIfNeeded(rows, enterBatch);
-    paintChrome(state3, all.length, all.length);
+    paintChrome(state3, all.length);
     paintEmptyStates(state3, all.length, all.length);
     if (state2.activeTabName === "files") renderSearchPage();
   }
@@ -7574,12 +7638,12 @@ ${xlsxRowsToMd(kept)}`);
     for (const item of results) {
       if (!item || !item.uri) continue;
       if (item.exists === false) invalidByUri.add(item.uri);
-      else if (item.error) checkErrorByUri.add(item.uri);
+      else if (item.error) checkErrorByUri.set(item.uri, item.error);
     }
   }
   async function verifyRecords(state3) {
     invalidByUri = /* @__PURE__ */ new Set();
-    checkErrorByUri = /* @__PURE__ */ new Set();
+    checkErrorByUri = /* @__PURE__ */ new Map();
     checkFailed = false;
     if (!(state3.support && state3.support.supported) || !state3.records.length) return;
     const chk = await check(state3.records);
@@ -7727,6 +7791,7 @@ ${xlsxRowsToMd(kept)}`);
     });
   }
   function shareFailMessage(res) {
+    if (res?.error === "access_lost") return ACCESS_LOST;
     if (!res) return "\u5206\u4EAB\u5931\u8D25\uFF1A\u672A\u77E5\u9519\u8BEF";
     if (res.error === "no_app") return "\u6CA1\u6709\u53EF\u7528\u7684\u5206\u4EAB\u5E94\u7528";
     return () => t("\u5206\u4EAB\u5931\u8D25\uFF1A{reason}", { reason: t(res.error || "\u672A\u77E5\u9519\u8BEF") });
@@ -7748,7 +7813,7 @@ ${xlsxRowsToMd(kept)}`);
     setStatus("\u6B63\u5728\u6253\u5F00\u5206\u4EAB\u2026\u2026");
     try {
       const res = await plugin.shareContentUri({ uri: rec.uri, mime: shareMimeOf(rec), name: rec.name });
-      if (!res || res.ok !== true) setStatus(shareFailMessage(res), true);
+      if (!res || res.ok !== true) nativeNotice(shareFailMessage(res), true);
       else setStatus(msg("\u5DF2\u6253\u5F00\u5206\u4EAB\uFF1A{name}", { name: rec.name }));
     } catch (e) {
       setStatus(() => t("\u5206\u4EAB\u5931\u8D25\uFF1A{reason}", { reason: t(e?.message || "\u672A\u77E5\u9519\u8BEF") }), true);
@@ -7757,10 +7822,12 @@ ${xlsxRowsToMd(kept)}`);
   async function openZipRecord(plugin, rec) {
     const res = await plugin.openContentUri({ uri: rec.uri, mime: rec.mime || "application/zip" });
     if (res && res.ok === true) return;
+    if (res?.error === "access_lost") return nativeNotice(ACCESS_LOST, true);
     const msg2 = res && res.error === "no_app" ? "\u6CA1\u6709\u53EF\u7528\u7684\u5E94\u7528\u6253\u5F00\u8BE5 zip \u6587\u4EF6" : () => t("\u6253\u5F00\u5931\u8D25\uFF1A{reason}", { reason: t(res?.error || "\u672A\u77E5\u9519\u8BEF") });
     setStatus(msg2, true);
   }
   function showHistoryMarkdown(rec, res, trigger) {
+    if (res?.error === "access_lost") return nativeNotice(ACCESS_LOST, true);
     if (res?.ok !== true) {
       setStatus(() => t("\u6253\u5F00\u5931\u8D25\uFF1A{reason}", { reason: t(res?.error || "\u6587\u4EF6\u8BFB\u53D6\u5931\u8D25") }), true);
       return;
@@ -7878,9 +7945,10 @@ ${xlsxRowsToMd(kept)}`);
   }
   function saveSummary(ok, failed2, where, note, counts) {
     const detail2 = batchDetailText(counts);
-    const args = { ok, failed: failed2, count: ok + failed2, detail: detail2, where: t(where) };
+    const args = { ok, failed: failed2, count: ok + failed2, detail: detail2, where: typeof where === "function" ? where() : t(where) };
     let source;
-    if (failed2 === 0) source = detail2 ? "\u5DF2\u4FDD\u5B58 {count} \u4E2A\u6587\u4EF6\uFF08{detail}\uFF09\u5230\u300C{where}\u300D" : "\u5DF2\u4FDD\u5B58 {count} \u4E2A .md \u5230\u300C{where}\u300D";
+    if (!ok && failed2) source = "{count} \u4E2A\u6587\u4EF6\u4FDD\u5B58\u5931\u8D25";
+    else if (failed2 === 0) source = detail2 ? "\u5DF2\u4FDD\u5B58 {count} \u4E2A\u6587\u4EF6\uFF08{detail}\uFF09\u5230\u300C{where}\u300D" : "\u5DF2\u4FDD\u5B58 {count} \u4E2A .md \u5230\u300C{where}\u300D";
     else source = detail2 ? "\u5DF2\u4FDD\u5B58 {ok} \u4E2A\uFF08{detail}\uFF09 / {failed} \u4E2A\u5931\u8D25\uFF08\u5171 {count} \u4E2A\uFF09" : "\u5DF2\u4FDD\u5B58 {ok} \u4E2A / {failed} \u4E2A\u5931\u8D25\uFF08\u5171 {count} \u4E2A\uFF09";
     const base = t(source, args);
     return note ? base + " \xB7 " + note : base;
@@ -7931,6 +7999,7 @@ ${xlsxRowsToMd(kept)}`);
       name: res.filename,
       uri: res.uri,
       bytes: res.bytes,
+      location: res.custom ? res.location : void 0,
       kind: isZip ? "zip" : "md",
       mime: isZip ? "application/zip" : "text/markdown"
     }).then((r) => {
@@ -7978,6 +8047,68 @@ ${xlsxRowsToMd(kept)}`);
     wireClearDialog(el2);
     refreshFilesPanel().catch(() => {
     });
+  }
+
+  // src/ui/save-directory.js
+  function renderDirectory(result, value, hint, reset) {
+    value.textContent = result.custom ? result.location : DOWNLOAD_DIR_PATH;
+    reset.hidden = !result.custom;
+    hint.hidden = !result.unavailable && !result.releasePending;
+    if (result.unavailable) setText(hint, "\u76EE\u5F55\u4E0D\u53EF\u7528\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6062\u590D\u9ED8\u8BA4\u76EE\u5F55");
+    else if (result.releasePending) setText(hint, "\u65E7\u76EE\u5F55\u6388\u6743\u5C1A\u672A\u91CA\u653E\uFF0C\u5C06\u91CD\u8BD5");
+  }
+  function directoryPlugin() {
+    const plugin = nativePluginObject();
+    return isAndroidRuntime() && typeof plugin?.getSaveDirectory === "function" ? plugin : null;
+  }
+  function initSaveDirectory() {
+    const value = document.getElementById("saveLocationVal");
+    const hint = document.getElementById("saveLocationHint");
+    const pick = document.getElementById("pickSaveDirectory");
+    const reset = document.getElementById("resetSaveDirectory");
+    const plugin = directoryPlugin();
+    if (!plugin) {
+      value.textContent = DOWNLOAD_DIR_PATH;
+      return;
+    }
+    let generation = 0;
+    let changing = false;
+    async function refresh() {
+      if (changing) return;
+      const id = ++generation;
+      try {
+        const result = await plugin.getSaveDirectory();
+        if (id === generation) renderDirectory(result, value, hint, reset);
+      } catch {
+        if (id !== generation) return;
+        value.textContent = "";
+        hint.hidden = reset.hidden = false;
+        setText(hint, "\u65E0\u6CD5\u8BFB\u53D6\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u8BF7\u91CD\u8BD5");
+      }
+    }
+    async function change(method) {
+      if (changing) return;
+      generation++;
+      changing = pick.disabled = reset.disabled = true;
+      try {
+        const result = await plugin[method]();
+        if (result.cancelled) nativeNotice("\u5DF2\u53D6\u6D88\u9009\u62E9\uFF0C\u4FDD\u5B58\u4F4D\u7F6E\u672A\u53D8");
+        else renderDirectory(result, value, hint, reset);
+      } catch (error) {
+        nativeNotice(saveErrorMessage(error), true);
+      } finally {
+        changing = pick.disabled = reset.disabled = false;
+        await refresh();
+      }
+    }
+    pick.parentElement.hidden = pick.hidden = hint.hidden = false;
+    setText(hint, "\u6B63\u5728\u8BFB\u53D6\u4FDD\u5B58\u4F4D\u7F6E\u2026");
+    pick.addEventListener("click", () => change("pickSaveDirectory"));
+    reset.addEventListener("click", () => change("resetSaveDirectory"));
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refresh();
+    });
+    refresh();
   }
 
   // src/ui/ripple.js
@@ -8751,10 +8882,6 @@ ${xlsxRowsToMd(kept)}`);
   function returnToConversion() {
     for (const [isOpen, close] of BACK_LAYERS) if (isOpen()) close();
   }
-  function paintSaveLocation() {
-    const el2 = document.getElementById("saveLocationVal");
-    if (el2) el2.textContent = DOWNLOAD_DIR_PATH;
-  }
   function initHapticSwitch() {
     const sw = document.getElementById("hapticSwitch");
     if (!sw) return;
@@ -8767,7 +8894,7 @@ ${xlsxRowsToMd(kept)}`);
   }
   function initShell() {
     initLanguage(setStatus);
-    paintSaveLocation();
+    initSaveDirectory();
     initHapticSwitch();
     initTabs();
     initSwipe();
@@ -8782,7 +8909,7 @@ ${xlsxRowsToMd(kept)}`);
     const exportLog = document.getElementById("exportLog");
     if (exportLog) {
       exportLog.addEventListener("click", () => {
-        exportDiagLog().catch(() => setStatus("\u8BCA\u65AD\u65E5\u5FD7\u5BFC\u51FA\u5931\u8D25", true));
+        exportDiagLog().catch(reportSaveError);
       });
     }
     applyTheme(storedTheme(), false);

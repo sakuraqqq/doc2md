@@ -2,7 +2,7 @@ import { t, locale } from '../i18n.js';
 import { isEmbeddableAsset } from '../integrity.js';
 import { buildDiagLog, diag } from './diag.js';
 import { anchorDownload, fmtSize } from './fmt.js';
-import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, savedNotice, baseName, isNativeRuntime, nativeBinaryPlugin, nativeSavePlugin, saveErrorMessage, triggerHaptic } from './native.js';
+import { DOWNLOAD_DIR_DISPLAY, MARKDOWN_MIME, NATIVE_LIMIT, savedFolder, savedNotice, baseName, isNativeRuntime, nativeBinaryPlugin, nativeSavePlugin, saveErrorMessage, triggerHaptic } from './native.js';
 import { nativeNotice, renderNotice, setStatus, showToast } from './notice.js';
 import { state as uiState } from './state.js';
 
@@ -17,9 +17,13 @@ export async function exportDiagLog() {
   if (plugin) {
     const res = await plugin.saveText({ filename: name, text, mime: 'text/plain;charset=utf-8' });
     diag('export', 'native');
-    nativeNotice(() => t('已导出诊断日志：{name}', { name: res?.filename || name }));
+    nativeNotice(() => t('已导出诊断日志到「{folder}」：{name}', { folder: savedFolder(res), name: res?.filename || name }));
     triggerHaptic();
     return 'native';
+  }
+  if (isNativeRuntime()) {
+    nativeNotice(NATIVE_LIMIT.noPlugin, true);
+    return 'blocked';
   }
   diag('export', 'anchor');
   anchorDownload(new Blob([text], { type: 'text/plain;charset=utf-8' }), name);
@@ -34,16 +38,23 @@ async function saveSingleMarkdown(text, fileName, mime, row) {
   if (how !== 'blocked') triggerHaptic();
   return how;
 }
-async function persistMarkdown(text, fileName, mime, row) {
+function recordLocation(res, locations) {
+  locations?.add(res?.custom ? res.location : null);
+}
+function markdownReceipt(res, row, name, locations) {
+  recordLocation(res, locations);
+  if (row) row.savedMarkdown = { uri: res?.uri, name, custom: res?.custom, location: res?.location };
+  diag('save', 'native');
+  nativeNotice(savedNotice(name, res));
+}
+async function persistMarkdown(text, fileName, mime, row, locations) {
   const base = baseName(fileName);
   const plugin = nativeSavePlugin();
   if (plugin) {
     const res = await plugin.saveText({ filename: base + '.md', text: String(text == null ? '' : text), mime });
     // 重名时优先显示系统回报的文件名。界面可以用请求名兜底，历史记录仍交给原始保存结果核验。
     const name = (res && res.filename) || base + '.md';
-    if (row) row.savedMarkdown = { uri: res?.uri, name };
-    diag('save', 'native');
-    nativeNotice(savedNotice(name));
+    markdownReceipt(res, row, name, locations);
     await uiState.recordHistory(res, 'md');
     return 'native';
   }
@@ -84,20 +95,20 @@ async function tryBuildEmbeddedMd(text, assets) {
     return null;
   }
 }
-async function persistBatchWithAssets(item, assets) {
+async function persistBatchWithAssets(item, assets, locations) {
   const embedded = unsupportedFormat(item.row) ? null : await tryBuildEmbeddedMd(item.text, assets);
   if (embedded !== null) {
-    const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row);
+    const how = await persistMarkdown(embedded, item.fileName, MARKDOWN_MIME, item.row, locations);
     return how === 'blocked' ? 'failed' : 'embedded';
   }
-  const zipRes = await persistZip(item.text, item.fileName, assets, { strictAssets: true, haptic: false });
+  const zipRes = await persistZip(item.text, item.fileName, assets, { strictAssets: true, haptic: false, locations });
   if (zipRes.how === 'blocked-zip') return 'blocked-zip';
   return zipRes.how === 'failed' ? 'failed' : 'zip';
 }
-async function persistBatchItem(item) {
+async function persistBatchItem(item, locations) {
   const assets = item.assets || item.row?.result?.meta?.assets || [];
-  if (assets.length) return persistBatchWithAssets(item, assets);
-  const how = await persistMarkdown(item.text, item.fileName, MARKDOWN_MIME, item.row);
+  if (assets.length) return persistBatchWithAssets(item, assets, locations);
+  const how = await persistMarkdown(item.text, item.fileName, MARKDOWN_MIME, item.row, locations);
   return how === 'blocked' ? 'failed' : 'md';
 }
 function consumeRecordSkipNote() {
@@ -108,28 +119,42 @@ function consumeRecordSkipNote() {
 function joinBatchNote(note, blockedZip) {
   return [note, blockedZip > 0 ? '当前版本不支持保存 zip' : ''].filter(Boolean).map(value => t(value)).join(' · ');
 }
+function batchLocation(locations) {
+  if (!isNativeRuntime()) return () => t('浏览器下载目录');
+  return () => [...locations].map(folder => folder || t(DOWNLOAD_DIR_DISPLAY)).join(' · ');
+}
+function batchNotice(ok, counts, locations, errors) {
+  const where = batchLocation(locations);
+  const skipped = consumeRecordSkipNote();
+  const msg = () => {
+    const notes = [joinBatchNote(skipped, counts.blockedZip), ...[...errors].map(error => t(error))];
+    if (ok && counts.failed && locations.size) notes.unshift(where());
+    return uiState.saveSummary(ok, counts.failed, where, notes.filter(Boolean).join(' · '), counts);
+  };
+  setStatus(msg, counts.failed > 0 || Boolean(skipped || counts.blockedZip));
+  if (isNativeRuntime()) showToast(msg, counts.failed > 0);
+}
 export async function saveAllArtifacts(items) {
+  const locations = new Set();
+  const errors = new Set();
   const counts = { md: 0, embedded: 0, zip: 0, failed: 0, blockedZip: 0 };
   for (const it of items || []) {
     try {
-      const kind = await persistBatchItem(it);
+      const kind = await persistBatchItem(it, locations);
       if (kind === 'blocked-zip') {
         counts.failed += 1;
         counts.blockedZip += 1;
       } else {
         counts[kind] += 1;
       }
-    } catch {
+    } catch (error) {
+      errors.add(saveErrorMessage(error));
       counts.failed += 1;
     }
   }
   const ok = counts.md + counts.embedded + counts.zip;
   if (ok > 0) triggerHaptic();
-  const where = isNativeRuntime() ? DOWNLOAD_DIR_DISPLAY : '浏览器下载目录';
-  const skipped = consumeRecordSkipNote();
-  const msg = () => uiState.saveSummary(ok, counts.failed, where, joinBatchNote(skipped, counts.blockedZip), counts);
-  setStatus(msg, counts.failed > 0 || Boolean(skipped || counts.blockedZip));
-  if (isNativeRuntime()) showToast(msg, counts.failed > 0);
+  batchNotice(ok, counts, locations, errors);
   return { ok, failed: counts.failed, md: counts.md, embedded: counts.embedded, zip: counts.zip };
 }
 
@@ -163,32 +188,31 @@ function reportAssetFailures(btn, failed) {
 // 整包转成 Base64 再过桥，会在网页和原生端同时保留多份大文件。
 // 分块写入限制单次传输的内存开销。endBinary 未返回文件名时，保存提示用请求名，历史记录跳过该文件。
 const ZIP_CHUNK = 512 * 1024;
-async function saveZipNative(plugin, bytes, filename, opts = {}) {
-  let started = false;
+async function writeChunks(plugin, bytes, filename) {
+  const begin = await plugin.beginBinary({ filename, mime: 'application/zip', expected: bytes.length });
+  const session = begin?.session;
   try {
-    await plugin.beginBinary({ filename, mime: 'application/zip' });
-    started = true;
     for (let off = 0; off < bytes.length; off += ZIP_CHUNK) {
-      await plugin.appendBinary({ data: bytesToB64(bytes.subarray(off, off + ZIP_CHUNK)) });
+      await plugin.appendBinary({ session, data: bytesToB64(bytes.subarray(off, off + ZIP_CHUNK)) });
     }
-    const res = await plugin.endBinary({ commit: true });
-    started = false;
-    nativeNotice(savedNotice(((res && res.filename) || filename)));
-    if (opts.haptic !== false) triggerHaptic();
-    // endBinary 提交成功后再记 zip 历史，写历史失败不影响已保存的文件。
-    // 等历史提交完再返回（批量保存不并发覆盖）。
-    await uiState.recordHistory(res, 'zip');
-    return 'native';
+    return await plugin.endBinary({ session, commit: true });
   } catch (e) {
-    if (started) {
-      try {
-        await plugin.endBinary({ commit: false }); // 取消未完成的写入
-      } catch {
-        // 回滚失败不能盖住最初的写入错误。
-      }
+    try {
+      await plugin.endBinary({ session, commit: false });
+    } catch (rollback) {
+      // 原生端可能已经回滚。只有明确的清理失败才替换原错误。
+      if (rollback?.code === 'cleanup_failed') throw rollback;
     }
     throw e;
   }
+}
+async function saveZipNative(plugin, bytes, filename, opts) {
+  const res = await writeChunks(plugin, bytes, filename);
+  recordLocation(res, opts.locations);
+  const notice = savedNotice(res?.filename || filename, res);
+  nativeNotice(opts.fallbackReason ? () => t('{reason}，已改用 zip 保存', { reason: opts.fallbackReason() }) + ' · ' + notice() : notice);
+  if (opts.haptic !== false) triggerHaptic();
+  await uiState.recordHistory(res, 'zip');
 }
 function flashButtonFail(btn, label) {
   if (!btn) return;
@@ -196,9 +220,9 @@ function flashButtonFail(btn, label) {
   btn.textContent = t(label);
   setTimeout(() => { btn.textContent = old; }, 1500);
 }
-async function writeZipOutput(nativePlugin, out, haptic) {
+async function writeZipOutput(nativePlugin, out, opts) {
   if (nativePlugin) {
-    await saveZipNative(nativePlugin, out.z, out.name, { haptic });
+    await saveZipNative(nativePlugin, out.z, out.name, opts);
     return 'native';
   }
   anchorDownload(new Blob([out.z], { type: 'application/zip' }), out.name);
@@ -216,7 +240,7 @@ async function persistZip(text, fileName, assets, opts = {}) {
   const failedAssets = [];
   const out = await buildZipBytes(text, fileName, assets, failedAssets);
   if (opts.strictAssets && failedAssets.length) return { how: 'failed', failedAssets };
-  const how = await writeZipOutput(nativePlugin, out, opts.haptic !== false);
+  const how = await writeZipOutput(nativePlugin, out, opts);
   return { how, failedAssets };
 }
 /** Markdown 放在包根目录，图片放在 assets/。读图失败时交给调用方决定是否继续写出。 */
@@ -250,7 +274,7 @@ export async function downloadZip(text, fileName, assets, btn) {
     return; // 整包失败时不再单独报缺图
   }
   try {
-    await writeZipOutput(nativePlugin, out, true);
+    await writeZipOutput(nativePlugin, out, {});
   } catch (e) {
     reportSaveError(e);
     return;
@@ -313,7 +337,6 @@ async function fallbackZip(text, fileName, assets, reason) {
     const { how } = await persistZip(text, fileName, assets, { strictAssets: true, fallbackReason: reason });
     if (how === 'blocked-zip') nativeNotice(() => t('{reason}，保存失败：本机未提供 zip 写入能力，请使用支持 ZIP 的版本重试', { reason: reason() }), true);
     else if (how === 'failed') nativeNotice('图片读取失败，未保存 zip', true);
-    else if (how === 'native') nativeNotice(() => t('{reason}，已改用 zip 保存', { reason: reason() }));
   } catch (e) {
     reportSaveError(e);
   }

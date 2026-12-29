@@ -148,3 +148,90 @@ test('目录失效、写入失败和残留提示有英文，禁用浏览器回�
   }
   assert.equal(downloads.length, 0);
 });
+test('授权失效后整批失败不显示成功，不新增历史，恢复默认后可再次写入', async ctx => {
+  const p = await page(ctx);
+  await p.click('#pickSaveDirectory');
+  const result = await p.evaluate(async () => {
+    window.code = 'directory_unavailable';
+    return window.__doc2md.__saveAllArtifacts([{fileName:'a.txt',text:'one'},{fileName:'b.txt',text:'two'}]);
+  });
+  assert.equal(result.failed, 2);
+  assert.doesNotMatch(await status(p), /已保存|WenZhuanMD/);
+  assert.match(await status(p), /授权.*重新选择/);
+  assert.equal(await p.evaluate(() => sessionStorage.historyJson), undefined);
+  await p.click('#resetSaveDirectory');
+  await p.evaluate(() => { window.code = ''; });
+  await save(p);
+  assert.match(await status(p), /WenZhuanMD.*real-note/);
+});
+
+test('外部原文流式下载和另存返回真实目录，诊断不包含自选目录', async ctx => {
+  const p = await page(ctx);
+  await p.click('#pickSaveDirectory');
+  await p.evaluate(() => {
+    bridgeStub.savePendingOriginal = async () => ({
+      custom:true,location:'Notes <A> {name}',bytes:6,filename:'原件 (1).txt',
+    });
+    window.__doc2md.openExternal({name:'a.txt',text:'测试',size:6,sizeKnown:true});
+  });
+  await p.click('#mdViewerDownload');
+  assert.match(await p.textContent('#mdViewerStatus'), /原件 \(1\).txt.*校验通过.*Notes <A>/);
+  await p.evaluate(() => { delete bridgeStub.savePendingOriginal; });
+  await p.click('#mdViewerDownload');
+  assert.match(await p.textContent('#mdViewerStatus'), /Notes <A>.*real-a.txt/);
+  await p.click('#mdViewerClose');
+  await p.click('#tab-settings');
+  await p.click('#exportLog');
+  const writes = await p.evaluate(() => window.writes);
+  assert.equal(writes[0].text,'测试');
+  assert.doesNotMatch(writes.at(-1).text, /Notes <A>|real-a.txt|原件 \(1\)|content:\/\//);
+});
+
+test('默认和自定义目录收到相同的内嵌正文与多块 ZIP 内容', async ctx => {
+  const p = await page(ctx);
+  await p.evaluate(() => {
+    const data = new Uint8Array(1200000);
+    for (let i=0;i<data.length;i+=65536) crypto.getRandomValues(data.subarray(i,i+65536));
+    let buffers, index = 0;
+    const hash = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)));
+    Object.assign(bridgeStub, {
+      beginBinary: async ({expected}) => {
+        buffers = {expected, bytes: new Uint8Array(expected), chunks: []};
+        index = 0;
+        return {session:'run'};
+      },
+      appendBinary: async ({data,session}) => {
+        if (session !== 'run') throw Error('wrong session');
+        const chunk = Uint8Array.from(atob(data), c=>c.charCodeAt(0));
+        buffers.chunks.push(chunk.length);
+        buffers.bytes.set(chunk,index);
+        index += chunk.length;
+      },
+      endBinary: async ({commit,session}) => {
+        if (!commit || session !== 'run' || index !== buffers.expected) throw Error('wrong commit');
+        return {...await bridgeStub.getSaveDirectory(),filename:'real.zip',bytes:index,uri:'content://example/tree/abc/document/9'};
+      },
+    });
+    window.compareBatch = async () => {
+      const result = await window.__doc2md.__saveAllArtifacts([
+        {fileName:'one.docx',text:'![test](assets/x.png)',assets:[{name:'assets/x.png',type:'image/png',blob:new Blob(['abc'])}]},
+        {fileName:'two.docx',text:'![test](assets/z.wmf)',assets:[{name:'assets/z.wmf',type:'image/wmf',blob:new Blob([data])}]},
+      ]);
+      const entries = window.fflate.unzipSync(buffers.bytes);
+      return {result, chunks:buffers.chunks, text:writes.at(-1).text, md:new TextDecoder().decode(entries['two.md']),
+        source:await hash(data), actual:await hash(entries['assets/z.wmf'])};
+    };
+  });
+  const original = await p.evaluate(() => window.compareBatch());
+  await p.click('#pickSaveDirectory');
+  const other = await p.evaluate(() => window.compareBatch());
+  assert.equal(other.result.embedded,1);
+  assert.equal(other.result.zip,1);
+  assert.deepEqual(other,original);
+  assert.deepEqual(other.source,other.actual);
+  assert.equal(other.md,'![test](assets/z.wmf)');
+  assert.match(other.text,/data:image\/png;base64,YWJj/);
+  assert.equal(other.chunks.length,3);
+  assert.ok(other.chunks.every(n => n>0 && n<=524288));
+  assert.match(await status(p), /Notes <A>/);
+});
