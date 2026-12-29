@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // 切换深浅色时检查日志，onCreate 应只出现一次。
         Log.i("Doc2mdShell", "onCreate savedInstanceState=" + (savedInstanceState == null ? "null" : "non-null"));
+        AppLanguage.initialize(this);
         SplashScreen.installSplashScreen(this);
         EdgeToEdge.enable(this);
         registerPlugin(Doc2mdNativePlugin.class);

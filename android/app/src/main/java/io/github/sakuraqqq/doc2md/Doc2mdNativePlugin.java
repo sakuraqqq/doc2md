@@ -77,6 +77,33 @@ public class Doc2mdNativePlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void getLanguage(PluginCall call) {
+        getActivity().runOnUiThread(() -> call.resolve(AppLanguage.snapshot(getActivity())));
+    }
+
+    @PluginMethod
+    public void setLanguage(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                AppLanguage.apply(getActivity(), call.getString("choice"));
+                call.resolve();
+            } catch (RuntimeException e) {
+                call.reject("language_unavailable");
+            }
+        });
+    }
+
+    @Override
+    protected void handleOnConfigurationChanged(android.content.res.Configuration config) {
+        notifyListeners("languageChanged", new JSObject());
+    }
+
+    @Override
+    protected void handleOnResume() {
+        notifyListeners("languageChanged", new JSObject());
+    }
+
     private final ByoBridge byo = new ByoBridge();
 
     @PluginMethod
@@ -585,7 +612,7 @@ public class Doc2mdNativePlugin extends Plugin {
             sizeKnown = pendingSizeKnown;
         }
         if (uri == null) {
-            call.reject("文件已失效，请重新打开后再下载", "no_pending_file");
+            call.reject(AppLanguage.text(getActivity(), R.string.expired), "no_pending_file");
             return;
         }
         new Thread(() -> {
@@ -603,7 +630,7 @@ public class Doc2mdNativePlugin extends Plugin {
             } catch (Exception e) {
                 Log.w(TAG, "SAVE_ORIGINAL_FAIL " + e);
                 raceLog("SAVE_ORIGINAL_FAIL name=" + shortUri(uri) + " reason=" + e.getMessage());
-                call.reject("save original failed: " + e);
+                call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
             }
         }, "doc2md-save").start();
     }
@@ -877,7 +904,7 @@ public class Doc2mdNativePlugin extends Plugin {
         try {
             call.resolve(writeTextToDownloads(filename, text, mime));
         } catch (Exception e) {
-            call.reject("saveText failed: " + e);
+            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
         }
     }
 
@@ -926,7 +953,7 @@ public class Doc2mdNativePlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             abortBinaryQuietly();
-            call.reject("beginBinary failed: " + e);
+            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
         }
     }
 
@@ -934,7 +961,7 @@ public class Doc2mdNativePlugin extends Plugin {
     @PluginMethod
     public void appendBinary(PluginCall call) {
         if (binOut == null) {
-            call.reject("appendBinary failed: no open session");
+            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
             return;
         }
         try {
@@ -946,7 +973,7 @@ public class Doc2mdNativePlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             abortBinaryQuietly();
-            call.reject("appendBinary failed: " + e);
+            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
         }
     }
 
@@ -955,7 +982,7 @@ public class Doc2mdNativePlugin extends Plugin {
     @PluginMethod
     public void endBinary(PluginCall call) {
         if (binOut == null) {
-            call.reject("endBinary failed: no open session");
+            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
             return;
         }
         boolean commit = Boolean.TRUE.equals(call.getBoolean("commit", Boolean.TRUE));
@@ -1011,7 +1038,7 @@ public class Doc2mdNativePlugin extends Plugin {
             call.resolve(ret);
         } catch (Exception e) {
             discardPending();
-            call.reject("endBinary failed: " + e);
+            call.reject(AppLanguage.text(getActivity(), R.string.save_failed));
         }
     }
 
@@ -1298,7 +1325,7 @@ public class Doc2mdNativePlugin extends Plugin {
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             view.setClipData(ClipData.newRawUri("", uri));
             if (useChooser) {
-                startExternal(Intent.createChooser(view, "用其他 App 打开")
+                startExternal(Intent.createChooser(view, AppLanguage.text(getActivity(), R.string.open_with))
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
             } else if (view.resolveActivity(getContext().getPackageManager()) == null) {
                 resolveContentAction(call, "no_app");

@@ -4,4 +4,7 @@
     <string name="title_activity_main">文转MD助手</string>
     <string name="package_name">io.github.sakuraqqq.doc2md</string>
     <string name="custom_url_scheme">io.github.sakuraqqq.doc2md</string>
+    <string name="open_with">用其他 App 打开</string>
+    <string name="expired">文件已失效，请重新打开后再下载</string>
+    <string name="save_failed">保存失败，请检查存储空间后重试</string>
 </resources>
