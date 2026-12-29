@@ -204,7 +204,7 @@ function observe({ fault, probe }) {
       const original = transfer[0] === input;
       const before = transfer.map(b => b.byteLength);
       super.postMessage(data, transfer);
-      log.sent.push({ original, before, after: transfer.map(b => b.byteLength), input: input.byteLength });
+      log.sent.push({ original, before, after: transfer.map(b => b.byteLength), input: input?.byteLength });
       if (fault === 'error' || fault === 'unreadable' || (fault === 'second' && !first)) {
         this.dispatchEvent(new ErrorEvent('error', { cancelable: true }));
       }
@@ -268,6 +268,85 @@ test('Office Worker 在真实浏览器中转移所有权并隔离每次转换', 
     await page.evaluate(observe, { fault, probe: trace ? probeTransfers.toString() : null });
     return page;
   }
+
+  async function largeDocument(tt, kind, fault) {
+    const page = await open(tt, fault);
+    const data = bytes(kind === 'media' ? 'sample-images.docx' : 'sample.docx');
+    return page.evaluate(async ({ data, kind }) => {
+      const entries = fflate.unzipSync(data);
+      const key = 'word/document.xml';
+      const xml = fflate.strFromU8(entries[key]);
+      const line = '第一段  emoji😀 ' + 'ab+/'.repeat(256);
+      const paragraph = '<w:p><w:r><w:t>' + line + '</w:t></w:r><w:r><w:t>末</w:t></w:r></w:p>';
+      const tail = {
+        nel: '<w:p><w:r><w:t xml:space="preserve">\u0085A\u0085B\r\u0085</w:t></w:r>'
+          + '<w:r><w:t>\u0085C\u2028D\u2029E\u0086F\u0085</w:t></w:r></w:p>',
+        mixed: '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>A&amp;B</w:t></w:r></w:p>',
+        broken: '<w:p><w:r><w:t>]]></w:t></w:r></w:p>' }[kind] || '';
+      if (kind === 'media') {
+        const image = entries['word/media/image2.png'];
+        entries['word/media/image2.png'] = new Uint8Array([...image, ...image]);
+      } else {
+        const body = '<w:body>' + paragraph.repeat(1100) + tail + '</w:body></w:document>';
+        entries[key] = fflate.strToU8(xml.slice(0, xml.indexOf('<w:body>')) + body);
+      }
+      const bytes = fflate.zipSync(entries, { level: 0 });
+      const file = new File([bytes], 'test.docx');
+      const result = await window.__doc2md.convert(file);
+      const image = result.meta.assets?.[1];
+      const original = entries['word/media/image2.png'];
+      const copy = image && new Uint8Array(await image.blob.arrayBuffer());
+      const expected = Array(1100).fill(line.replace('  ', ' ') + '末').join('\n\n');
+      return { log, error: result.error, warnings: result.meta.warnings, empty: result.markdown === '',
+        suffix: kind === 'nel' && result.markdown.startsWith(expected) ? result.markdown.slice(expected.length) : null,
+        correct: result.markdown === expected + (kind === 'mixed' ? '\n\n**A&B**' : ''),
+        image: copy && copy.length === original.length && copy.every((b, i) => b === original[i]),
+        count: result.meta.assets?.length, type: image?.blob.type };
+    }, { data: new Uint8Array(data), kind });
+  }
+
+  await t.test('大包独立保存图片快照，不整包读入页面', async tt => {
+    const r = await largeDocument(tt, 'media');
+    assert.equal(r.error, undefined);
+    assert.deepEqual([r.count, r.image, r.type], [2, true, 'image/png']);
+    assert.equal(r.log.reads, 0);
+    assert.deepEqual(r.log.sent[0].before, []);
+    assert.equal(r.log.mammoth, 0);
+    assert.ok(r.log.clean);
+  });
+  await t.test('普通段落只往返结构，遇到末段格式仍完整解析', async tt => {
+    const plain = await largeDocument(tt, 'plain');
+    assert.ok(plain.correct);
+    assert.deepEqual(plain.warnings, []);
+    assert.equal(plain.log.reads, 0);
+    assert.ok(plain.log.sent[1].before[0] < 1024);
+    const mixed = await largeDocument(tt, 'mixed');
+    assert.ok(mixed.correct);
+    assert.deepEqual(mixed.warnings, []);
+  });
+  await t.test('DOCX 普通段落折叠 NEL 和相邻空白，保留 U+0086', async tt => {
+    const r = await largeDocument(tt, 'nel');
+    assert.equal(r.error, undefined);
+    assert.deepEqual(r.warnings, []);
+    assert.equal(r.log.reads, 0);
+    assert.ok(r.log.sent[1].before[0] < 1024);
+    assert.equal(r.suffix, '\n\nA B C D E\u0086F');
+  });
+  await t.test('大正文末尾非法字符序列不交付前缀', async tt => {
+    const r = await largeDocument(tt, 'broken');
+    assert.equal(r.error, '转换失败：word/document.xml 解析失败');
+    assert.ok(r.empty);
+    assert.equal(r.count, undefined);
+    assert.deepEqual(r.warnings, []);
+  });
+  await t.test('区间处理失败后只完整重读一次，不重复交付', async tt => {
+    const r = await largeDocument(tt, 'plain', 'second');
+    assert.ok(r.correct);
+    assert.equal(r.log.reads, 1);
+    assert.equal(r.warnings.length, 1);
+    assert.match(r.warnings[0], /Worker.*主线程/);
+    assert.ok(r.log.clean);
+  });
 
   await t.test('XLSX 自解析不调用页面解压器，原缓冲失效', async tt => {
     const r = await convert(await open(tt), 'sample.xlsx');

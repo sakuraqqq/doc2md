@@ -42,24 +42,46 @@ function findCentralEntry(buf, dv, n, eocd, wantedName) {
   return null;
 }
 
+function singleDisk(dv, end, start, count) {
+  return dv.getUint32(end + 4, true) === 0 && dv.getUint16(end + 8, true) === count
+    && start + dv.getUint32(end + 12, true) === end && end + 22 + dv.getUint16(end + 20, true) === dv.byteLength;
+}
+
+function rangeEntry(dv, off, e) {
+  const flags = dv.getUint16(off + 8, true);
+  // 仅允许压缩选项、数据描述符和 UTF-8 文件名标志。
+  const unsupported = flags & ~0x80e;
+  if (unsupported || dv.getUint16(off + 34, true) || ![0, 8].includes(e.method)) return null;
+  if (Math.max(e.localOff, e.uncompSize, e.compSize) === 0xffffffff) return null;
+  return { ...e, crc: dv.getUint32(off + 16, true) };
+}
+
 /** 预检只读取中央目录，不解压工作表。 */
-export function zipDirectory(buf) {
+export function zipDirectory(buf, base = 0) {
   const n = buf.byteLength;
   if (n < 22) return null;
   const eocd = findEocd(buf, n);
   if (eocd < 0) return null;
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const count = dv.getUint16(eocd + 10, true);
+  const off = dv.getUint32(eocd + 16, true) - base;
+  if (off < 0) return null;
+  if (base && !singleDisk(dv, eocd, off, count)) return null;
+  return directoryEntries(buf, dv, off, count, base ? eocd : null);
+}
+
+function directoryEntries(buf, dv, off, count, end) {
   const entries = [];
   let uncompBytes = 0;
-  let off = dv.getUint32(eocd + 16, true);
+  const n = buf.length;
   for (let k = 0; k < count; k++) {
     if (off + 46 > n || dv.getUint32(off, true) !== 0x02014b50) break;
     const e = centralEntryAt(buf, dv, off);
-    entries.push({ name: e.name, compSize: e.compSize, uncompSize: e.uncompSize });
+    entries.push(end !== null ? rangeEntry(dv, off, e) : { name: e.name, compSize: e.compSize, uncompSize: e.uncompSize });
     uncompBytes += e.uncompSize;
     off += e.span;
   }
+  if (end !== null && (off !== end || entries.length !== count || entries.includes(null))) return null;
   return entries.length > 0 ? { entries, uncompBytes } : null;
 }
 
@@ -67,7 +89,7 @@ export function zipDirectory(buf) {
 async function inflateEntry(data, compSize, method) {
   if (method === 0) return { data, compSize };
   if (typeof DecompressionStream === 'undefined') return null;
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const stream = singleInput(data, method);
   const out = await new Response(stream).arrayBuffer().catch(() => null);
   return out ? { data: new Uint8Array(out), compSize } : null;
 }
@@ -90,6 +112,12 @@ export function zipEntryMeta(buf, wantedName) {
 }
 
 export async function zipEntry(buf, wantedName) {
+  if (buf.part) {
+    const entry = await buf.part(wantedName);
+    if (!entry) return null;
+    const data = new Uint8Array(await entry.blob.arrayBuffer());
+    return inflateEntry(data, entry.meta.compSize, entry.meta.method);
+  }
   const meta = zipEntryMeta(buf, wantedName);
   if (!meta) return null;
   return inflateEntry(buf.subarray(meta.start, meta.start + meta.compSize), meta.compSize, meta.method);
@@ -700,20 +728,36 @@ function rowToTexts(cells, ss, styles, date1904) {
   return out;
 }
 
+// 压缩输入必须保留到尾部校验和可能的错误重放结束，随后才可读取下一张表或字符串表。
+async function scanPart(buf, name, scan, limit, shared = false) {
+  if (!buf.part) {
+    const stream = shared ? fallbackStream(buf, name) : entryStream(buf, zipEntryMeta(buf, name));
+    return scan(stream, limit);
+  }
+  const entry = await buf.part(name);
+  if (!entry) return scan(null, limit);
+  const data = new Uint8Array(await entry.blob.arrayBuffer());
+  try {
+    return await scan(entryStream(data, { ...entry.meta, start: 0 }), limit);
+  } finally {
+    data.buffer.transfer?.(0);
+  }
+}
+
+async function scanStrings(stream, maxS) {
+  return stream ? parseSharedStringsStream(stream, maxS) : { list: [], bytes: 0 };
+}
+
 // scanned 只计保留的行，bytes 只计交给文本解码器的工作表和共享字符串字节。
 async function xlsxParseSheetStream(buf, target, rowLimit, dateStyles, date1904) {
   const styles = dateStyles || NO_DATE_STYLES;
-  const sheetMeta = zipEntryMeta(buf, target);
-  const sheetStream = sheetMeta && entryStream(buf, sheetMeta);
-  if (!sheetStream) throw new Error('缺工作表 XML（' + target + '），回退库解析');
-  const { rawRows, maxS, more, bytes } = await scanSheetRowsStream(sheetStream, rowLimit);
-  // 只在已扫描的单元格引用了共享字符串时才读字符串表。
-  let strings = [];
-  let strBytes = 0;
-  if (maxS >= 0) {
-    const sStream = fallbackStream(buf, 'xl/sharedStrings.xml');
-    if (sStream) ({ list: strings, bytes: strBytes } = await parseSharedStringsStream(sStream, maxS));
-  }
+  const scan = (stream, limit) => {
+    if (!stream) throw new Error('缺工作表 XML（' + target + '），回退库解析');
+    return scanSheetRowsStream(stream, limit);
+  };
+  const { rawRows, maxS, more, bytes } = await scanPart(buf, target, scan, rowLimit);
+  const { list: strings, bytes: strBytes } = maxS < 0 ? { list: [], bytes: 0 }
+    : await scanPart(buf, 'xl/sharedStrings.xml', scanStrings, maxS, true);
   const rows = rawRows.map((cells) => rowToTexts(cells, strings, styles, date1904));
   return { rows: rows.slice(0, rowLimit), scanned: rows.length, truncated: more, bytes: bytes + strBytes };
 }

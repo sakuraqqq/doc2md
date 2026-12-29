@@ -32,7 +32,9 @@ async function docxImageElement(image, state) {
     return { src: '', alt: '' };
   }
   const name = 'assets/' + state.base + '-' + (state.assets.length + 1) + '.' + extForContentType(ct);
-  state.assets.push({ name, buffer: ownedBuffer(bytes), type: ct });
+  const media = bytes.byteLength === 16 && state.media?.get(new Uint8Array(bytes).join());
+  if (media) state.assets.push({ name, blob: media.slice(0, media.size, ct), type: ct });
+  else state.assets.push({ name, buffer: ownedBuffer(bytes), type: ct });
   return { src: name, alt: image.altText || '' };
 }
 
@@ -61,7 +63,7 @@ function repack({ entries, size }, xml) {
 
 export async function docxToHtml(archive, xml, name) {
   const arrayBuffer = repack(archive, xml);
-  const state = { base: docxSafeBase(name), missing: 0, assets: [] };
+  const state = { media: archive.media, base: docxSafeBase(name), missing: 0, assets: [] };
   const mammoth = globalThis.mammoth;
   const convertImage = mammoth.images.imgElement(image => docxImageElement(image, state));
   const result = await mammoth.convertToHtml({ arrayBuffer }, { convertImage });
