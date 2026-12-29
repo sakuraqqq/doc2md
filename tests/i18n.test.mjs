@@ -40,11 +40,17 @@ test('Android 应用语言声明和原生资源成对提供', () => {
   }
 });
 
-async function open(ctx, setup) {
+test('Android 无偏好时不预置应用语言，只迁移已有显式选择', () => {
+  const source = read('android/app/src/main/java/io/github/sakuraqqq/doc2md/AppLanguage.java');
+  assert.equal(source.match(/getString\("choice", SYSTEM\)/g)?.length, 2);
+  assert.match(source, /!SYSTEM\.equals\(choice\) && manager\.getApplicationLocales\(\)\.isEmpty\(\)/);
+});
+
+async function open(ctx, setup, locale = 'zh-CN') {
   const server = await startServer(process.cwd());
   const browser = await launchBrowser(chromium);
   ctx.after(async () => { await browser.close(); await server.close(); });
-  const p = await browser.newPage({ viewport: {width: 360, height: 800}, isMobile: true, locale: 'en-US', reducedMotion: 'reduce' });
+  const p = await browser.newPage({ viewport: {width: 360, height: 800}, isMobile: true, hasTouch: true, locale, reducedMotion: 'reduce' });
   p.setDefaultTimeout(4000);
   if (setup) await p.addInitScript(setup);
   await p.goto(server.base + '/index.html');
@@ -77,25 +83,83 @@ async function scan(p) {
   });
   assert.deepEqual(errors, []);
 }
-test('默认中文、持久化和浏览器语言变更，历史时间及复数', async ctx => {
-  const p = await open(ctx);
+const stored = p => p.evaluate(() => localStorage.getItem('doc2md-language'));
+const pressed = p => p.locator('[data-language][aria-pressed=true]').getAttribute('data-language');
+
+test('默认跟随系统、持久化和浏览器语言变更，历史时间及复数', async ctx => {
+  const p = await open(ctx, undefined, 'en-US');
+  assert.equal(await stored(p), null);
+  assert.equal(await lang(p), 'en');
+  assert.equal(await p.innerText('#pickBtn'), 'Choose files');
+  assert.equal(await pressed(p), 'system');
+  await p.click('#tab-settings');
+  await choose(p, 'zh-CN');
+  await p.reload();
+  assert.equal(await pressed(p), 'zh-CN');
   assert.equal(await lang(p), 'zh-CN');
   assert.equal(await p.innerText('#pickBtn'), '选择文件');
   await p.click('#tab-settings');
   await choose(p, 'en');
   await p.reload();
+  assert.equal(await pressed(p), 'en');
   assert.equal(await lang(p), 'en');
   const times = await p.evaluate(() => [1,2,1440,2880].map(n => window.__doc2md.history.relTime(1, 1 + n*60000)));
   assert.deepEqual(times, ['1 minute ago','2 minutes ago','1 day ago','2 days ago']);
   await p.click('#tab-settings');
   await choose(p, 'system');
   await p.reload();
+  assert.equal(await stored(p), 'system');
+  assert.equal(await pressed(p), 'system');
   assert.equal(await lang(p), 'en');
   await p.evaluate(() => {
     Object.defineProperty(navigator, 'languages', {value:['fr','ja']});
     dispatchEvent(new Event('languagechange'));
   });
   assert.equal(await lang(p), 'zh-CN');
+});
+
+test('清除偏好后按系统顺序协商，无匹配回退中文', async ctx => {
+  const p = await open(ctx);
+  assert.equal(await lang(p), 'zh-CN');
+  assert.equal(await stored(p), null);
+  await p.click('#tab-settings');
+  await choose(p, 'en');
+  await p.reload();
+  assert.equal(await lang(p), 'en');
+  await p.evaluate(() => localStorage.removeItem('doc2md-language'));
+  await p.addInitScript(() => Object.defineProperty(navigator, 'languages', {value:['fr','ja'], configurable:true}));
+  await p.reload();
+  assert.equal(await lang(p), 'zh-CN');
+  assert.equal(await pressed(p), 'system');
+  await p.evaluate(() => {
+    Object.defineProperty(navigator, 'languages', {value:['fr','en-GB','zh-CN']});
+    dispatchEvent(new Event('languagechange'));
+  });
+  assert.equal(await lang(p), 'en');
+  assert.equal(await stored(p), null);
+});
+
+test('中英语言分段按外观组对齐，跟随系统在最左侧', async ctx => {
+  const p = await open(ctx);
+  await p.click('#tab-settings');
+  for (const [choice, labels] of [['system',['跟随系统','简体中文','English']], ['en',['System','Simplified Chinese','English']]]) {
+    await choose(p, choice);
+    for (const width of [360,320]) {
+      await p.setViewportSize({width, height:800});
+      const buttons = selector => p.locator(selector).evaluateAll(nodes => nodes.map(el => {
+        const {x,width,height} = el.getBoundingClientRect();
+        return {x,width,height,label:el.textContent};
+      }));
+      const theme = await buttons('[data-theme-set]');
+      const language = await buttons('[data-language]');
+      assert.deepEqual(language.map(b => b.label), labels);
+      for (const [i,b] of language.entries()) {
+        assert.equal(b.x, theme[i].x);
+        assert.equal(b.width, theme[i].width);
+        assert.ok(b.height >= 44 && (!i || b.x > language[i-1].x));
+      }
+    }
+  }
 });
 
 test('英文覆盖设置、结果、预览、批量、搜索、错误与文件页，切换保留选择、文档和配置草稿', async ctx => {

@@ -11591,7 +11591,7 @@ test('卡 089 列表与页面视觉升级', async (t) => {
       const dark = await readSettings('dark');
       const light = await readSettings('light');
       assert.deepEqual(dark.titles, ['外观', '语言', '处理', '历史', '反馈与关于'], '设置页分组标题不符：' + JSON.stringify(dark.titles));
-      for (const settings of [dark, light]) assert.deepEqual(settings.languages, ['简体中文', 'English', '跟随系统']);
+      for (const settings of [dark, light]) assert.deepEqual(settings.languages, ['跟随系统', '简体中文', 'English']);
       assert.equal(dark.hasSeg && dark.hasKeep && dark.hasClear && dark.hasExport && dark.hasIssues && dark.hasRepo && dark.hasLicense, true, '设置页入口缺失：' + JSON.stringify(dark));
       assert.ok(/v0\.\d+\.\d+/.test(dark.versionText), '版本行缺失：' + dark.versionText);
       assert.ok(dark.saveLocText.includes('WenZhuanMD'), '处理组缺少与 DOWNLOAD_SUBDIR 同源的保存位置：' + dark.saveLocText);
