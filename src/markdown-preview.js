@@ -1,3 +1,4 @@
+import { t, locale } from './i18n.js';
 // 转换结果、历史文件和外部文档共用预览。Markdown 和内嵌 HTML 都按不可信输入处理。
 // 先在脱离页面的片段中清洗，再挂载到页面，避免预览时自动请求外部资源。
 // 原文上限包含图片数据，分段时只计正文，另行限制单图大小。
@@ -9,7 +10,7 @@ const SEGMENT_TABLE_ROWS = 240;
 const SEGMENT_INLINE_MARKS = 12000;
 const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 const CUT_HINT = '（渲染预览已截断，完整内容请复制/下载）';
-const EMPTY_HTML = '<p class="md-empty">（空内容）</p>';
+const emptyHtml = () => '<p class="md-empty">' + t('（空内容）') + '</p>';
 const FORBIDDEN_TAGS = [
   'script',
   'style',
@@ -72,12 +73,13 @@ function imageAllowed(src) {
 }
 
 function altSuffix(alt) {
-  return alt ? '（' + alt + '）' : '';
+  if (!alt) return '';
+  return locale === 'en' ? ' (' + alt + ')' : '（' + alt + '）';
 }
 
 function placeholderText(src, alt) {
-  if (src.startsWith('data:')) return '🖼 图片超过 2 MB 或格式不支持，未显示' + altSuffix(alt);
-  return '🖼 ' + (alt || '图片') + '（外链/本地文件，预览未加载）';
+  if (src.startsWith('data:')) return t('🖼 图片超过 2 MB 或格式不支持，未显示{alt}', { alt: altSuffix(alt) });
+  return t('🖼 {alt}（外链/本地文件，预览未加载）', { alt: alt || t('图片') });
 }
 
 /** 在挂载前把不能显示的图片换成占位说明，避免留下失效的图片链接。 */
@@ -114,7 +116,7 @@ function sanitizeImage(img) {
   const src = String(img.getAttribute('src') || '').trim();
   if (imageAllowed(src)) return;
   img.removeAttribute('src');
-  img.setAttribute('alt', img.getAttribute('alt') || '图片未加载');
+  img.setAttribute('alt', img.getAttribute('alt') || t('图片未加载'));
   img.classList.add('md-img-blocked');
 }
 
@@ -147,7 +149,7 @@ function blockUnsafeImages(root) {
     const src = String(img.getAttribute('src') || '').trim();
     if (imageAllowed(src)) continue;
     img.removeAttribute('src');
-    img.setAttribute('alt', img.getAttribute('alt') || '图片未加载');
+    img.setAttribute('alt', img.getAttribute('alt') || t('图片未加载'));
     img.classList.add('md-img-blocked');
   }
 }
@@ -366,15 +368,15 @@ function splitNote(source, end) {
   const left = source.slice(0, end).trimEnd();
   const before = left.slice(left.lastIndexOf('\n') + 1);
   const after = lineFrom(source.slice(end).trimStart(), 0);
-  if (lineIsTable(before) || lineIsTable(after)) return '（分段处表格可能拆成两段，后续行仍会完整显示）';
-  if (lineIsListItem(before) && lineIsListItem(after)) return '（分段处列表编号可能重新开始）';
+  if (lineIsTable(before) || lineIsTable(after)) return t('（分段处表格可能拆成两段，后续行仍会完整显示）');
+  if (lineIsListItem(before) && lineIsListItem(after)) return t('（分段处列表编号可能重新开始）');
   return '';
 }
 
 function humanSize(chars) {
   if (chars >= 1024 * 1024) return (chars / (1024 * 1024)).toFixed(1) + ' MB';
   if (chars >= 1024) return Math.round(chars / 1024) + ' KB';
-  return chars + ' 字符';
+  return t('{count} 字符', { count: chars });
 }
 
 function fenceStateAt(source, end) {
@@ -444,8 +446,8 @@ function truncateSource(source) {
 function renderSegmentHtml(segmentText, defsText, breaks) {
   const marked = markedApi();
   const purifier = purifyApi();
-  if (!marked || typeof marked.parse !== 'function') throw new Error('Markdown 渲染器未加载（vendor/marked.min.js）');
-  if (!purifier || typeof purifier.sanitize !== 'function') throw new Error('消毒器未加载（vendor/dompurify.min.js）');
+  if (!marked || typeof marked.parse !== 'function') throw new Error(t('Markdown 渲染器未加载（vendor/marked.min.js）'));
+  if (!purifier || typeof purifier.sanitize !== 'function') throw new Error(t('消毒器未加载（vendor/dompurify.min.js）'));
   installSanitizeHook(purifier);
   const body = defsText ? defsText + '\n' + segmentText : segmentText;
   const template = document.createElement('template');
@@ -467,7 +469,7 @@ function renderSegmentHtml(segmentText, defsText, breaks) {
  */
 export function renderMarkdown(text, opts) {
   const raw = String(text == null ? '' : text);
-  if (!raw.trim()) return EMPTY_HTML;
+  if (!raw.trim()) return emptyHtml();
   const limited = truncateSource(raw);
   const budget = (opts && opts.segmentChars) || SEGMENT_TEXT_CHARS;
   const breaks = Boolean(opts && opts.breaks);
@@ -476,27 +478,25 @@ export function renderMarkdown(text, opts) {
   let html = renderSegmentHtml(limited.text.slice(0, end), defs, breaks);
   if (end < limited.text.length) {
     html +=
-      '<p class="md-more-note">（已渲染前 ' +
-      humanSize(end) +
-      ' / 共 ' +
-      humanSize(limited.text.length) +
-      '；点「继续渲染」查看余下内容，复制/下载仍为完整原文）' +
+      '<p class="md-more-note">' +
+      t('（已渲染前 {shown} / 共 {total}；点「继续渲染」查看余下内容，复制/下载仍为完整原文）',
+        { shown: humanSize(end), total: humanSize(limited.text.length) }) +
       splitNote(limited.text, end) +
       '</p>';
   }
-  if (limited.cut) html += '<p class="md-cut">' + CUT_HINT + '</p>';
+  if (limited.cut) html += '<p class="md-cut">' + t(CUT_HINT) + '</p>';
   return html;
 }
 
 function statusText(pos, total, note) {
-  return '已渲染前 ' + humanSize(pos) + ' / 共 ' + humanSize(total) + (note || '');
+  return t('已渲染前 {shown} / 共 {total}', { shown: humanSize(pos), total: humanSize(total) }) + (note || '');
 }
 
 function moreLabel(state) {
   const rest = state.source.length - state.pos;
-  if (rest <= 0) return '已全部渲染';
-  if (rest < 1024) return '继续渲染（剩余约 ' + rest + ' 字符）';
-  return '继续渲染（剩余约 ' + Math.ceil(rest / 1024) + ' KB）';
+  if (rest <= 0) return t('已全部渲染');
+  if (rest < 1024) return t('继续渲染（剩余约 {count} 字符）', { count: rest });
+  return t('继续渲染（剩余约 {count} KB）', { count: Math.ceil(rest / 1024) });
 }
 
 function renderNextSegment(state) {
@@ -511,7 +511,7 @@ function renderNextSegment(state) {
 function markAllRendered(wrap) {
   const done = document.createElement('p');
   done.className = 'md-more-status';
-  done.textContent = '已全部渲染';
+  done.textContent = t('已全部渲染');
   wrap.replaceWith(done);
 }
 
@@ -527,7 +527,7 @@ function advanceSegment(state, wrap, status, button) {
       button.textContent = moreLabel(state);
     }
   } catch (e) {
-    status.textContent = '预览加载失败：' + (e && e.message ? e.message : '未知错误');
+    status.textContent = t('预览加载失败：{reason}', { reason: t(e?.message || '未知错误') });
     button.disabled = true;
   }
 }
@@ -553,11 +553,11 @@ function makeMoreControl(state) {
  * @returns {string} 初次挂载后的 innerHTML
  */
 export function mountPreview(el, text, opts) {
-  if (!el) throw new Error('mountPreview 需要容器元素');
+  if (!el) throw new Error(t('mountPreview 需要容器元素'));
   const raw = String(text == null ? '' : text);
   el.innerHTML = '';
   if (!raw.trim()) {
-    el.innerHTML = EMPTY_HTML;
+    el.innerHTML = emptyHtml();
     return el.innerHTML;
   }
   const limited = truncateSource(raw);
@@ -575,7 +575,7 @@ export function mountPreview(el, text, opts) {
   if (limited.cut) {
     const cut = document.createElement('p');
     cut.className = 'md-cut';
-    cut.textContent = CUT_HINT;
+    cut.textContent = t(CUT_HINT);
     el.appendChild(cut);
   }
   return el.innerHTML;

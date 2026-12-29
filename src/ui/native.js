@@ -1,3 +1,4 @@
+import { t } from '../i18n.js';
 // Capacitor WebView 不接管下载，点下载链接可能没有反应。原生保存须走 Doc2mdNative。
 // 插件可能晚于页面就绪，所以由网页在点击时检查能力，不能依赖启动时注入的一次性判断。
 export function nativePluginObject() {
@@ -69,7 +70,9 @@ const DOWNLOAD_SUBDIR = 'WenZhuanMD';
 export const DOWNLOAD_DIR_PATH = 'Download/' + DOWNLOAD_SUBDIR;
 export const DOWNLOAD_DIR_DISPLAY = '下载/' + DOWNLOAD_SUBDIR;
 // 保存成功后要告诉用户到哪个目录找文件。
-export const NATIVE_SAVED = '已保存到「' + DOWNLOAD_DIR_DISPLAY + '」：';
+export function savedNotice(name) {
+  return () => t('已保存到「{folder}」：{name}', { folder: t(DOWNLOAD_DIR_DISPLAY), name });
+}
 /** .env、.gitignore 去掉扩展名后只剩空串，用 doc2md 兜底。 */
 export function baseName(fileName) {
   return (fileName || 'doc2md').replace(/\.[^.]+$/, '') || 'doc2md';

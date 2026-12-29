@@ -1,3 +1,4 @@
+import { msg } from './i18n.js';
 // 混合 PDF 的文字页之间可能夹着扫描页，按全篇文本量判断会漏掉它们。逐页检查文本质量，再决定是否尝试 OCR。
 import BLINE from './bline.js';
 import { collapseCjkSpaces } from './cjk.js';
@@ -6,7 +7,7 @@ import { ENABLE_COLUMN_REORDER, detectColumns, mergeRuns, readingOrder, repeated
 import { setStatus } from './ui/index.js';
 
 async function ocrPageToText(page, idx, pageCount) {
-  setStatus(`OCR 第 ${idx}/${pageCount} 页…`);
+  setStatus(msg('OCR 第 {page}/{total} 页…', { page: idx, total: pageCount }));
   const viewport = page.getViewport({ scale: 2 });
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.floor(viewport.width));
@@ -17,7 +18,7 @@ async function ocrPageToText(page, idx, pageCount) {
   const worker = await getOcrWorker();
   const r = await worker.recognize(blob);
   const text = (((r && r.data) || {}).text || '').trim();
-  setStatus(`第 ${idx}/${pageCount} 页 OCR 完成`);
+  setStatus(msg('第 {page}/{total} 页 OCR 完成', { page: idx, total: pageCount }));
   // 仅合并 OCR 引入的中文空格，保留文本层原有间距。
   return collapseCjkSpaces(text);
 }
@@ -365,7 +366,7 @@ async function collectPage(page, idx, pageCount, pages, diagnostics, monoFonts) 
   const text = await pageText(page, monoFonts);
   if (!needsOcr(text)) {
     pages.push({ idx, text, hasTextLayer: true });
-    setStatus(`转换中：第 ${idx}/${pageCount} 页`);
+    setStatus(msg('转换中：第 {page}/{total} 页', { page: idx, total: pageCount }));
     return false;
   }
   const r = await pageTextWithOcr(page, idx, pageCount, text, diagnostics);

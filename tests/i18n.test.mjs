@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { launchBrowser } from './lib/browser.mjs';
 import { startServer } from './lib/server.mjs';
@@ -102,7 +102,6 @@ test('英文覆盖设置、结果、预览、批量、搜索、错误与文件�
   const p = await open(ctx);
   await p.setInputFiles('input[type=file]', [file('a.txt','Hello'), file('empty.txt','')]);
   await p.waitForSelector('.failed');
-  await p.click('.row-select');
   await p.click('#tab-settings');
   await p.click('#byoConfigBtn');
   await p.fill('#byoModel','vision-a');
@@ -110,9 +109,17 @@ test('英文覆盖设置、结果、预览、批量、搜索、错误与文件�
   assert.equal(await p.inputValue('#byoModel'), 'vision-a');
   await scan(p);
   await p.click('#tab-convert');
+  await p.click('.row-select');
+  await p.evaluate(() => {
+    for (const value of ['zh-CN','en']) {
+      localStorage.setItem('doc2md-language', value);
+      dispatchEvent(new StorageEvent('storage', {key:'doc2md-language'}));
+    }
+  });
   assert.equal(await p.innerText('#batchCount'), '1');
   assert.match(await p.innerText('#resultsCount'), /2 files/);
   await scan(p);
+  await p.click('#batchClose');
   await p.click('.row-preview');
   assert.equal(await p.getAttribute('#mdViewerCopy','title'), 'Copy Markdown');
   await p.click('#mdViewerRaw');
@@ -160,4 +167,125 @@ test('Android 由原生偏好驱动，系统变更不回写，保存与诊断使
   await p.evaluate(() => window.change('system'));
   await p.waitForSelector('html[lang=zh-CN]');
   assert.deepEqual(await p.evaluate(() => window.writes), ['en']);
+});
+
+test('动态界面的中文原句均有翻译，含未触发的异常分支', async () => {
+  const { en } = await import('../src/en.js');
+  const modules = ['app.js','history-store.js','ocr-byo.js','markdown-preview.js','incoming.js',
+    ...readdirSync('src/ui').filter(name => name.endsWith('.js')).map(name => 'ui/' + name)];
+  // 转换元数据前缀与路径常量在展示层补成整句。
+  const fragments = new Set(['app.js:转换失败：', 'ui/native.js:下载/', 'ui/report.js:老版 Office']);
+  for (const file of modules) {
+    for (const line of read('src/' + file).split('\n')) {
+      if (/^\s*(?:\/\/|\/\*|\*)/.test(line)) continue;
+      for (const [,value] of line.matchAll(/'([^']*)'/g)) {
+        if (!/\p{Script=Han}/u.test(value) || fragments.has(file + ':' + value)) continue;
+        assert.ok(Object.hasOwn(en, value.replaceAll('\\n','\n')), file + ': ' + value);
+      }
+    }
+  }
+});
+
+test('转换警告逐条本地化，工作表名和原文不会被当成翻译模板', async () => {
+  const { setLocale } = await import('../src/i18n.js');
+  const { reports } = await import('../src/en.js');
+  const { reportText } = await import('../src/ui/report.js');
+  const sample = '工作表「设置{count}」已保留 1000 行，另有 1 行未读取';
+  assert.equal(reportText(sample), sample);
+  setLocale('en');
+  try {
+    for (const source of Object.keys(reports)) {
+      const value = source.replace(/\{(?:sheet|format|names)\}/g, 'Test').replace(/\{\w+\}/g, '2');
+      assert.doesNotMatch(reportText(value), /\p{Script=Han}|\{\w+\}/u);
+    }
+    assert.equal(reportText(sample), 'Sheet “设置{count}”: kept 1,000 rows and skipped 1 row.');
+    assert.equal(reportText('转换失败：BYO 失败（请求超时），本地 Tesseract 回退也失败：图片读取失败'),
+      'Conversion failed: AI OCR failed (Request timed out). Local Tesseract also failed: Could not read the image');
+  } finally { setLocale('zh-CN'); }
+});
+
+test('英文历史、清除确认和原生失败提示，用户文档保持原样', async ctx => {
+  const p = await open(ctx);
+  await p.evaluate(async () => {
+    const h = window.__doc2md.history;
+    h.__setBackend('memory', {json:''});
+    await h.load();
+    await h.append({name:'report.md',uri:'content://example/report',bytes:12});
+    await h.refresh();
+  });
+  await p.click('#tab-settings');
+  await choose(p,'en');
+  await p.click('#clearHistoryBtn');
+  await scan(p);
+  assert.equal(await p.innerText('#clearTitle'), 'Clear history?');
+  await p.click('#clearCancel');
+  await p.click('#tab-files');
+  assert.equal(await p.innerText('.file-name'), 'report.md');
+  assert.match(await p.innerText('#filesMeta'), /1 item in Download\/WenZhuanMD/);
+  await scan(p);
+  await p.click('#tab-settings');
+  await p.click('#clearHistoryBtn');
+  await p.click('#clearConfirm');
+  await p.click('#tab-files');
+  await p.waitForSelector('#filesEmptyCleared');
+  await scan(p);
+  await p.evaluate(() => {
+    window.Capacitor = {getPlatform: () => 'android', Plugins:{Doc2mdNative:{
+      saveText: async () => { throw Object.assign(Error('private'),{code:'no_pending_file'}); },
+    }}};
+    window.__doc2md.openExternal({name:'source.md',text:'设置 {count}'});
+  });
+  await p.click('#mdViewerDownload');
+  await p.waitForFunction(() => document.querySelector('#mdViewerStatus').textContent.includes('unavailable'));
+  assert.doesNotMatch(await p.innerText('#mdViewerStatus'), /private|\p{Script=Han}/u);
+  assert.equal((await p.innerText('#mdViewerBody')).trim(), '设置 {count}');
+});
+
+test('窄屏英文和加宽字距下操作可见，离线刷新仍为英文', async ctx => {
+  const p = await open(ctx);
+  await p.click('#tab-settings');
+  await choose(p,'en');
+  await p.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) await new Promise(resolve =>
+      navigator.serviceWorker.addEventListener('controllerchange', resolve, {once:true}));
+  });
+  await p.context().setOffline(true);
+  await p.reload();
+  assert.equal(await lang(p), 'en');
+  await p.setViewportSize({width:320, height:720});
+  await p.addStyleTag({content:'body, button { letter-spacing: .04em !important; }'});
+  await p.click('#tab-settings');
+  await p.click('#byoConfigBtn');
+  await scan(p);
+  await p.click('#tab-convert');
+  await p.setInputFiles('#fileInput',[file('report.txt','hello'),file('notes.txt','world')]);
+  await p.click('#selectAllBtn');
+  await scan(p);
+  for (const id of ['batchSave','batchCopy','batchClose']) {
+    const visible = await p.locator('#'+id).evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight &&
+        el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+    });
+    assert.ok(visible, id);
+  }
+});
+
+test('桥接延迟回读不能覆盖新选择或改写 Web 偏好', async ctx => {
+  const p = await open(ctx, () => {
+    let choice = 'zh-CN';
+    window.Capacitor = {getPlatform: () => 'android', Plugins: {Doc2mdNative: {
+      getLanguage() {
+        if (!window.late) return new Promise(resolve => { window.late = () => resolve({ choice:'zh-CN' }); });
+        return Promise.resolve({choice});
+      },
+      async setLanguage(data) { choice = data.choice; },
+    }}};
+  });
+  await p.click('#tab-settings');
+  await choose(p,'en');
+  await p.waitForSelector('html[lang=en]');
+  assert.equal(await p.evaluate(() => { window.late(); return localStorage.getItem('doc2md-language'); }), null);
+  assert.equal(await lang(p),'en');
 });

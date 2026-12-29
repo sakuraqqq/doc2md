@@ -1,3 +1,6 @@
+import { reportText } from './report.js';
+import { msg, t, locale } from '../i18n.js';
+import { setLabel, setText } from './language.js';
 import { diag } from './diag.js';
 import { $, actionSheet, actionSheetBackdrop, actionSheetList, actionSheetPanel, actionSheetTitle, batchBar, batchClose, batchCopy, batchCount, batchSave, batchSpacer, fileInput, hintEl, pickBtn, pickerTitle, resultsCount, resultsEl, resultsPanel, searchInput, selectAllBtn, selectAllEl, selectedCountEl } from './dom.js';
 import { makeEl, metaText, prefersReducedMotion, renderHighlightedText, truncatePreview } from './fmt.js';
@@ -67,10 +70,16 @@ function syncBatchActions() {
   batchCopy.disabled = batchCopyPending || !hasSelectedSuccess;
   batchSave.disabled = batchSavePending || !hasSelectedSuccess;
 }
+function selectionText(el, source, count) {
+  const number = t('{count}', { count });
+  const [before, after] = t(source, { count }).split(number);
+  el.textContent = number;
+  el.parentNode.replaceChildren(before, el, after);
+}
 function syncBatchBar() {
   const selected = selectedRows();
-  selectedCountEl.textContent = String(selected.length);
-  batchCount.textContent = String(selected.length);
+  selectionText(selectedCountEl, '已选择 {count} 个', selected.length);
+  selectionText(batchCount, '已选择 {count} 个文件', selected.length);
   const show = selected.length > 0;
   batchBar.hidden = !show;
   syncBatchActions();
@@ -83,7 +92,7 @@ function syncSelectAll() {
   const all = visible.length > 0 && selected === visible.length;
   selectAllEl.checked = all;
   selectAllEl.indeterminate = selected > 0 && selected < visible.length;
-  selectAllBtn.textContent = all ? '取消全选' : '全选';
+  selectAllBtn.textContent = t(all ? '取消全选' : '全选');
 }
 function paintSearchChrome() {
   const searching = uiState.showingResultSearch();
@@ -124,11 +133,13 @@ function syncOrionStage(hasResults) {
 }
 // 结果页在处理结束后隐藏普通状态栏，页头需持续显示当前列表的降级件数。
 function resultSummary() {
-  const total = '已完成 ' + resultRows.length + ' 个文件';
+  const count = resultRows.length;
   const partial = resultRows.filter(row => row.result.meta.integrity?.status === 'partial').length;
-  if (!partial) return total;
+  if (!partial) return t('已完成 {count} 个文件', { count });
   const failed = resultRows.filter(row => !row.success).length;
-  return total + ' · ' + partial + ' 个部分成功' + (failed ? ' · ' + failed + ' 个失败' : '');
+  return failed
+    ? t('已完成 {count} 个文件 · {partial} 个部分成功 · {failed} 个失败', { count, partial, failed })
+    : t('已完成 {count} 个文件 · {partial} 个部分成功', { count, partial });
 }
 export function updateResultsChrome() {
   uiState.paintSearchButton(uiState.filesEls());
@@ -139,8 +150,8 @@ export function updateResultsChrome() {
   document.body.classList.toggle('has-results', hasResults);
   syncOrionStage(hasResults);
   paintSearchChrome();
-  if (pickerTitle) pickerTitle.textContent = hasResults ? '继续添加文档' : '选择文档';
-  if (pickBtn) pickBtn.textContent = hasResults ? '继续添加文档' : '选择文件';
+  if (pickerTitle) pickerTitle.textContent = t(hasResults ? '继续添加文档' : '选择文档');
+  if (pickBtn) pickBtn.textContent = t(hasResults ? '继续添加文档' : '选择文件');
   resultsCount.textContent = resultSummary();
   syncSelectAll();
   syncBatchBar();
@@ -181,7 +192,7 @@ async function copySelected() {
   syncBatchActions();
   try {
     await copyText(text, batchCopy);
-    setStatus('已复制 ' + rows.length + ' 个文件的内容' + (rows.length > 1 ? '（按文件名分段）' : ''), false, 'check');
+    setStatus(rows.length > 1 ? msg('已复制 {count} 个文件的内容（按文件名分段）', { count: rows.length }) : '已复制 1 个文件的内容', false, 'check');
   } catch {
     setStatus('复制失败：剪贴板不可用', true);
   } finally {
@@ -224,6 +235,7 @@ export function renderBatchSave() {
   triggerHaptic();
 }
 export function initResultsControls() {
+  document.addEventListener('localechange', updateResultsChrome);
   // 在捕获阶段记录本批文件和顺序，等 change 回调重置输入框时 FileList 就清空了。
   fileInput.addEventListener('change', beginResultBatch, true);
   if (typeof window !== 'undefined') window.addEventListener('drop', beginResultBatch, true);
@@ -238,6 +250,7 @@ export function initResultsControls() {
   batchSave.addEventListener('click', () => { saveSelected().catch(() => {}); });
   batchClose.addEventListener('click', clearSelection);
   initActionSheet();
+  syncBatchBar();
   document.addEventListener('click', (e) => {
     if (uiState.openRowMenu && !e.target.closest('.sheet') && !e.target.closest('.row-menu-btn')) closeRowMenu();
   });
@@ -249,7 +262,7 @@ function showResultError(row, copyFailed = false) {
   const dialog = $('#resultErrorDialog');
   if (dialog.open) return;
   $('#resultErrorFile').textContent = row.file.name;
-  $('#resultErrorText').textContent = row.result.error;
+  setText($('#resultErrorText'), () => reportText(row.result.error));
   $('#resultErrorCopyHint').hidden = !copyFailed;
   row.menuBtn.focus({ preventScroll: true });
   dialog.showModal();
@@ -257,7 +270,7 @@ function showResultError(row, copyFailed = false) {
 async function copyResultError(row) {
   row.menuBtn.focus({ preventScroll: true });
   try {
-    await copyText(row.result.error);
+    await copyText(reportText(row.result.error));
     showToast('已复制错误', false);
   } catch {
     if (row.el.isConnected) showResultError(row, true);
@@ -274,33 +287,32 @@ function removeResultRow(row) {
     resultRows.findLast((item) => !item.el.hidden);
   (next?.menuBtn || pickBtn).focus({ preventScroll: true });
 }
-function reportMarkdownAction(res, verb, name) {
+function reportMarkdownAction(res, sharing, name) {
   if (res?.ok === true) {
-    const opened = verb === '分享' ? '已打开分享' : '已打开外部应用选择器';
-    setStatus(opened + '：' + name);
+    setStatus(msg(sharing ? '已打开分享：{name}' : '已打开外部应用选择器：{name}', { name }));
     return;
   }
-  const message = res?.error === 'no_app'
-    ? '没有可用的应用' + verb + '此文件'
-    : verb + '失败，请重新下载 .md 后再试';
+  let message;
+  if (res?.error === 'no_app') message = sharing ? '没有可用的应用分享此文件' : '没有可用的应用打开此文件';
+  else message = sharing ? '分享失败，请重新下载 .md 后再试' : '打开失败，请重新下载 .md 后再试';
   nativeNotice(message, true);
 }
 async function actOnSavedMarkdown(row, action) {
   const sharing = action === 'share';
-  const verb = sharing ? '分享' : '打开';
+  const folder = () => t(DOWNLOAD_DIR_DISPLAY);
   const saved = row.savedMarkdown;
   if (!saved) {
-    nativeNotice('请先下载 .md，再' + verb, true);
+    nativeNotice(sharing ? '请先下载 .md，再分享' : '请先下载 .md，再打开', true);
     return;
   }
   const { uri, name } = saved;
   if (typeof uri !== 'string' || !uri.startsWith('content://')) {
-    nativeNotice('当前系统无法' + verb + '此文件，请在「' + DOWNLOAD_DIR_DISPLAY + '」中找到文件后操作', true);
+    nativeNotice(() => t(sharing ? '当前系统无法分享此文件，请在「{folder}」中找到文件后操作' : '当前系统无法打开此文件，请在「{folder}」中找到文件后操作', { folder: folder() }), true);
     return;
   }
   const plugin = nativePluginObject();
   if (typeof plugin?.[action] !== 'function') {
-    nativeNotice('此版本暂不支持系统' + verb + '，请在「' + DOWNLOAD_DIR_DISPLAY + '」中操作', true);
+    nativeNotice(() => t(sharing ? '此版本暂不支持系统分享，请在「{folder}」中操作' : '此版本暂不支持系统打开，请在「{folder}」中操作', { folder: folder() }), true);
     return;
   }
   const mime = sharing ? uiState.shareMimeOf({ kind: 'md' }) : 'text/markdown';
@@ -310,7 +322,7 @@ async function actOnSavedMarkdown(row, action) {
   } catch {
     res = null;
   }
-  reportMarkdownAction(res, verb, name);
+  reportMarkdownAction(res, sharing, name);
 }
 // 三个转换预览入口都保留当前结果的附件下载动作。查看器不接管资产或改变预览加载策略。
 function openResultViewer(row, trigger) {
@@ -331,7 +343,7 @@ function buildRowMenuItems(row) {
     btn.type = 'button';
     btn.setAttribute('role', 'menuitem');
     if (cls) btn.className = cls;
-    btn.textContent = label;
+    setText(btn, label);
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       closeRowMenu();
@@ -350,8 +362,8 @@ function buildRowMenuItems(row) {
     add('复制 Markdown', (btn) => {
       copyText(row.text, btn)
         .then(() => {
-          setStatus('已复制：' + row.file.name, false, 'check');
-          showToast('已复制：' + row.file.name, false, 'check');
+          setStatus(msg('已复制：{name}', { name: row.file.name }), false, 'check');
+          showToast(msg('已复制：{name}', { name: row.file.name }), false, 'check');
         })
         .catch(() => {
           setStatus('复制失败：剪贴板不可用', true);
@@ -466,13 +478,14 @@ function makeRowHead(row) {
   const head = makeEl('div', 'card-head');
   const checkbox = makeEl('input', 'row-select');
   checkbox.type = 'checkbox';
-  checkbox.setAttribute('aria-label', '选择 ' + row.file.name);
+  setLabel(checkbox, 'aria-label', msg('选择 {name}', { name: row.file.name }));
   row.checkbox = checkbox;
-  const name = makeEl('span', 'name', row.file.name);
+  const name = makeEl('span', 'name');
+  name.textContent = row.file.name;
   name.title = row.file.name;
   row.nameEl = name;
   const subline = makeEl('div', 'row-subline');
-  subline.appendChild(makeEl('span', 'meta', metaText(row.file, row.result)));
+  subline.appendChild(makeEl('span', 'meta', () => metaText(row.file, row.result)));
   if (row.success) subline.appendChild(makeRowPreviewBtn(row));
   head.append(checkbox, name, subline);
   return head;
@@ -485,12 +498,12 @@ function appendResultNotices(body, { integrity, warnings }) {
     details.appendChild(makeEl('summary', '', '查看降级详情'));
     const shown = new Set(warnings);
     for (const { message } of integrity.issues) {
-      if (!shown.has(message)) details.appendChild(makeEl('div', 'issue', message));
+      if (!shown.has(message)) details.appendChild(makeEl('div', 'issue', () => reportText(message)));
     }
     body.appendChild(details);
     parent = details;
   }
-  if (warnings?.length) appendRowNotice(parent, 'warnings', warnings.join('；'));
+  if (warnings?.length) appendRowNotice(parent, 'warnings', () => warnings.map(reportText).join(locale === 'en' ? '; ' : '；'));
 }
 function makeRowBody(row) {
   const body = makeEl('div', 'card-body result-row-body');
@@ -503,7 +516,7 @@ function makeRowBody(row) {
     ta.setAttribute('aria-hidden', 'true');
     body.appendChild(ta);
   } else {
-    appendRowNotice(body, 'warnings row-error', row.result.error);
+    appendRowNotice(body, 'warnings row-error', () => reportText(row.result.error));
   }
   appendResultNotices(body, row.result.meta);
   return body;
@@ -516,7 +529,7 @@ function wireResultRow(row, card, head) {
   menuBtn.setAttribute('aria-haspopup', 'dialog');
   menuBtn.setAttribute('aria-expanded', 'false');
   menuBtn.setAttribute('aria-controls', 'actionSheet');
-  menuBtn.setAttribute('aria-label', '更多操作：' + row.file.name);
+  setLabel(menuBtn, 'aria-label', msg('更多操作：{name}', { name: row.file.name }));
   menuBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleRowMenu(row); });
   head.appendChild(menuBtn);
   row.menuBtn = menuBtn;

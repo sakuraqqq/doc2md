@@ -1,7 +1,9 @@
+import { t, msg } from '../i18n.js';
+import { setLabel, setText } from './language.js';
 import { mountPreview } from '../markdown-preview.js';
 import { mdViewer, mdViewerBody, mdViewerClose, mdViewerCopy, mdViewerDownload, mdViewerExt, mdViewerName, mdViewerPreview, mdViewerRaw, searchInput, searchPage } from './dom.js';
 import { anchorDownload, clearCopiedFlash, flashCopied, fmtSize, truncatePreview } from './fmt.js';
-import { NATIVE_SAVED, nativePluginObject, nativeSavePlugin, triggerHaptic } from './native.js';
+import { savedNotice, nativePluginObject, nativeSavePlugin, triggerHaptic } from './native.js';
 import { clearErrorStatus, copyText, nativeNotice, setStatus, showToast } from './notice.js';
 import { reportSaveError } from './save.js';
 import { state as uiState } from './state.js';
@@ -17,7 +19,7 @@ function clearViewerBody() {
 function renderViewerError(msg) {
   const box = document.createElement('div');
   box.className = 'md-preview md-preview-error';
-  box.textContent = msg;
+  setText(box, msg);
   mdViewerBody.appendChild(box);
   mdViewerBody.dataset.mode = 'error';
 }
@@ -28,7 +30,7 @@ function renderViewerPreview() {
     mountPreview(box, viewerState.text, { breaks: viewerState.breaks === true });
   } catch (e) {
     box.className = 'md-preview md-preview-error';
-    box.textContent = '预览渲染失败：' + (e && e.message ? e.message : '未知错误');
+    setText(box, () => t('预览渲染失败：{reason}', { reason: t(e?.message || '未知错误') }));
   }
   mdViewerBody.appendChild(box);
 }
@@ -37,7 +39,7 @@ function renderViewerRaw() {
     // 预览已截断时显示获取全文的办法，不能把截断内容放进只读文本框冒充全文。
     const box = document.createElement('div');
     box.className = 'md-preview md-preview-error';
-    box.textContent = '全文未加载（文件过大）—— ' + originalFileHint(viewerState.entry) + '（复制上限 1 MB）。';
+    setText(box, () => t('全文未加载（文件过大）—— {hint}（复制上限 1 MB）。', { hint: originalFileHint(viewerState.entry) }));
     mdViewerBody.appendChild(box);
     return;
   }
@@ -81,13 +83,13 @@ function applyViewerActions(entry) {
   if (mdViewerExt) mdViewerExt.hidden = !(actions.copy || actions.download);
   if (mdViewerCopy) {
     mdViewerCopy.hidden = !actions.copy;
-    mdViewerCopy.setAttribute('aria-label', actions.copyLabel);
-    mdViewerCopy.title = actions.copyLabel;
+    setLabel(mdViewerCopy, 'aria-label', actions.copyLabel);
+    setLabel(mdViewerCopy, 'title', actions.copyLabel);
   }
   if (mdViewerDownload) {
     mdViewerDownload.hidden = !actions.download;
-    mdViewerDownload.setAttribute('aria-label', actions.downloadLabel);
-    mdViewerDownload.title = actions.downloadLabel;
+    setLabel(mdViewerDownload, 'aria-label', actions.downloadLabel);
+    setLabel(mdViewerDownload, 'title', actions.downloadLabel);
   }
 }
 function markdownNameOf(name) {
@@ -98,7 +100,7 @@ function markdownNameOf(name) {
 function resetViewerStatus(error) {
   const viewerStatus = document.getElementById('mdViewerStatus');
   if (!viewerStatus) return;
-  viewerStatus.textContent = error || '';
+  setText(viewerStatus, error);
   viewerStatus.className = 'md-viewer-status' + (error ? ' error' : '');
 }
 export function openMarkdownViewer(state, trigger) {
@@ -161,7 +163,7 @@ function saveExternalText(name, text) {
     plugin
       .saveText({ filename: name, text: text, mime: 'text/plain;charset=utf-8' })
       .then((res) => {
-        nativeNotice(NATIVE_SAVED + ((res && res.filename) || name));
+        nativeNotice(savedNotice(((res && res.filename) || name)));
         triggerHaptic();
       })
       .catch(reportSaveError);
@@ -221,17 +223,17 @@ export function openExternalDocument(payload) {
   const truncated = p.truncated === true || over;
   const preview = over ? capPreviewText(text) : text;
   const mode = presentExternal(name, raw, preview, truncated, String(p.mime || ''), p.size, p.sizeKnown);
-  setStatus(truncated ? '已打开（大文件：仅预览前 4 Mi 字符）：' + name : '已打开：' + name);
+  setStatus(msg(truncated ? '已打开（大文件：仅预览前 4 Mi 字符）：{name}' : '已打开：{name}', { name }));
   return { ok: true, mode: mode, truncated: truncated };
 }
 function originalFileHint(entry) {
-  return entry === 'files' ? '请从已保存原文件打开' : '请用「下载原文」导出完整文件';
+  return t(entry === 'files' ? '请从已保存原文件打开' : '请用「下载原文」导出完整文件');
 }
 function copyLimitMessage(state, bytes) {
   // 原生无法查询总长时，size 可能只是读取的前缀长度。
   const size = bytes ?? (state.sizeKnown ? state.size : null);
-  const prefix = Number.isFinite(size) && size > 0 ? '文件 ' + fmtSize(size) + '，' : '';
-  return prefix + '超过复制上限 1 MB，' + originalFileHint(state.entry);
+  const source = Number.isFinite(size) && size > 0 ? '文件 {size}，超过复制上限 1 MB，{hint}' : '超过复制上限 1 MB，{hint}';
+  return () => t(source, { size: fmtSize(size), hint: originalFileHint(state.entry) });
 }
 /** 原生端接手复制后不再尝试网页剪贴板，避免超限后误复制预览片段。 */
 function copyExternalOriginalNative() {
@@ -249,7 +251,7 @@ function copyExternalOriginalNative() {
       flashCopied(mdViewerCopy);
       triggerHaptic();
       setStatus(res.verified
-        ? '已复制原文（' + res.chars + ' 字符，回读校验通过）'
+        ? msg('已复制原文（{count} 字符，回读校验通过）', { count: res.chars })
         : '复制后回读不一致 —— 请用「下载原文」复核', !res.verified, res.verified ? 'check' : '');
     })
     .catch(() => {
@@ -279,10 +281,10 @@ function handleSavedOriginal(res) {
   const bytes = (res && res.bytes) || 0;
   const expected = viewerState && viewerState.sizeKnown ? viewerState.size : -1;
   if (expected >= 0 && bytes !== expected) {
-    setStatus('保存校验失败：写入 ' + bytes + ' B ≠ 源 ' + expected + ' B', true);
+    setStatus(msg('保存校验失败：写入 {bytes} B ≠ 源 {expected} B', { bytes, expected }), true);
     return;
   }
-  nativeNotice('已保存原文：' + ((res && res.filename) || '') + '（' + fmtSize(bytes) + '，字节数校验通过）');
+  nativeNotice(msg('已保存原文：{name}（{size}，字节数校验通过）', { name: res?.filename || '', size: fmtSize(bytes) }));
   triggerHaptic();
 }
 function saveNativeOriginal() {
@@ -324,6 +326,12 @@ function onViewerKeydown(e) {
   closeMarkdownViewer();
 }
 export function initMarkdownViewer() {
+  document.addEventListener('localechange', () => {
+    if (!viewerState || viewerState.error) return;
+    const scroll = mdViewerBody.scrollTop;
+    renderViewerMode(mdViewerBody.dataset.mode);
+    mdViewerBody.scrollTop = scroll;
+  });
   if (!mdViewer) return;
   if (mdViewerClose) mdViewerClose.addEventListener('click', closeMarkdownViewer);
   if (mdViewerCopy) mdViewerCopy.addEventListener('click', copyViewerRaw);
