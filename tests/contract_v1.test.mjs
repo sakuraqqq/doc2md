@@ -11555,7 +11555,7 @@ test('卡 089 列表与页面视觉升级', async (t) => {
       assert.equal(hitCheck.negIsScrim, true, '负例未红：去掉 pointer-events 后未命中 .scrim');
     });
 
-    await t.test('089-A8 设置页四组（外观/处理/历史/反馈与关于）：入口零丢失、保存位置同源、热区 ≥44px、深浅几何差 ≤1px', async () => {
+    await t.test('089-A8 设置页五组（外观/语言/处理/历史/反馈与关于）：入口零丢失、保存位置同源、热区 ≥44px、深浅几何差 ≤1px', async () => {
       const readSettings = async (theme) => {
         await setTheme(page, theme);
         await page.click('#tab-settings');
@@ -11575,7 +11575,8 @@ test('卡 089 列表与页面视觉升级', async (t) => {
             minRowH: Math.min(...rowHeights),
             rowHeights,
             listRects,
-            hasSeg: Boolean(panel.querySelector('.seg')),
+            hasSeg: Boolean(panel.querySelector('.seg [data-theme-set]')),
+            languages: [...panel.querySelectorAll('[data-language]')].map(b => b.textContent),
             hasKeep: Boolean(document.getElementById('keepHistorySwitch')),
             hasClear: Boolean(document.getElementById('clearHistoryBtn')),
             hasExport: Boolean(document.getElementById('exportLog')),
@@ -11589,7 +11590,8 @@ test('卡 089 列表与页面视觉升级', async (t) => {
       };
       const dark = await readSettings('dark');
       const light = await readSettings('light');
-      assert.deepEqual(dark.titles, ['外观', '处理', '历史', '反馈与关于'], '设置页分组标题不符：' + JSON.stringify(dark.titles));
+      assert.deepEqual(dark.titles, ['外观', '语言', '处理', '历史', '反馈与关于'], '设置页分组标题不符：' + JSON.stringify(dark.titles));
+      for (const settings of [dark, light]) assert.deepEqual(settings.languages, ['跟随系统', '简体中文', 'English']);
       assert.equal(dark.hasSeg && dark.hasKeep && dark.hasClear && dark.hasExport && dark.hasIssues && dark.hasRepo && dark.hasLicense, true, '设置页入口缺失：' + JSON.stringify(dark));
       assert.ok(/v0\.\d+\.\d+/.test(dark.versionText), '版本行缺失：' + dark.versionText);
       assert.ok(dark.saveLocText.includes('WenZhuanMD'), '处理组缺少与 DOWNLOAD_SUBDIR 同源的保存位置：' + dark.saveLocText);
@@ -14387,7 +14389,7 @@ test('卡 105 复制和保存提示、xlsx 格内换行、Android 退后台', as
       const java = fs.readFileSync(nodePath.join(ROOT, 'android/app/src/main/java/io/github/sakuraqqq/doc2md/Doc2mdNativePlugin.java'), 'utf8');
       const method = java.match(/public void savePendingOriginal\([^]*?\n    }/)?.[0] || '';
       const missing = method.match(/if\s*\(uri == null\)\s*\{([^}]+)}/)?.[1] || '';
-      assert.match(missing, /call\.reject\("[^"]+",\s*"no_pending_file"\);\s*return;/);
+      assert.match(missing, /call\.reject\(AppLanguage\.text\(getActivity\(\), R\.string\.expired\),\s*"no_pending_file"\);\s*return;/);
       assert.doesNotMatch(method, /no pending file/);
     });
     await t.test('105-5 原文再次保存失效与未知保存错误均可见且不显示内部消息', () => withPage(async (page) => {

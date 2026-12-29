@@ -1,3 +1,4 @@
+import { msg, t } from './i18n.js';
 // 重置文件输入框会清空实时的 FileList。handleFiles 必须在第一次 await 前复制它，否则多选时可能只转换第一份。
 import { listenForShares, readIncoming } from './incoming.js';
 import { initByo } from './ocr-byo.js';
@@ -25,7 +26,7 @@ function beginBusy(list) {
   busyDepth += 1;
   busyTotal += list.length;
   document.body.classList.add('is-busy');
-  setStatus('正在处理 ' + Math.max(1, busyTotal - busyDone) + ' 个文件…');
+  setStatus(msg('正在处理 {count} 个文件…', { count: Math.max(1, busyTotal - busyDone) }));
 }
 
 function noteBusyResult(result) {
@@ -36,27 +37,28 @@ function noteBusyResult(result) {
     if (result.meta.integrity?.status === 'partial') busyPartial += 1;
   }
   if (busyDone < busyTotal) {
-    setStatus('正在处理 ' + Math.max(1, busyTotal - busyDone) + ' 个文件…');
+    setStatus(msg('正在处理 {count} 个文件…', { count: Math.max(1, busyTotal - busyDone) }));
   }
 }
 
 function endBusy() {
   busyDepth = Math.max(0, busyDepth - 1);
   if (busyDepth > 0) {
-    setStatus('正在处理 ' + Math.max(1, busyTotal - busyDone) + ' 个文件…');
+    setStatus(msg('正在处理 {count} 个文件…', { count: Math.max(1, busyTotal - busyDone) }));
     return;
   }
   document.body.classList.remove('is-busy');
   if (busyTotal === 0) return;
   const failed = busyFailed;
   const total = busyTotal;
-  const partial = busyPartial ? '（' + busyPartial + ' 个部分成功）' : '';
-  setStatus(
-    failed === 0
-      ? '完成：共 ' + total + ' 个文件' + partial + '。'
-      : '完成：' + busyOk + ' 成功 / ' + failed + ' 失败（共 ' + total + ' 个文件）' + partial + '。',
-    failed > 0, busyPartial ? 'warn' : undefined
-  );
+  const ok = busyOk;
+  const partialCount = busyPartial;
+  setStatus(() => {
+    const partial = partialCount ? t('（{count} 个部分成功）', { count: partialCount }) : '';
+    return failed === 0
+      ? t('完成：共 {count} 个文件{partial}。', { count: total, partial })
+      : t('完成：{ok} 成功 / {failed} 失败（共 {count} 个文件）{partial}。', { count: total, ok, failed, partial });
+  }, failed > 0, busyPartial ? 'warn' : undefined);
   busyTotal = 0;
   busyDone = 0;
   busyOk = 0;
@@ -100,7 +102,7 @@ async function stageShare(list, signal) {
       // 只有重试图片 OCR 需要保留原文件，结果列表不持有缓存路径。
       const display = result.meta.byoFailed ? file : { name: file.name, size: file.size };
       staged.push({ file: display, result });
-      if (staged.length < list.length) setStatus('正在处理 ' + (list.length - staged.length) + ' 个文件…');
+      if (staged.length < list.length) setStatus(msg('正在处理 {count} 个文件…', { count: (list.length - staged.length) }));
     }
     return staged;
   } finally {
@@ -141,7 +143,7 @@ window.addEventListener('dragleave', () => dropzone.classList.remove('over'));
 function safeHandleFiles(files) {
   const p = handleFiles(files);
   if (p && typeof p.catch === 'function') {
-    p.catch((e) => setStatus('处理失败：' + (e && e.message ? e.message : '未知错误'), true));
+    p.catch((e) => setStatus(() => t('处理失败：{reason}', { reason: t(e?.message || '未知错误') }), true));
   }
 }
 window.addEventListener('drop', (e) => {

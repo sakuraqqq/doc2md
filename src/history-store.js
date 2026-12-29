@@ -1,3 +1,4 @@
+import { locale, t } from './i18n.js';
 // 历史记录保存在应用私有目录，浏览器不持久保存。文件名可能重复，按记录 ID 区分。
 // 读取损坏数据时交给用户决定是否重置。写入失败要提示，不能回滚已经保存的文件。
 
@@ -143,13 +144,14 @@ export function relTime(ms, now) {
   if (!Number.isFinite(then) || then <= 0) return '';
   const diff = Math.max(0, base - then);
   const min = Math.floor(diff / 60000);
-  if (min < 1) return '刚刚';
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 1) return t('刚刚');
+  if (min < 60) return t('{count} 分钟前', { count: min });
   const hour = Math.floor(min / 60);
-  if (hour < 24) return `${hour} 小时前`;
+  if (hour < 24) return t('{count} 小时前', { count: hour });
   const day = Math.floor(hour / 24);
-  if (day < 7) return `${day} 天前`;
+  if (day < 7) return t('{count} 天前', { count: day });
   const d = new Date(then);
+  if (locale === 'en') return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(d);
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }

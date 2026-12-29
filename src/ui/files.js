@@ -1,3 +1,5 @@
+import { t, msg, locale } from '../i18n.js';
+import { setLabel, setText } from './language.js';
 import {
   LIMIT as HISTORY_LIMIT,
   load as historyLoad,
@@ -65,11 +67,11 @@ function paintEmptyStates(state, shownCount, total) {
   showOnly(el.cleared, kind === 'cleared');
   showOnly(el.empty, kind === 'never');
   if (kind === 'error' && el.errorSub) {
-    el.errorSub.textContent = '历史文件可能已损坏（' + (state.error || 'unknown') + '）；已下载的文件不受影响。';
+    setText(el.errorSub, msg('历史文件可能已损坏（{reason}）；已下载的文件不受影响。', { reason: state.error || 'unknown' }));
   }
   if (kind === 'never' && el.emptySub) {
-    el.emptySub.textContent = unsupportedNote(state.support)
-      || '转换并保存后，记录会出现在这里（最多 200 条）；只存记录，不存文件，清除记录不会删除已下载的文件。';
+    setText(el.emptySub, unsupportedNote(state.support)
+      || '转换并保存后，记录会出现在这里（最多 200 条）；只存记录，不存文件，清除记录不会删除已下载的文件。');
   }
 }
 function emptyKind(state, shownCount, total) {
@@ -81,12 +83,12 @@ function emptyKind(state, shownCount, total) {
 }
 function filesMetaText(shownCount, total) {
   // 核验失败时列表没有失效标记，需说明状态未知，避免让人误以为所有文件都存在。
-  const unknown = checkFailed ? ' · 核验失败，文件状态未知' : '';
-  if (total > 0) return '共 ' + total + ' 项 · 保存在 ' + DOWNLOAD_DIR_PATH + unknown;
-  return '共 0 项';
+  if (!total) return '共 0 项';
+  return msg(checkFailed ? '共 {count} 项 · 保存在 {folder} · 核验失败，文件状态未知' : '共 {count} 项 · 保存在 {folder}',
+    { count: total, folder: DOWNLOAD_DIR_PATH });
 }
 function paintMeta(el, shownCount, total) {
-  if (el.meta) el.meta.textContent = filesMetaText(shownCount, total);
+  if (el.meta) setText(el.meta, filesMetaText(shownCount, total));
 }
 // 文件页入口也适用于无法写入新历史、但仍可读取已有记录的系统。
 export function paintSearchButton(el) {
@@ -105,9 +107,9 @@ function paintKeep(el, state, supported) {  if (el.keepSwitch) {
     el.keepSwitch.disabled = !supported;
   }
   if (!el.keepSub) return;
-  el.keepSub.textContent = supported
-    ? '最多 ' + HISTORY_LIMIT + ' 条；只存记录，不存文件；超过上限自动淘汰最旧记录'
-    : unsupportedNote(state.support) || '当前不可用';
+  setText(el.keepSub, supported
+    ? msg('最多 {count} 条；只存记录，不存文件；超过上限自动淘汰最旧记录', { count: HISTORY_LIMIT })
+    : unsupportedNote(state.support) || '当前不可用');
 }
 function paintClear(el, state, supported, total) {
   if (el.clearBtn) {
@@ -116,9 +118,9 @@ function paintClear(el, state, supported, total) {
     el.clearBtn.disabled = !usable;
   }
   if (!el.clearSub) return;
-  el.clearSub.textContent = supported
+  setText(el.clearSub, supported
     ? '只删除 App 内的记录，不会删除已经下载的文件'
-    : unsupportedNote(state.support) || '当前不可用';
+    : unsupportedNote(state.support) || '当前不可用');
 }
 function paintChrome(state, shownCount, total) {
   const el = filesEls();
@@ -149,15 +151,15 @@ function makeTypeIcon(rec, invalid) {
 }
 function recordMetaText(rec) {
   const parts = [historyRelTime(rec.createdAt), fmtSize(rec.bytes)];
-  if (invalidByUri.has(rec.uri)) parts.push('文件已不存在');
-  else if (checkErrorByUri.has(rec.uri)) parts.push('无法确认文件状态');
+  if (invalidByUri.has(rec.uri)) parts.push(t('文件已不存在'));
+  else if (checkErrorByUri.has(rec.uri)) parts.push(t('无法确认文件状态'));
   return parts.filter(Boolean).join(' · ');
 }
 function removeRecord(rec) {
   historyRemove(rec.id)
     .then((r) => {
       if (!r || !r.ok) {
-        setStatus('移除记录失败：' + ((r && r.error) || '未知错误'), true);
+        setStatus(() => t('移除记录失败：{reason}', { reason: t(r?.error || '未知错误') }), true);
         return;
       }
       setStatus('已移除记录（文件未删除）');
@@ -171,7 +173,7 @@ function makeShareButton(rec, invalid, supported) {
   share.type = 'button';
   share.className = 'file-share';
   share.innerHTML = FILE_SVG.share;
-  share.setAttribute('aria-label', '分享 ' + rec.name);
+  setLabel(share, 'aria-label', msg('分享 {name}', { name: rec.name }));
   // 不支持历史操作时同时禁用行按钮。
   share.disabled = invalid || !supported;
   share.addEventListener('click', (e) => {
@@ -185,7 +187,7 @@ function makeRemoveButton(rec) {
   rm.type = 'button';
   rm.className = 'row-action icon-only';
   rm.innerHTML = FILE_SVG.trash;
-  rm.setAttribute('aria-label', '移除记录 ' + rec.name);
+  setLabel(rm, 'aria-label', msg('移除记录 {name}', { name: rec.name }));
   rm.addEventListener('click', (e) => {
     e.stopPropagation();
     removeRecord(rec);
@@ -196,14 +198,14 @@ function makeMainButton(rec, invalid, supported, query) {
   const main = document.createElement('button');
   main.type = 'button';
   main.className = 'file-main';
-  main.setAttribute('aria-label', '打开 ' + rec.name);
+  setLabel(main, 'aria-label', msg('打开 {name}', { name: rec.name }));
   main.disabled = !supported;
   const name = document.createElement('span');
   name.className = 'file-name';
   renderHighlightedText(name, rec.name, query);
   const meta = document.createElement('span');
   meta.className = 'file-meta' + (invalid ? ' file-invalid' : '');
-  meta.textContent = recordMetaText(rec);
+  setText(meta, () => recordMetaText(rec));
   main.append(name, meta);
   main.addEventListener('click', () => openHistoryRecord(rec));
   return main;
@@ -285,15 +287,15 @@ export function paintSessionResult() {
   }
   el.hidden = false;
   el.classList.toggle('muted', !sessionLast.recorded);
-  el.textContent = '本次：' + (sessionLast.name || '（未命名）') +
-    (sessionLast.recorded ? ' · 已记入历史 · 点此定位' : ' · 未记入历史 · 点此查看原因');
+  setText(el, () => t(sessionLast.recorded ? '本次：{name} · 已记入历史 · 点此定位' : '本次：{name} · 未记入历史 · 点此查看原因',
+    { name: sessionLast.name || t('（未命名）') }));
   el.onclick = onSessionResultClick;
 }
 function onSessionResultClick() {
   if (!sessionLast) return;
   if (!sessionLast.recorded) {
     const why = sessionLast.reason || '保留开关已关或未拿到真实文件名';
-    setStatus('本次转换未记入历史：' + why + '；文件已保存，可在文件管理器中找到', true);
+    setStatus(() => t('本次转换未记入历史：{why}；文件已保存，可在文件管理器中找到', { why: t(why) }), true);
     return;
   }
   uiState.activateTab('files');
@@ -326,10 +328,10 @@ export function showingResultSearch() {
   return resultsPanel.parentElement === searchResults;
 }
 export function paintSearchSummary(count, query, readError) {
-  searchCount.textContent = count + ' 条';
+  setText(searchCount, msg('{count} 条', { count }));
   searchEmpty.hidden = count !== 0;
-  if (readError) searchEmpty.textContent = '历史记录读取失败';
-  else searchEmpty.textContent = query ? '没有匹配「' + query + '」的记录' : '还没有可搜索的文件';
+  if (readError) setText(searchEmpty, '历史记录读取失败');
+  else setText(searchEmpty, query ? msg('没有匹配「{query}」的记录', { query }) : '还没有可搜索的文件');
   searchClear.hidden = !searchInput.value;
 }
 function renderSearchPage(resetScroll = false) {
@@ -411,7 +413,7 @@ function wireSearchPage(entry) {
 function shareFailMessage(res) {
   if (!res) return '分享失败：未知错误';
   if (res.error === 'no_app') return '没有可用的分享应用';
-  return '分享失败：' + (res.error || '未知错误');
+  return () => t('分享失败：{reason}', { reason: t(res.error || '未知错误') });
 }
 // QQ 会把 text/markdown 当成文本预览。按通用二进制文件分享才会进入发送文件流程，文件内容不变。
 export function shareMimeOf(rec) {
@@ -433,21 +435,21 @@ async function shareHistoryRecord(rec) {
     const res = await plugin.shareContentUri({ uri: rec.uri, mime: shareMimeOf(rec), name: rec.name });
     if (!res || res.ok !== true) setStatus(shareFailMessage(res), true);
     // 调起分享面板不代表已经发送。
-    else setStatus('已打开分享：' + rec.name);
+    else setStatus(msg('已打开分享：{name}', { name: rec.name }));
 
   } catch (e) {
-    setStatus('分享失败：' + (e && e.message ? e.message : '未知错误'), true);
+    setStatus(() => t('分享失败：{reason}', { reason: t(e?.message || '未知错误') }), true);
   }
 }
 async function openZipRecord(plugin, rec) {
   const res = await plugin.openContentUri({ uri: rec.uri, mime: rec.mime || 'application/zip' });
   if (res && res.ok === true) return;
-  const msg = res && res.error === 'no_app' ? '没有可用的应用打开该 zip 文件' : '打开失败：' + ((res && res.error) || '未知错误');
+  const msg = res && res.error === 'no_app' ? '没有可用的应用打开该 zip 文件' : () => t('打开失败：{reason}', { reason: t(res?.error || '未知错误') });
   setStatus(msg, true);
 }
 function showHistoryMarkdown(rec, res, trigger) {
   if (res?.ok !== true) {
-    setStatus('打开失败：' + (res?.error || '文件读取失败'), true);
+    setStatus(() => t('打开失败：{reason}', { reason: t(res?.error || '文件读取失败') }), true);
     return;
   }
   const text = res.text || '';
@@ -471,7 +473,7 @@ async function openMdRecord(plugin, rec) {
     if (outdated()) return;
     showHistoryMarkdown(rec, res, request ? searchRecordButton(rec.id) : null);
   } catch (e) {
-    if (!outdated()) setStatus('打开失败：' + (e?.message || '未知错误'), true);
+    if (!outdated()) setStatus(() => t('打开失败：{reason}', { reason: t(e?.message || '未知错误') }), true);
   }
 }
 async function openHistoryRecord(rec) {
@@ -501,7 +503,7 @@ function confirmClear() {
   historyClear()
     .then((r) => {
       if (!r || !r.ok) {
-        setStatus('清除失败：' + ((r && r.error) || '未知错误'), true);
+        setStatus(() => t('清除失败：{reason}', { reason: t(r?.error || '未知错误') }), true);
         return;
       }
       filesCleared = true;
@@ -548,7 +550,7 @@ function toggleKeep() {
   historySetKeep(next)
     .then((r) => {
       if (!r || !r.ok) {
-        setStatus('保留开关保存失败：' + ((r && r.error) || '未知错误'), true);
+        setStatus(() => t('保留开关保存失败：{reason}', { reason: t(r?.error || '未知错误') }), true);
         return;
       }
       setStatus(next ? '已开启：新转换会记入历史' : '已关闭：新转换不再记入历史（旧记录保留）');
@@ -559,28 +561,24 @@ function toggleKeep() {
 function batchDetailText(counts) {
   if (!counts || (!counts.embedded && !counts.zip)) return '';
   const parts = [];
-  if (counts.md > 0) parts.push(counts.md + ' 个 .md');
-  if (counts.embedded > 0) parts.push(counts.embedded + ' 个内嵌图片 .md');
-  if (counts.zip > 0) parts.push(counts.zip + ' 个含图 .zip');
-  return parts.join('、');
+  if (counts.md > 0) parts.push(t('{count} 个 .md', { count: counts.md }));
+  if (counts.embedded > 0) parts.push(t('{count} 个内嵌图片 .md', { count: counts.embedded }));
+  if (counts.zip > 0) parts.push(t('{count} 个含图 .zip', { count: counts.zip }));
+  return parts.join(locale === 'en' ? ', ' : '、');
 }
 export function saveSummary(ok, failed, where, note, counts) {
   const detail = batchDetailText(counts);
-  let base;
-  if (failed === 0) {
-    base = detail
-      ? '已保存 ' + ok + ' 个文件（' + detail + '）到「' + where + '」'
-      : '已保存 ' + ok + ' 个 .md 到「' + where + '」';
-  } else {
-    const okPart = detail ? ok + ' 个（' + detail + '）' : ok + ' 个';
-    base = '已保存 ' + okPart + ' / ' + failed + ' 个失败（共 ' + (ok + failed) + ' 个）';
-  }
+  const args = { ok, failed, count: ok + failed, detail, where: t(where) };
+  let source;
+  if (failed === 0) source = detail ? '已保存 {count} 个文件（{detail}）到「{where}」' : '已保存 {count} 个 .md 到「{where}」';
+  else source = detail ? '已保存 {ok} 个（{detail}） / {failed} 个失败（共 {count} 个）' : '已保存 {ok} 个 / {failed} 个失败（共 {count} 个）';
+  const base = t(source, args);
   return note ? base + ' · ' + note : base;
 }
 async function resetHistory() {
   const r = await historyClear();
   if (!r || !r.ok) {
-    setStatus('重置失败：' + ((r && r.error) || '未知错误'), true);
+    setStatus(() => t('重置失败：{reason}', { reason: t(r?.error || '未知错误') }), true);
     return;
   }
   filesCleared = false;

@@ -1,3 +1,5 @@
+import { label } from '../i18n.js';
+import { bind } from './language.js';
 import { setPreflightHook } from '../preflight.js';
 import { diag } from './diag.js';
 import { searchPage, searchStatus, statusEl } from './dom.js';
@@ -32,11 +34,11 @@ export function renderNotice(el, msg, iconName) {
   if (!text) return;
   const icon = iconName ? createSvgIcon(iconName) : null;
   if (icon) el.appendChild(icon);
-  el.appendChild(document.createTextNode(text));
+  bind(el.appendChild(document.createTextNode('')), text);
 }
 function noticeIconOf(msg, isError, iconName) {
   if (iconName) return iconName;
-  if (!isError && typeof msg === 'string' && /^(已复制|已保存)/.test(msg)) return 'check';
+  if (!isError && msg && /^(已复制|已保存|Copied|Saved)/.test(label(msg))) return 'check';
   return '';
 }
 export function setStatus(msg, isError, iconName) {
@@ -54,7 +56,7 @@ export function setStatus(msg, isError, iconName) {
     searchStatus.classList.toggle('error', Boolean(isError));
   }
   // 保存提示可能含真实文件名和路径，诊断日志只记类别和长度。
-  if (msg) diag('status', (isError ? 'error' : 'ok') + ' len=' + String(msg).length);
+  if (msg) diag('status', (isError ? 'error' : 'ok') + ' len=' + label(msg).length);
 }
 function clearIfError(el) {
   if (!el || !el.classList.contains('error')) return;

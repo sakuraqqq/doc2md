@@ -1,3 +1,5 @@
+import { t } from '../i18n.js';
+import { setText } from './language.js';
 export function fmtSize(n) {
   if (n < 1024) return n + ' B';
   if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
@@ -47,7 +49,7 @@ export function truncatePreview(text, max = PREVIEW_MAX_CHARS) {
   let cut = max;
   const c = s.charCodeAt(cut - 1);
   if (c >= 0xd800 && c <= 0xdbff) cut -= 1; // 不拆开代理对
-  return s.slice(0, cut) + '\n\n' + PREVIEW_CUT_HINT;
+  return s.slice(0, cut) + '\n\n' + t(PREVIEW_CUT_HINT);
 }
 const COPY_FLASH_MS = 1500;
 const copyFlashTimers = new WeakMap();
@@ -70,7 +72,7 @@ function durationText(ms) {
 }
 export function metaText(file, result) {
   const meta = (result && result.meta) || {};
-  const type = meta.type ? String(meta.type).toUpperCase() : '未知';
+  const type = meta.type ? String(meta.type).toUpperCase() : t('未知');
   const parts = [type, fmtSize(file.size)];
   const dur = durationText(meta.elapsedMs);
   if (dur) parts.push(dur);
@@ -79,7 +81,7 @@ export function metaText(file, result) {
 export function makeEl(tag, cls, text) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
+  if (text !== undefined) setText(node, text);
   return node;
 }
 export function prefersReducedMotion() {

@@ -52,13 +52,14 @@ export async function launchBrowser(chromium) {
     });
     return context;
   }
+  // 中文文案契约固定系统语言，语言协商用例可显式覆盖。
   return {
     async newContext(options) {
-      return track(await browser.newContext(options));
+      return track(await browser.newContext({ locale: 'zh-CN', ...options }));
     },
     async newPage(options) {
       // 保留 Playwright 的隐式上下文，原先主动关闭页面的用例仍会同时释放上下文。
-      const page = await browser.newPage(options);
+      const page = await browser.newPage({ locale: 'zh-CN', ...options });
       track(page.context());
       return page;
     },

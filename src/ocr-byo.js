@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+import { setText, setLabel } from './ui/language.js';
 /* 单独导入的图片才可使用 BYO。配置只存当前来源，默认不写入任何键。 */
 import { isAndroidRuntime, nativePluginObject } from './ui/native.js';
 import { sniff } from './sniff.js';
@@ -43,7 +45,7 @@ function matchPresetId(cfg) {
 
 function activeModelLabel(cfg) {
   const hit = matchPresetByBase(cfg);
-  if (hit) return hit.label + ' · ' + cfg.model;
+  if (hit) return t(hit.label) + ' · ' + cfg.model;
   try {
     return new URL(byoEndpoint(cfg.base)).host + ' · ' + cfg.model;
   } catch {
@@ -66,7 +68,7 @@ function syncPresetUi(id) {
   const menu = el('byoPresetMenu');
   const preset = BYO_PRESETS.find(p => p.id === id) || BYO_PRESETS[0];
   if (btn) btn.dataset.value = preset.id;
-  if (label) label.textContent = preset.label;
+  if (label) setText(label, preset.label);
   if (!menu) return;
   for (const opt of menu.querySelectorAll('[role="option"]')) {
     opt.setAttribute('aria-selected', String(opt.dataset.preset === preset.id));
@@ -199,9 +201,9 @@ function keyHint(key) {
 }
 
 function byoSummaryText(cfg) {
-  if (!cfg) return '接入 DeepSeek 等 AI 接口，识图更精准；默认本地离线识别';
+  if (!cfg) return t('接入 DeepSeek 等 AI 接口，识图更精准；默认本地离线识别');
   const label = activeModelLabel(cfg);
-  return cfg.enabled ? '已开启 · ' + label + '（逐张确认）' : '已配置（' + label + '）· 当前使用本地离线识别';
+  return cfg.enabled ? t('已开启 · {model}（逐张确认）', { model: label }) : t('已配置（{model}）· 当前使用本地离线识别', { model: label });
 }
 
 function setPanelOpen(open, triggerEl, focusBase = false) {
@@ -211,7 +213,7 @@ function setPanelOpen(open, triggerEl, focusBase = false) {
   if (!open) setPresetMenuOpen(false);
   panel.hidden = !open;
   btn.setAttribute('aria-expanded', String(open));
-  btn.textContent = open ? '收起' : '配置';
+  setText(btn, open ? '收起' : '配置');
   sw.setAttribute('aria-expanded', String(open));
   if (open) {
     lastTrigger = triggerEl || btn;
@@ -228,19 +230,22 @@ function showConfig(message) {
   el('byoModel').value = config?.model || '';
   el('byoKey').value = '';
   keyEndpoint = undefined;
-  el('byoKey').placeholder = config?.hint || keyHint(config?.key);
+  setLabel(el('byoKey'), 'placeholder', config?.hint || keyHint(config?.key));
   syncPresetUi(matchPresetId(config));
   el('byoSwitch').setAttribute('aria-checked', String(on));
-  el('byoStatus').textContent = message;
-  el('byoSummary').textContent = byoSummaryText(config);
+  setText(el('byoStatus'), message);
+  setText(el('byoSummary'), () => byoSummaryText(config));
   showPrivacy(on);
 }
 
 function showPrivacy(on) {
-  el('privacyText').textContent = on ? '确认后将原图发往自选端点，其他转换在本机完成' : '全部在本机完成，不上传文件';
-  el('privacyValue').textContent = on ? '逐图确认' : '零外发';
+  setText(el('privacyText'), on ? '确认后将原图发往自选端点，其他转换在本机完成' : '全部在本机完成，不上传文件');
+  setText(el('privacyValue'), on ? '逐图确认' : '零外发');
   for (const foot of document.querySelectorAll('.picker-foot, #resultsFoot')) {
-    foot.lastChild.textContent = (on ? '图片 BYO 逐张确认' : '本地处理') + ' · 单文件最大 50 MB';
+    foot.lastChild.remove();
+    const span = document.createElement('span');
+    setText(span, on ? '图片 BYO 逐张确认 · 单文件最大 50 MB' : '本地处理 · 单文件最大 50 MB');
+    foot.appendChild(span);
   }
   document.body.classList.toggle('byo-enabled', on);
 }
@@ -261,8 +266,8 @@ function storageError(message) {
   failed = true;
   desired = null;
   applyConfig(null, message);
-  el('byoSummary').textContent = message;
-  el('byoStorage').textContent = 'Android 安全存储操作未完成，旧配置可能仍未加密。';
+  setText(el('byoSummary'), message);
+  setText(el('byoStorage'), 'Android 安全存储操作未完成，旧配置可能仍未加密。');
   lockEditor(true);
   setPanelOpen(true, el('byoConfigBtn'));
 }
@@ -271,14 +276,14 @@ function committed(saved, message) {
   failed = false;
   revision = saved?.revision;
   desired = saved;
-  el('byoStorage').textContent = '配置由 Android Keystore 加密保护。';
+  setText(el('byoStorage'), '配置由 Android Keystore 加密保护。');
   applyConfig(saved, message);
   lockEditor(false);
 }
 
 async function initNative() {
   lockEditor(true, true);
-  el('byoStorage').textContent = '正在检查 Android Keystore…';
+  setText(el('byoStorage'), '正在检查 Android Keystore…');
   try {
     committed(await restoreNative(), '');
   } catch {
@@ -297,7 +302,7 @@ function persistNative(next, message) {
   // 队列只用上一笔实际提交的版本，只有末笔可发布到界面。
   desired = next && { base: next.base, model: next.model, enabled: next.enabled };
   el('byoKey').value = '';
-  el('byoStatus').textContent = next ? '正在加密保存…' : '正在清除…';
+  setText(el('byoStatus'), next ? '正在加密保存…' : '正在清除…');
   suspendNative();
   if (!next) el('byoClear').disabled = true;
   const recover = failed;
@@ -324,7 +329,7 @@ function persist(next, message) {
   } catch {
     // 即使存储不可写，关闭也必须在当前页面生效。
     if (!next?.enabled) applyConfig(null, '');
-    el('byoStatus').textContent = '本地存储不可用，修改未保存。';
+    setText(el('byoStatus'), '本地存储不可用，修改未保存。');
     setPanelOpen(true, el('byoConfigBtn'));
   }
 }
@@ -344,12 +349,12 @@ function selectPreset(id) {
   if (!preset) return;
   el('byoBase').value = presetBaseUrl(preset);
   el('byoModel').value = preset.model;
-  el('byoStatus').textContent = '已填入 ' + preset.label + ' 预设（仅本地填充，需点击保存配置）。';
+  setText(el('byoStatus'), () => t('已填入 {preset} 预设（仅本地填充，需点击保存配置）。', { preset: t(preset.label) }));
 }
 
 function confirmTarget(endpoint, entered) {
   const question = entered ? '要将输入框中的密钥用于这个新端点并保存吗？' : '保存新端点吗？不会沿用原密钥。';
-  return window.confirm('新目标：' + endpoint + '\n' + question + '\n保存后需手动开启。');
+  return window.confirm(t('新目标：{endpoint}\n{question}\n保存后需手动开启。', { endpoint, question: t(question) }));
 }
 
 function targetChanged(same, endpoint, entered) {
@@ -399,14 +404,14 @@ function saveConfig() {
   const model = el('byoModel').value.trim();
   const raw = el('byoKey').value;
   if (/[\r\n]/.test(raw)) {
-    el('byoStatus').textContent = '密钥不能包含换行，未保存。';
+    setText(el('byoStatus'), '密钥不能包含换行，未保存。');
     return;
   }
   const entered = raw.trim();
   const endpoint = byoEndpoint(base);
   if (misplaced(base, model, entered) || misplaced(base, model, config?.key)) return rejectMisplaced();
   if (!endpoint || !model) {
-    el('byoStatus').textContent = '请填写模型和有效地址。域名或公网须用 HTTPS，HTTP 仅限内网 IP。';
+    setText(el('byoStatus'), '请填写模型和有效地址。域名或公网须用 HTTPS，HTTP 仅限内网 IP。');
     return;
   }
   if (needsNativeCheck(base, model)) return checkNativeFields(base, model, endpoint, entered);
@@ -417,7 +422,7 @@ function toggleByo() {
   const current = native ? desired : config;
   if (!current) {
     const willOpen = el('byoPanel').hidden;
-    el('byoStatus').textContent = willOpen ? '请先保存端点和模型。' : '';
+    setText(el('byoStatus'), willOpen ? '请先保存端点和模型。' : '');
     setPanelOpen(willOpen, el('byoSwitch'), willOpen);
     return;
   }
@@ -580,7 +585,7 @@ export async function recognizeByo(file, buf) {
   if (!url) return null;
   const target = new URL(url);
   const warning = target.protocol === 'http:' ? '\nHTTP 明文传输，请确认网络可信。' : '';
-  if (!window.confirm('图片将发送至 ' + target.host + warning + '\n发送原图「' + file.name + '」？取消将使用本地 OCR。')) return null;
+  if (!window.confirm(t('图片将发送至 {host}{warning}\n发送原图「{name}」？取消将使用本地 OCR。', { host: target.host, warning: t(warning), name: file.name }))) return null;
   try {
     const data = await visionBody(snapshot.model, buf);
     if (config !== snapshot) return null;

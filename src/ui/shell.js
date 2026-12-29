@@ -1,3 +1,4 @@
+import { initLanguage } from './language.js';
 import { diagBoot } from './diag.js';
 import { $, mdViewer, searchPage } from './dom.js';
 import { closeClearDialog, closeSearchPage, filesEls, initHistoryUI, paintSearchButton, paintSearchSummary, paintSessionResult, recordHistory, refreshFilesPanel, saveSummary, searchRecordButton, shareMimeOf, showingResultSearch } from './files.js';
@@ -46,6 +47,7 @@ function initHapticSwitch() {
   });
 }
 function initShell() {
+  initLanguage(setStatus);
   paintSaveLocation();
   initHapticSwitch();
   initTabs();

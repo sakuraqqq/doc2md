@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">文转MD助手</string>
+    <string name="title_activity_main">文转MD助手</string>
+    <string name="package_name">io.github.sakuraqqq.doc2md</string>
+    <string name="custom_url_scheme">io.github.sakuraqqq.doc2md</string>
+    <string name="open_with">Open with another app</string>
+    <string name="expired">This file is no longer available. Reopen it and try downloading again.</string>
+    <string name="save_failed">Could not save. Check your storage space and try again.</string>
+</resources>
