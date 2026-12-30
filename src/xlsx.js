@@ -1,6 +1,7 @@
 // 通过 ZIP 中央目录和 workbook/rels 定位工作表，流式解析工作表与共享字符串；
 // 失败时尝试回退到随附库，并记录截断与降级风险。
 
+import { checkedZip } from './zip-size.js';
 import { gfmTable } from './gfm-table.js';
 
 const XLSX_SHEET_LIMIT = 5;
@@ -819,6 +820,7 @@ async function xlsxSelfParse(buf, readMap, names, date1904) {
 // 损坏的 ZIP 可能让库抛出底层异常，统一转换为文件读取错误。
 async function readSheetSafely(readXlsx, ab, name) {
   try {
+    checkedZip(new Uint8Array(ab), false);
     return await readXlsx(ab, name ? { sheet: name } : undefined);
   } catch {
     throw new Error('文件已损坏或不是有效的 Excel 文档（zip/解析失败），请用 Excel/WPS 另存后重试');
