@@ -27,6 +27,8 @@
 | [v0.2.3](https://github.com/sakuraqqq/doc2md/tree/v0.2.3) | `ae3473d745ef` | index.html | **401,940 B** | `86990EBFDD4DEF1E9FC83892A68191C094C268A617C7A4D46020E732E6F342E6` |
 | [v0.3.0](https://github.com/sakuraqqq/doc2md/tree/v0.3.0) | `3764f9da6d80` | index.html | **413,527 B** | `5137C09FB9F489D81EBAE9094BC3E688333527913243EA8A96C39F29C4ACA76F` |
 | [v0.3.1](https://github.com/sakuraqqq/doc2md/tree/v0.3.1) | `c4c4d6cdaa7e` | index.html | **413,527 B** | `96C58236953C9B578DCE0E6CF07D342B33003E204EECD4350CAACB6E0BD1E158` |
+| [v0.3.2](https://github.com/sakuraqqq/doc2md/tree/v0.3.2) | `0507f7efd877` | index.html | **470,571 B** | `FEE2B42A8BB0CD0B3BC4FBF9AA5AEA6990D6DF4887307013676B7FC4600026BD` |
+| [v0.4.0](https://github.com/sakuraqqq/doc2md/tree/v0.4.0) | `17baad3a3687` | index.html | **559,504 B** | `188ABE5BBBA9EF83D144D808470942E7B2035A1B0E67AC1632A223AF80934829` |
 
 ## Android 产物
 
@@ -40,9 +42,13 @@
 | v0.2.2 | app-release.apk | 20,359,048 B | `32EEFD071F3F2333A020217A09147453F72255190D5AAA6D2DBC28AEA559ADC9` | 版本发布记录 |
 | v0.3.0 | app-release.apk | 20,357,432 B | `968EFC62505A4EB3F6ACBB414C3313ECE9AB7B2F13438C3FBC37B7E93EB75EE9` | 版本发布记录 |
 | [v0.3.1](https://github.com/sakuraqqq/doc2md/releases/tag/v0.3.1) | app-release.apk | 20,176,512 B | `10F2D3D9149EA3C7EA17EE604CE896E05E948C324F8581F7BE676343397D81A9` | GitHub Release 附件元数据（未本地下载复算/验签） |
+| [v0.3.2](https://github.com/sakuraqqq/doc2md/releases/tag/v0.3.2) | app-release.apk | 20,210,602 B | `C42FF7FB1D09CD10229A9A33E581D2DD357E141305942957E56BB9C6ED6F88D1` | 实际下载复算并验签 |
+| [v0.4.0](https://github.com/sakuraqqq/doc2md/releases/tag/v0.4.0) | app-release.apk | 20,242,242 B | `F7A7095C26A7F7E40F78B8BD756755F72518BEB9FA5933B05FC91BD471638F5E` | 实际下载复算并验签 |
 
 ## 版本说明
 
+- [v0.4.0](release-notes-v0.4.0.md)
+- [v0.3.2](release-notes-v0.3.2.md)
 - [v0.3.1](release-notes-v0.3.1.md)
 - [v0.3.0](release-notes-v0.3.0.md)
 - [v0.2.2](release-notes-v0.2.2.md)
