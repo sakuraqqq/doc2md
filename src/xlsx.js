@@ -1,20 +1,12 @@
 // 通过 ZIP 中央目录和 workbook/rels 定位工作表，流式解析工作表与共享字符串；
 // 失败时尝试回退到随附库，并记录截断与降级风险。
 
-import { checkedZip } from './zip-size.js';
+import { checkedZip, findEocd, withoutZipComment } from './zip-size.js';
 import { gfmTable } from './gfm-table.js';
 
 const XLSX_SHEET_LIMIT = 5;
 const XLSX_ROW_LIMIT = 1000;
 // 压缩大小不能反映共享字符串展开后的内存占用。即使文件很大也优先流式读取，整表交给库反而更耗内存。
-
-/* 从 ZIP 尾部向前最多搜 65557 字节，找不到 EOCD 签名 0x06054b50 时返回 -1。 */
-function findEocd(buf, n) {
-  for (let i = n - 22; i >= Math.max(0, n - 65557); i--) {
-    if (buf[i] === 0x50 && buf[i + 1] === 0x4b && buf[i + 2] === 0x05 && buf[i + 3] === 0x06) return i;
-  }
-  return -1;
-}
 
 function centralEntryAt(buf, dv, off) {
   const nameLen = dv.getUint16(off + 28, true);
@@ -61,28 +53,28 @@ function rangeEntry(dv, off, e) {
 export function zipDirectory(buf, base = 0) {
   const n = buf.byteLength;
   if (n < 22) return null;
-  const eocd = findEocd(buf, n);
+  const eocd = findEocd(buf, base);
   if (eocd < 0) return null;
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const count = dv.getUint16(eocd + 10, true);
   const off = dv.getUint32(eocd + 16, true) - base;
   if (off < 0) return null;
   if (base && !singleDisk(dv, eocd, off, count)) return null;
-  return directoryEntries(buf, dv, off, count, base ? eocd : null);
+  return directoryEntries(buf, dv, off, count, eocd, base !== 0);
 }
 
-function directoryEntries(buf, dv, off, count, end) {
+function directoryEntries(buf, dv, off, count, end, range) {
   const entries = [];
   let uncompBytes = 0;
   const n = buf.length;
   for (let k = 0; k < count; k++) {
     if (off + 46 > n || dv.getUint32(off, true) !== 0x02014b50) break;
     const e = centralEntryAt(buf, dv, off);
-    entries.push(end !== null ? rangeEntry(dv, off, e) : { name: e.name, compSize: e.compSize, uncompSize: e.uncompSize });
+    entries.push(range ? rangeEntry(dv, off, e) : { name: e.name, compSize: e.compSize, uncompSize: e.uncompSize });
     uncompBytes += e.uncompSize;
     off += e.span;
   }
-  if (end !== null && (off !== end || entries.length !== count || entries.includes(null))) return null;
+  if (off !== end || entries.length !== count || entries.includes(null)) return null;
   return entries.length > 0 ? { entries, uncompBytes } : null;
 }
 
@@ -99,7 +91,7 @@ async function inflateEntry(data, compSize, method) {
 export function zipEntryMeta(buf, wantedName) {
   const n = buf.byteLength;
   if (n < 22) return null;
-  const eocd = findEocd(buf, n);
+  const eocd = findEocd(buf);
   if (eocd < 0) return null;
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const entry = findCentralEntry(buf, dv, n, eocd, wantedName);
@@ -1020,7 +1012,9 @@ async function xlsxByLib(buf, readNames, names, degrade) {
   const RX = window.readXlsxFile;
   if (!RX) throw new Error('read-excel-file 库未加载');
   const readXlsx = typeof RX === 'function' ? RX : (RX.default || RX);
-  const ab = buf.byteLength === buf.buffer.byteLength ? buf.buffer : buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const archive = withoutZipComment(buf);
+  const ab = archive.byteLength === archive.buffer.byteLength ? archive.buffer
+    : archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.byteLength);
   const parts = [];
   const { warnings, issues } = degrade;
   let totalRows = 0;
@@ -1036,6 +1030,7 @@ async function xlsxByLib(buf, readNames, names, degrade) {
 
 // 库依赖页面的 DOMParser。自解析失败只交还原包和已知映射，不重跑自解析。
 export async function xlsxTrySelf(buf) {
+  if (!buf.part && !zipDirectory(buf)) return { fallback: null };
   const wbMeta = {};
   const map = await xlsxWorkbookMap(buf, wbMeta).catch(() => null);
   if (!map?.length) return { fallback: null };
@@ -1045,6 +1040,7 @@ export async function xlsxTrySelf(buf) {
 }
 
 export async function xlsxFallback(buf, map) {
+  if (!zipDirectory(buf)) throw new Error('文件已损坏或不是有效的 Excel 文档（zip/解析失败），请用 Excel/WPS 另存后重试');
   const sheets = map || await xlsxFallbackSheets(buf);
   // 尽量保留原表名，读不到名称时才让库选择默认工作表。
   const names = sheets.length ? sheets.map(s => s.name) : [null];

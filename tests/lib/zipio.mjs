@@ -23,9 +23,11 @@ export function crc32(buf) {
 /**
  * 构建 ZIP（method 8 = deflate；UTF-8 文件名标志 bit 11）。
  * @param {Array<{name:string, data:Buffer}>} entries
+ * @param {{comment?: Buffer}} [options]
  * @returns {Buffer}
  */
-export function buildZip(entries) {
+export function buildZip(entries, { comment = Buffer.alloc(0) } = {}) {
+  if (comment.length > 0xffff) throw new RangeError('ZIP: comment too long');
   const parts = [];
   const central = [];
   let offset = 0;
@@ -89,8 +91,8 @@ export function buildZip(entries) {
   eocd.writeUInt16LE(entries.length, 10);
   eocd.writeUInt32LE(centralSize, 12);
   eocd.writeUInt32LE(centralStart, 16);
-  eocd.writeUInt16LE(0, 20);
-  parts.push(eocd);
+  eocd.writeUInt16LE(comment.length, 20);
+  parts.push(eocd, comment);
   return Buffer.concat(parts);
 }
 
