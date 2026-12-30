@@ -1,4 +1,5 @@
 // 按文件内容识别类型。文本先看 BOM，再严格检查整篇 UTF-8，失败后才参考编码声明和 GB18030 特征。
+import { hasZipDirectory } from './zip-size.js';
 
 export function startsWith(u8, sig) {
   if (u8.length < sig.length) return false;
@@ -160,7 +161,8 @@ export async function sniff(buf) {
   if (isZipHead(head)) return zipKind(ascii);
   // UTF-16 文本常含大量零字节，须在二进制检查前识别 BOM。
   if (BOM_SIGS.some((sig) => startsWith(head, sig))) return { type: 'text' };
-  // 文件头含 NUL 或控制字符过多时按二进制处理。
+  // 损坏的 Office 可能只坏了最前魔数，尾部完整目录仍是 ZIP 的结构证据。
+  if (hasZipDirectory(buf)) return { type: 'unknown', detail: 'binary' };
   if (ctrlRatio(head.subarray(0, 4096)) > 0.3) return { type: 'unknown', detail: 'binary' };
   return { type: 'text' };
 }

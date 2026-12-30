@@ -89,6 +89,8 @@ async function convert(file /* File */) -> Promise<{
 
 Office ZIP 的解压尺寸来自不可信目录。单个 DEFLATE 条目超过 32 MiB 时，`zip-size.js` 先分块核对实际字节数和 CRC，再允许按声明分配。该值只决定是否预检，不限制合法文件大小。DOCX 区间读取重读同一个 Blob。完整解包利用 fflate 的目录过滤器，在分配前按目录顺序定位大条目。XLSX 通用库也会按目录预分配，调用前用同一过滤器只做预检。存储条目按实际输入区间读取。
 
+ZIP 结束记录按注释长度、中央目录范围和签名定位，注释中的 `PK\x05\x06` 不当作结束记录。结束记录后出现伪签名时，交给随附 `unzipSync` 的输入用共享视图截去注释，不复制整包。XLSX 库回退需要独立 `ArrayBuffer`：普通注释直接复用原缓冲，只有去掉伪签名注释时才复制一次压缩输入。XLSX 自解析和库回退先核对完整中央目录；中央目录签名断裂或条目数、长度不闭合时明确失败，不把未知表名降成 `Sheet1` 后报告完整转换。
+
 ### 转换完整性
 
 成功时 `meta.integrity = { status: 'complete' | 'partial', issues: Issue[] }`。转换器可额外返回 `issues`，由 convert 统一汇总。complete 表示没有检测到已知降级，issues 为空。partial 表示有可用输出且存在以下已知降级。失败沿用非空 error、空 Markdown 和空 warnings，不附 integrity。PDF 页数大于零且全部跳过，或图片本地 OCR 按既有重试和评分规则选定的文本为空时，均报告失败。这也适用于 BYO 失败后回退本地 OCR。原有 warnings（含非损失信息）、truncated、scan、assets 和截断首行注释保持原义。
@@ -115,8 +117,8 @@ DOCX 在内存副本中把每张 DrawingML 图片自身的 pic:cNvPr 描述或�
 | pptx（v1 范围外） | ZIP 且含 `ppt/` | 嗅出后**报友好错误**（不转换，提示 v2 再说） |
 | 其他 zip（.zip） | ZIP 魔数但无上述目录 | 友好错误 |
 | image | PNG `89 50 4E 47 0D 0A 1A 0A` / JPEG `FF D8 FF` / GIF `GIF87a` 或 `GIF89a` / BMP `42 4D` / WebP `RIFF....WEBP` / TIFF `II*\0` `MM\0*` | GIF 另查块结构，BMP 另查声明大小和像素偏移 |
-| text | 以上都不中 | BOM 处理：`EF BB BF`→UTF-8、`FF FE`→UTF-16LE、`FE FF`→UTF-16BE；否则 UTF-8（TextDecoder 容错） |
-| unknown | 空文件 / 纯乱码 | 空文件提示「文件为空」；未知类型提示「无法识别的文件类型」 |
+| text | BOM 标记；或无 BOM、控制字节不过多且尾部没有完整 ZIP 目录结构 | BOM 处理：`EF BB BF`→UTF-8、`FF FE`→UTF-16LE、`FE FF`→UTF-16BE；否则 UTF-8（TextDecoder 容错）。NUL 不单独触发拒绝，无 BOM UTF-16 不新增端序猜测或解码 |
+| unknown | 空文件 / 控制字节过多 / 最前 ZIP 魔数损坏但尾部仍有完整 EOCD 与中央目录的压缩包 / 纯乱码 | 空文件提示「文件为空」；未知类型提示「无法识别的文件类型」。损坏的 Office 按目录结构拦截，不按 NUL 或可读比例猜测 |
 
 **嗅探不信任扩展名**：.pdf 但实为 zip → 判为 zip；exe 改名 .docx → 判 unknown。扩展名仅在无法嗅探时作弱提示。
 
