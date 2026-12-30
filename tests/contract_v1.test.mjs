@@ -6550,18 +6550,19 @@ test('契约组 Z6：门面骨架（三 Tab / 功能优先首屏 / 页脚进关�
       });
 
       await t.test('Z6-3 A4 页脚信息从首页移除、只在「设置 › 关于」：无 footer；转换面板不含版本/许可；关于含版本', async () => {
-        const r = await page.evaluate(() => {
+        const { version } = JSON.parse(fs.readFileSync(nodePath.join(ROOT, 'package.json'), 'utf8'));
+        const r = await page.evaluate((versionText) => {
           const conv = (document.getElementById('panel-convert') || {}).textContent || '';
           const set = (document.getElementById('panel-settings') || {}).textContent || '';
           return {
             footers: document.querySelectorAll('footer').length,
-            convVersion: conv.includes('v0.3.2'),
+            convVersion: conv.includes(versionText),
             convLicense: /许可|MIT/.test(conv),
-            setVersion: set.includes('v0.3.2'),
+            setVersion: set.includes(versionText),
             setLicense: /MIT|许可/.test(set),
             setAbout: set.includes('关于'),
           };
-        });
+        }, `v${version}`);
         assert.equal(r.footers, 0, '页面里仍有 <footer>（页脚信息应搬进「设置 › 关于」）');
         assert.equal(r.convVersion, false, '转换面板仍含版本号');
         assert.equal(r.convLicense, false, '转换面板仍含许可声明');
