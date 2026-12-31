@@ -17,14 +17,14 @@
     },
     "ci_clean_checkout": {
       "counts": {
-        "total": 790,
-        "pass": 787,
+        "total": 792,
+        "pass": 789,
         "fail": 0,
         "skip": 3
       },
       "measured": {
         "at": "2026-12-31",
-        "source": "Windows 工作树，Node 26 与系统 Edge 运行全量 TAP 对账。新增单层 ZIP 导入组及 10 个子测试，覆盖实际解压预算、逐条转换、保存和隐私。可选 PDF 样例缺失时 B5、C2 跳过，组 Y 固定整组跳过。"
+        "source": "Windows 工作树，Node 26 与系统 Edge 运行全量 TAP 对账。新增单层 ZIP 导入组及 12 个子测试，覆盖实际解压预算、逐条转换、保存、隐私、后缀预筛和 CP437 文件名兼容。可选 PDF 样例缺失时 B5、C2 跳过，组 Y 固定整组跳过。"
       },
       "scope": "日常 npm test 与 PR CI 共用。组 Y 固定整组跳过，不读取本地大文件夹具。另需确保可选 PDF 样例未提供，B5、C2 按干净检出口径跳过。"
     }

@@ -11,8 +11,24 @@ function checkFlags(flags, method) {
   if ((flags & 0x2041) || method === 99) throw new Error('不支持加密 ZIP');
 }
 
-function pathOf(bytes) {
-  const name = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+// ZIP 通用标志位 11 要求严格 UTF-8。未标记的有效 UTF-8 保持原样，其余按 CP437 解码。
+// 浏览器 TextDecoder 没有 CP437，表中依次为 0x80–0xff，低半区保留 ASCII 控制字节供路径检查。
+const CP437 = 'ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒ' +
+  'áíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐' +
+  '└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀' +
+  'αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0';
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+function decodeName(bytes, flags) {
+  try { return utf8.decode(bytes); }
+  catch (error) {
+    if (flags & 0x800) throw error;
+    return Array.from(bytes, b => b < 128 ? String.fromCharCode(b) : CP437[b - 128]).join('');
+  }
+}
+
+function pathOf(bytes, flags) {
+  const name = decodeName(bytes, flags);
   if (!name || /[\\\p{Cc}\p{Bidi_Control}]|^\/|(?:^|\/)(?:\.\.(?:\/|$)|[a-z]:)/iu.test(name)) {
     throw new Error('ZIP 包含不安全路径');
   }
@@ -64,8 +80,8 @@ async function central(read, at, end) {
   checkFlags(flags, method);
   const attrs = d.getUint32(38, true);
   if ((attrs >>> 28) === 10) throw new Error('ZIP 包含符号链接');
-  const name = pathOf(await read(at + 46, length));
-  return { name, next, flags, method, attrs, crc: d.getUint32(16, true), compressed: d.getUint32(20, true),
+  const name = pathOf(await read(at + 46, length), flags);
+  return { name, nameBytes: length, next, flags, method, attrs, crc: d.getUint32(16, true), compressed: d.getUint32(20, true),
     size: d.getUint32(24, true), local: d.getUint32(42, true) };
 }
 
@@ -85,8 +101,8 @@ async function locate(read, e, end) {
   const length = d.getUint16(26, true);
   const start = e.local + 30 + length + d.getUint16(28, true);
   if (e.local + 30 + length > end) return;
-  const name = pathOf(await read(e.local + 30, length));
-  if (name !== e.name || start + e.compressed > end) return;
+  const name = pathOf(await read(e.local + 30, length), d.getUint16(6, true));
+  if (length !== e.nameBytes || name !== e.name || start + e.compressed > end) return;
   e.error = localError(d, e);
   if (!e.error) e.start = start;
 }

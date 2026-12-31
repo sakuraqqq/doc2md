@@ -539,4 +539,54 @@ test('ZIP 选择和拖放', async (t) => {
       'ok',
     ]);
   });
+
+  await t.test('归档按后缀预筛，未知后缀和无后缀只计入总量，不提取或占用文档名额', async (t) => {
+    const page = await open(t);
+    const docs = Array.from({ length: 20 }, (_, i) => item(i + '.TXT'));
+    await page.evaluate(() => (window.guard = true));
+    const status = await select(page, zip([item('doc.bin', 'renamed-ok'), item('nodot', 'nodot-ok'), ...docs]));
+    assert.match(status, /20 成功.*0 失败.*2 跳过/);
+    assert.equal(await page.evaluate(() => stats.inflates), 20);
+    for (const error of await page.locator('.row-error').allTextContents()) assert.match(error, /不支持/);
+    const direct = await page.evaluate(async () => {
+      const results = [];
+      for (const name of ['doc.bin', 'nodot']) results.push((await __doc2md.convert(new File(['ok'], name))).markdown);
+      return results;
+    });
+    assert.deepEqual(direct, ['ok', 'ok']);
+  });
+
+  await t.test('文件名编码标志与 CP437，损坏的 UTF-8 和危险路径仍在解压前拒绝', async (t) => {
+    const page = await open(t);
+    await page.evaluate(() => (window.guard = true));
+    function encoded(name, flags, change) {
+      return edit(zip([item('first.txt'), item(name, '正文')]), 1, (c, l) => {
+        c.writeUInt16LE(flags, 8);
+        l.writeUInt16LE(flags, 6);
+        change(c.subarray(46), l.subarray(30));
+      });
+    }
+    const accent = (c, l) => {
+      c[0] = l[0] = 0x82;
+    };
+    for (const file of [
+      encoded('a.txt', 0x800, accent),
+      encoded('a/../b.txt', 0, accent),
+      encoded('a/b.txt', 0, (c, l) => { accent(c, l); l[1] = 92; }),
+      encoded('a\u202e.txt', 0, () => {}),
+    ]) {
+      await select(page, file);
+      assert.equal(await page.evaluate(() => stats.inflates), 0);
+      assert.equal(await page.evaluate(() => rows.at(-1).result.markdown), '');
+      assert.match(await page.evaluate(() => rows.at(-1).result.error), /目录|路径/);
+    }
+    await select(page, encoded('a.txt', 0, accent));
+    assert.match(await page.locator('.result-row .name').last().innerText(), /é\.txt$/);
+    assert.equal(await page.evaluate(() => rows.at(-1).result.markdown), '正文');
+    await select(page, encoded('中文.txt', 0, () => {}));
+    assert.match(await page.locator('.result-row .name').last().innerText(), /中文\.txt$/);
+    await select(page, encoded('a.txt', 0, (c, l) => { accent(c, l); l[0] = 0x81; }));
+    assert.match(await page.evaluate(() => rows.at(-1).result.error), /条目损坏/);
+    assert.equal(await page.evaluate(() => stats.inflates), 5);
+  });
 });

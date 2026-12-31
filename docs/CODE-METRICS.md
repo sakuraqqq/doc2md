@@ -1,6 +1,6 @@
 # docs/CODE-METRICS.md — doc2md 代码度量报告
 
-> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-31T10:09:31.183Z
+> 生成命令：`npm run metrics`（node tools/metrics.mjs）；生成时间：2026-12-31T10:44:06.851Z
 > 度量对象：`src/**/*.js`（主应用源码）+ `tools/**/*.mjs`（开发脚本）——**只看仓库文件**（跳过 `.gitignore` 中的精确路径/目录前缀条目，如私有脚本）；与 eslint.config.js 白名单一致。
 > 阈值：重复率 <5%（jscpd）；圈复杂度 ≤10、认知 ≤15（超限 = 超阈值函数，红名单）。
 
@@ -11,11 +11,11 @@
 
 ## 2. 函数复杂度总览与技术债基线
 
-- 度量文件数：70；函数总数：1838；超限函数数：0（圈 >10 或认知 >15）
+- 度量文件数：70；函数总数：1840；超限函数数：0（圈 >10 或认知 >15）
 - 圈复杂度最高：10；认知复杂度最高：15
 
 **重构前基线**（d3b58bc（重构前 index.html 内联版））：函数 96 个，超限 17 个。
-重构后当前：函数 1838 个，超限 0 个。
+重构后当前：函数 1840 个，超限 0 个。
 
 ## 3. ⚠️ 超限名单（重构/拆分优先级）
 
@@ -88,8 +88,8 @@
 | src/ui/results.js | onSheetTouchEnd | 429 | 9 | 8 |
 | src/ui/results.js | toggleRowMenu | 450 | 9 | 8 |
 | src/ui/viewer.js | openMarkdownViewer | 106 | 9 | 8 |
-| src/zip-input.js | zipReader | 156 | 9 | 8 |
-| src/zip-input.js | (anonymous) | 158 | 9 | 8 |
+| src/zip-input.js | zipReader | 172 | 9 | 8 |
+| src/zip-input.js | (anonymous) | 174 | 9 | 8 |
 | tools/apk-artifact-check.mjs | checkApkArtifact | 107 | 9 | 8 |
 | tools/privacy-gate.mjs | ignoreSigningPassword | 108 | 9 | 8 |
 | tools/privacy-gate.mjs | selftest | 763 | 9 | 8 |
@@ -137,8 +137,9 @@
 | src/xlsx.js | takeT | 461 | 8 | 7 |
 | src/xlsx.js | isBuiltinDateId | 606 | 8 | 7 |
 | src/xlsx.js | areaLossWarning | 960 | 8 | 7 |
-| src/zip-input.js | skipReason | 22 | 8 | 7 |
-| src/zip-input.js | directory | 44 | 8 | 7 |
+| src/zip-input.js | skipReason | 38 | 8 | 7 |
+| src/zip-input.js | directory | 60 | 8 | 7 |
+| src/zip-input.js | locate | 96 | 8 | 7 |
 | tools/android-permission-audit.mjs | checkAndroidPermissions | 59 | 8 | 7 |
 | tools/apk-version-check.mjs | checkApkVersion | 149 | 8 | 7 |
 | tools/metrics.mjs | resolveDuplicationOpts | 325 | 8 | 7 |
@@ -154,7 +155,7 @@
 | tools/privacy-gate.mjs | runPathSelftest | 723 | 7 | 11 |
 | tools/verify-release-online.mjs | parseArgs | 23 | 7 | 11 |
 | src/markdown-preview.js | fitClosingFence | 409 | 7 | 10 |
-| src/zip-input.js | expand | 132 | 7 | 10 |
+| src/zip-input.js | expand | 148 | 7 | 10 |
 | src/markdown-preview.js | forceInlineBoundary | 260 | 7 | 9 |
 | src/ui/results.js | reportMarkdownAction | 295 | 7 | 9 |
 | src/ui/tabs.js | hasHorizontalScroller | 264 | 7 | 9 |
@@ -170,7 +171,7 @@
 | src/ui/language.js | androidLanguage | 72 | 7 | 8 |
 | src/ui/notice.js | setStatus | 44 | 7 | 8 |
 | src/ui/results.js | paintSearchChrome | 97 | 7 | 8 |
-| src/zip-input.js | inspectZip | 94 | 7 | 8 |
+| src/zip-input.js | inspectZip | 110 | 7 | 8 |
 | src/ocr-byo.js | sendVision | 501 | 7 | 7 |
 | src/pdf.js | addGlyph | 40 | 7 | 7 |
 | src/ui/fmt.js | renderHighlightedText | 19 | 7 | 7 |
@@ -217,8 +218,7 @@
 | src/ui/viewer.js | initMarkdownViewer | 331 | 7 | 6 |
 | src/xlsx.js | skipRPhBlock | 448 | 7 | 6 |
 | src/xlsx.js | formatNumericLiteral | 652 | 7 | 6 |
-| src/zip-input.js | localError | 72 | 7 | 6 |
-| src/zip-input.js | locate | 80 | 7 | 6 |
+| src/zip-input.js | localError | 88 | 7 | 6 |
 | tools/audit-delivery.mjs | viaItem | 147 | 7 | 6 |
 | tools/audit-delivery.mjs | bulkItem | 175 | 7 | 6 |
 | tools/baseline-check.mjs | loadActual | 127 | 7 | 6 |
@@ -494,7 +494,7 @@
 | src/xlsx.js | refLetterValue | 693 | 5 | 4 |
 | src/xlsx.js | dimCorner | 884 | 5 | 4 |
 | src/xlsx.js | parseDimensionRef | 892 | 5 | 4 |
-| src/zip-input.js | central | 58 | 5 | 4 |
+| src/zip-input.js | central | 74 | 5 | 4 |
 | src/zip-size.js | zip64Eocd | 50 | 5 | 4 |
 | src/zip-size.js | directoryStart | 112 | 5 | 4 |
 | tools/android-permission-audit.mjs | diffPermissions | 45 | 5 | 4 |
@@ -534,6 +534,7 @@
 | src/markdown-preview.js | scanSegment | 321 | 4 | 5 |
 | src/xlsx.js | findTagStartInfo | 257 | 4 | 5 |
 | src/xlsx.js | probeSheetArea | 942 | 4 | 5 |
+| src/zip-input.js | decodeName | 22 | 4 | 5 |
 | tools/baseline-check.mjs | walkDir | 114 | 4 | 5 |
 | tools/ci-step-guard-check.mjs | findListIndent | 50 | 4 | 5 |
 | tools/measure-xlsx-peak.mjs | mirrorDir | 76 | 4 | 5 |
@@ -679,10 +680,10 @@
 | src/xlsx.js | describeAreaLoss | 972 | 4 | 3 |
 | src/xlsx.js | xlsxTrySelf | 1032 | 4 | 3 |
 | src/xlsx.js | xlsxFallback | 1042 | 4 | 3 |
-| src/zip-input.js | ranges | 31 | 4 | 3 |
-| src/zip-input.js | (anonymous) | 33 | 4 | 3 |
-| src/zip-input.js | openEntry | 124 | 4 | 3 |
-| src/zip-input.js | zipError | 176 | 4 | 3 |
+| src/zip-input.js | ranges | 47 | 4 | 3 |
+| src/zip-input.js | (anonymous) | 49 | 4 | 3 |
+| src/zip-input.js | openEntry | 140 | 4 | 3 |
+| src/zip-input.js | zipError | 192 | 4 | 3 |
 | src/zip-size.js | sizeCheck | 29 | 4 | 3 |
 | src/zip-size.js | hasZipDirectory | 86 | 4 | 3 |
 | src/zip-size.js | directoryCursor | 135 | 4 | 3 |
@@ -882,8 +883,8 @@
 | src/xlsx.js | readSheetSafely | 813 | 3 | 2 |
 | src/xlsx.js | stylesDateRisk | 987 | 3 | 2 |
 | src/zip-input.js | checkFlags | 10 | 3 | 2 |
-| src/zip-input.js | pathOf | 14 | 3 | 2 |
-| src/zip-input.js | (anonymous) | 165 | 3 | 2 |
+| src/zip-input.js | pathOf | 30 | 3 | 2 |
+| src/zip-input.js | (anonymous) | 181 | 3 | 2 |
 | src/zip-size.js | checksum | 17 | 3 | 2 |
 | src/zip-size.js | finish | 38 | 3 | 2 |
 | src/zip-size.js | withoutZipComment | 103 | 3 | 2 |
@@ -1148,9 +1149,10 @@
 | src/xlsx.js | pull | 855 | 2 | 1 |
 | src/xlsx.js | takeDimension | 913 | 2 | 1 |
 | src/xlsx.js | xlsxConvert | 1050 | 2 | 1 |
-| src/zip-input.js | compressedStream | 116 | 2 | 1 |
-| src/zip-input.js | transform | 118 | 2 | 1 |
-| src/zip-input.js | entryResult | 185 | 2 | 1 |
+| src/zip-input.js | (anonymous) | 26 | 2 | 1 |
+| src/zip-input.js | compressedStream | 132 | 2 | 1 |
+| src/zip-input.js | transform | 134 | 2 | 1 |
+| src/zip-input.js | entryResult | 201 | 2 | 1 |
 | src/zip-size.js | push | 33 | 2 | 1 |
 | tools/android-guard-selftest.mjs | ok | 30 | 2 | 1 |
 | tools/android-permission-audit.mjs | parseUsesPermissions | 23 | 2 | 1 |
@@ -1643,10 +1645,10 @@
 | src/xlsx.js | (anonymous) | 1038 | 1 | 0 |
 | src/xlsx.js | (anonymous) | 1039 | 1 | 0 |
 | src/xlsx.js | (anonymous) | 1046 | 1 | 0 |
-| src/zip-input.js | view | 40 | 1 | 0 |
-| src/zip-input.js | (anonymous) | 144 | 1 | 0 |
-| src/zip-input.js | (anonymous) | 150 | 1 | 0 |
-| src/zip-input.js | zipNotice | 181 | 1 | 0 |
+| src/zip-input.js | view | 56 | 1 | 0 |
+| src/zip-input.js | (anonymous) | 160 | 1 | 0 |
+| src/zip-input.js | (anonymous) | 166 | 1 | 0 |
+| src/zip-input.js | zipNotice | 197 | 1 | 0 |
 | src/zip-size.js | (anonymous) | 12 | 1 | 0 |
 | src/zip-size.js | next | 12 | 1 | 0 |
 | src/zip-size.js | (anonymous) | 148 | 1 | 0 |

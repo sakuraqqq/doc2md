@@ -10112,8 +10112,18 @@ ${p.text}
   function checkFlags(flags, method) {
     if (flags & 8257 || method === 99) throw new Error("\u4E0D\u652F\u6301\u52A0\u5BC6 ZIP");
   }
-  function pathOf(bytes) {
-    const name = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  var CP437 = "\xC7\xFC\xE9\xE2\xE4\xE0\xE5\xE7\xEA\xEB\xE8\xEF\xEE\xEC\xC4\xC5\xC9\xE6\xC6\xF4\xF6\xF2\xFB\xF9\xFF\xD6\xDC\xA2\xA3\xA5\u20A7\u0192\xE1\xED\xF3\xFA\xF1\xD1\xAA\xBA\xBF\u2310\xAC\xBD\xBC\xA1\xAB\xBB\u2591\u2592\u2593\u2502\u2524\u2561\u2562\u2556\u2555\u2563\u2551\u2557\u255D\u255C\u255B\u2510\u2514\u2534\u252C\u251C\u2500\u253C\u255E\u255F\u255A\u2554\u2569\u2566\u2560\u2550\u256C\u2567\u2568\u2564\u2565\u2559\u2558\u2552\u2553\u256B\u256A\u2518\u250C\u2588\u2584\u258C\u2590\u2580\u03B1\xDF\u0393\u03C0\u03A3\u03C3\xB5\u03C4\u03A6\u0398\u03A9\u03B4\u221E\u03C6\u03B5\u2229\u2261\xB1\u2265\u2264\u2320\u2321\xF7\u2248\xB0\u2219\xB7\u221A\u207F\xB2\u25A0\xA0";
+  var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  function decodeName(bytes, flags) {
+    try {
+      return utf8.decode(bytes);
+    } catch (error) {
+      if (flags & 2048) throw error;
+      return Array.from(bytes, (b) => b < 128 ? String.fromCharCode(b) : CP437[b - 128]).join("");
+    }
+  }
+  function pathOf(bytes, flags) {
+    const name = decodeName(bytes, flags);
     if (!name || /[\\\p{Cc}\p{Bidi_Control}]|^\/|(?:^|\/)(?:\.\.(?:\/|$)|[a-z]:)/iu.test(name)) {
       throw new Error("ZIP \u5305\u542B\u4E0D\u5B89\u5168\u8DEF\u5F84");
     }
@@ -10158,9 +10168,10 @@ ${p.text}
     checkFlags(flags, method);
     const attrs = d.getUint32(38, true);
     if (attrs >>> 28 === 10) throw new Error("ZIP \u5305\u542B\u7B26\u53F7\u94FE\u63A5");
-    const name = pathOf(await read(at + 46, length));
+    const name = pathOf(await read(at + 46, length), flags);
     return {
       name,
+      nameBytes: length,
       next,
       flags,
       method,
@@ -10185,8 +10196,8 @@ ${p.text}
     const length = d.getUint16(26, true);
     const start = e.local + 30 + length + d.getUint16(28, true);
     if (e.local + 30 + length > end) return;
-    const name = pathOf(await read(e.local + 30, length));
-    if (name !== e.name || start + e.compressed > end) return;
+    const name = pathOf(await read(e.local + 30, length), d.getUint16(6, true));
+    if (length !== e.nameBytes || name !== e.name || start + e.compressed > end) return;
     e.error = localError(d, e);
     if (!e.error) e.start = start;
   }
