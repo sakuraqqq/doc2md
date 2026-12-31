@@ -168,8 +168,8 @@ export function nextPaint() {
 export function preflightNotice(msg) {
   setStatus(msg);
 }
-setPreflightHook(async (msg) => {
-  preflightNotice(msg);
+setPreflightHook(async (msg, progress) => {
+  preflightNotice(progress ? () => progress() + ' · ' + label(msg) : msg);
   await nextPaint();
 });
 const copyRestoreState = new WeakMap();

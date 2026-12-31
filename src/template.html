@@ -282,7 +282,7 @@
     .btn:hover { border-color: var(--primary); }
     .btn.primary:hover { background: var(--primary); }
   }
-  #status { margin: 12px 2px 0; font-size: 13px; color: var(--muted); min-height: 20px; }
+  #status { overflow-wrap: anywhere; margin: 12px 2px 0; font-size: 13px; color: var(--muted); min-height: 20px; }
   #status.error { color: var(--warm-ink); }
   #results { display: flex; flex-direction: column; gap: 8px; }
   #results:not(:empty) { margin-top: 14px; }
@@ -1279,11 +1279,11 @@
         </span>
         <span class="picker-title" id="pickerTitle">选择文档</span>
       </div>
-      <span class="picker-sub">PDF · DOCX · XLSX · 图片 OCR · TXT / HTML</span>
+      <span class="picker-sub">PDF · DOCX · XLSX · 图片 OCR · TXT / HTML · ZIP</span>
       <button class="pick-btn" type="button" id="pickBtn">选择文件</button>
       <span class="picker-foot"><span class="picker-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>本地处理 · 单文件最大 50 MB</span>
     </div>
-    <input type="file" id="fileInput" hidden multiple accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tiff,.txt,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*,text/plain,text/html">
+    <input type="file" id="fileInput" hidden multiple accept=".zip,application/zip,application/x-zip-compressed,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tiff,.txt,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*,text/plain,text/html">
     <div id="status" role="status" aria-live="polite"></div>
 
     <section class="results-panel" id="resultsPanel" hidden aria-labelledby="resultsTitle">

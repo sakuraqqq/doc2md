@@ -282,7 +282,7 @@
     .btn:hover { border-color: var(--primary); }
     .btn.primary:hover { background: var(--primary); }
   }
-  #status { margin: 12px 2px 0; font-size: 13px; color: var(--muted); min-height: 20px; }
+  #status { overflow-wrap: anywhere; margin: 12px 2px 0; font-size: 13px; color: var(--muted); min-height: 20px; }
   #status.error { color: var(--warm-ink); }
   #results { display: flex; flex-direction: column; gap: 8px; }
   #results:not(:empty) { margin-top: 14px; }
@@ -1279,11 +1279,11 @@
         </span>
         <span class="picker-title" id="pickerTitle">选择文档</span>
       </div>
-      <span class="picker-sub">PDF · DOCX · XLSX · 图片 OCR · TXT / HTML</span>
+      <span class="picker-sub">PDF · DOCX · XLSX · 图片 OCR · TXT / HTML · ZIP</span>
       <button class="pick-btn" type="button" id="pickBtn">选择文件</button>
       <span class="picker-foot"><span class="picker-lock" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>本地处理 · 单文件最大 50 MB</span>
     </div>
-    <input type="file" id="fileInput" hidden multiple accept=".pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tiff,.txt,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*,text/plain,text/html">
+    <input type="file" id="fileInput" hidden multiple accept=".zip,application/zip,application/x-zip-compressed,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.bmp,.webp,.tiff,.txt,.html,.htm,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/*,text/plain,text/html">
     <div id="status" role="status" aria-live="polite"></div>
 
     <section class="results-panel" id="resultsPanel" hidden aria-labelledby="resultsTitle">
@@ -1655,6 +1655,27 @@
     "\u5DE5\u4F5C\u8868\u300C{sheet}\u300D\uFF1A\u6587\u4EF6\u58F0\u660E\u7684\u8868\u9AD8\uFF08{rows} \u884C\uFF09\u5C0F\u4E8E\u5B9E\u9645\u6570\u636E\uFF08{height} \u884C\uFF09\u2014\u2014 \u901A\u7528\u89E3\u6790\u6309\u58F0\u660E\u9AD8\u5EA6\u8F93\u51FA\uFF0C\u4E0B\u65B9 {count} \u884C\u5DF2\u88AB\u4E22\u5F03": "Sheet \u201C{sheet}\u201D: declared height {rows}, actual height {height}. Rows dropped at the bottom: {count}."
   };
   var en = {
+    "\u6B63\u5728\u5904\u7406 {number}/{count}\uFF1A{name}": "Processing {number}/{count}: {name}",
+    "\u5B8C\u6210\uFF1A{ok} \u6210\u529F / {failed} \u5931\u8D25 / {skipped} \u8DF3\u8FC7{partial}\u3002": "Done: {ok} succeeded / {failed} failed / {skipped} skipped{partial}.",
+    "{ok} \u6210\u529F / {failed} \u5931\u8D25 / {skipped} \u8DF3\u8FC7": "{ok} succeeded / {failed} failed / {skipped} skipped",
+    "ZIP \u8D85\u8FC7 50 MB": "ZIP exceeds 50 MB",
+    "ZIP \u8D85\u8FC7 200 \u4E2A\u6761\u76EE": "ZIP contains more than 200 entries",
+    "ZIP \u8D85\u8FC7 20 \u4E2A\u5F85\u8F6C\u6362\u6587\u6863": "ZIP contains more than 20 documents to convert",
+    "ZIP \u89E3\u538B\u603B\u91CF\u8D85\u8FC7 200 MB": "Uncompressed ZIP data exceeds 200 MB",
+    "ZIP \u4E2D\u592E\u76EE\u5F55\u635F\u574F\u6216\u4E0D\u652F\u6301": "Damaged or unsupported ZIP directory",
+    "ZIP \u4E3A\u7A7A": "Empty ZIP",
+    "ZIP \u5305\u542B\u4E0D\u5B89\u5168\u8DEF\u5F84": "Unsafe path in ZIP",
+    "ZIP \u5305\u542B\u7B26\u53F7\u94FE\u63A5": "Symbolic link in ZIP",
+    "\u4E0D\u652F\u6301\u52A0\u5BC6 ZIP": "Encrypted ZIP archives are not supported",
+    "\u4E0D\u652F\u6301\u8BE5 ZIP \u538B\u7F29\u65B9\u6CD5": "Unsupported ZIP compression method",
+    "ZIP \u6761\u76EE\u635F\u574F": "Damaged ZIP entry",
+    "ZIP \u6761\u76EE\u6821\u9A8C\u5931\u8D25": "ZIP entry failed the CRC check",
+    "ZIP \u6761\u76EE\u957F\u5EA6\u4E0D\u7B26": "ZIP entry length mismatch",
+    "\u8DF3\u8FC7\uFF1A\u6761\u76EE\u8D85\u8FC7 50 MB": "Skipped: entry exceeds 50 MB",
+    "\u8DF3\u8FC7\uFF1A\u76EE\u5F55": "Skipped: directory",
+    "\u8DF3\u8FC7\uFF1A\u7CFB\u7EDF\u6587\u4EF6": "Skipped: system file",
+    "\u8DF3\u8FC7\uFF1A\u4E0D\u652F\u6301\u7684\u6587\u4EF6\u7C7B\u578B": "Skipped: unsupported file type",
+    "\u8DF3\u8FC7\uFF1A\u4E0D\u652F\u6301\u5D4C\u5957 ZIP": "Skipped: nested ZIP archives are not supported",
     "\u4FDD\u5B58\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u76EE\u5F55\u5199\u5165\u6743\u9650\u548C\u5269\u4F59\u7A7A\u95F4\u540E\u91CD\u8BD5": "Could not save. Check folder permissions and free space, then try again.",
     "{count} \u4E2A\u6587\u4EF6\u4FDD\u5B58\u5931\u8D25": { one: "Failed to save {count} file", other: "Failed to save {count} files" },
     "\u9009\u62E9\u76EE\u5F55": "Choose folder",
@@ -1677,7 +1698,7 @@
     "\u641C\u7D22\u6587\u4EF6": "Search files",
     "\u70B9\u51FB\u9009\u62E9\u6587\u4EF6\uFF08\u684C\u9762\u7AEF\u4E5F\u53EF\u62D6\u5165\uFF09": "Choose files or drag them here on desktop",
     "\u9009\u62E9\u6587\u6863": "Choose documents",
-    "PDF \xB7 DOCX \xB7 XLSX \xB7 \u56FE\u7247 OCR \xB7 TXT / HTML": "PDF \xB7 DOCX \xB7 XLSX \xB7 Image OCR \xB7 TXT / HTML",
+    "PDF \xB7 DOCX \xB7 XLSX \xB7 \u56FE\u7247 OCR \xB7 TXT / HTML \xB7 ZIP": "PDF \xB7 DOCX \xB7 XLSX \xB7 Image OCR \xB7 TXT / HTML \xB7 ZIP",
     "\u9009\u62E9\u6587\u4EF6": "Choose files",
     "\u672C\u5730\u5904\u7406 \xB7 \u5355\u6587\u4EF6\u6700\u5927 50 MB": "On device \xB7 Up to 50 MB per file",
     "\u8F6C\u6362\u7ED3\u679C": "Results",
@@ -2320,10 +2341,10 @@
   }
   function checksum(data, [a, b, c, d], previous = 0) {
     let v = previous ^ 4294967295;
-    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    const view2 = new DataView(data.buffer, data.byteOffset, data.byteLength);
     let i = 0;
     for (; i + 4 <= data.length; i += 4) {
-      v ^= view.getUint32(i, true);
+      v ^= view2.getUint32(i, true);
       v = d[v & 255] ^ c[v >>> 8 & 255] ^ b[v >>> 16 & 255] ^ a[v >>> 24];
     }
     for (; i < data.length; i++) v = v >>> 8 ^ a[(v ^ data[i]) & 255];
@@ -2348,43 +2369,43 @@
   var ZIP64_LOCATOR_SIG = 117853008;
   var ZIP64_EOCD_SIG = 101075792;
   var CENTRAL_SIG = 33639248;
-  function zip64Eocd(view, pos, base) {
-    if (pos < 20 || view.getUint32(pos - 20, true) !== ZIP64_LOCATOR_SIG) return false;
-    const record = view.getUint32(pos - 12, true) - base;
-    return record >= 0 && record + 4 <= view.byteLength && view.getUint32(record, true) === ZIP64_EOCD_SIG;
+  function zip64Eocd(view2, pos, base) {
+    if (pos < 20 || view2.getUint32(pos - 20, true) !== ZIP64_LOCATOR_SIG) return false;
+    const record = view2.getUint32(pos - 12, true) - base;
+    return record >= 0 && record + 4 <= view2.byteLength && view2.getUint32(record, true) === ZIP64_EOCD_SIG;
   }
-  function strictEocd(view, pos, base) {
-    if (view.getUint32(pos, true) !== EOCD_SIG) return false;
-    if (pos + 22 + view.getUint16(pos + 20, true) > view.byteLength) return false;
-    const count = view.getUint16(pos + 10, true);
-    const size = view.getUint32(pos + 12, true);
-    const offset = view.getUint32(pos + 16, true);
-    if (offset === 4294967295 || size === 4294967295 || count === 65535) return zip64Eocd(view, pos, base);
+  function strictEocd(view2, pos, base) {
+    if (view2.getUint32(pos, true) !== EOCD_SIG) return false;
+    if (pos + 22 + view2.getUint16(pos + 20, true) > view2.byteLength) return false;
+    const count = view2.getUint16(pos + 10, true);
+    const size = view2.getUint32(pos + 12, true);
+    const offset = view2.getUint32(pos + 16, true);
+    if (offset === 4294967295 || size === 4294967295 || count === 65535) return zip64Eocd(view2, pos, base);
     const start = offset - base;
     if (start < 0 || start + size !== pos) return false;
-    return start + 4 <= pos ? view.getUint32(start, true) === CENTRAL_SIG : count === 0 && size === 0;
+    return start + 4 <= pos ? view2.getUint32(start, true) === CENTRAL_SIG : count === 0 && size === 0;
   }
   function findEocd(buf, base = 0) {
     if (buf.byteLength < 22) return -1;
-    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const view2 = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
     let relaxed = -1, best = -1;
     const stop = Math.max(0, buf.length - 65557);
     for (let pos = buf.length - 22; pos >= stop; pos--) {
-      if (view.getUint32(pos, true) !== EOCD_SIG) continue;
-      const end = pos + 22 + view.getUint16(pos + 20, true);
+      if (view2.getUint32(pos, true) !== EOCD_SIG) continue;
+      const end = pos + 22 + view2.getUint16(pos + 20, true);
       if (end > buf.length) continue;
       if (relaxed < 0 && end === buf.length) relaxed = pos;
-      if (strictEocd(view, pos, base)) best = pos;
+      if (strictEocd(view2, pos, base)) best = pos;
     }
     return best >= 0 ? best : relaxed;
   }
   function hasZipDirectory(buf) {
     const eocd = findEocd(buf);
     if (eocd < 0) return false;
-    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-    const count = view.getUint16(eocd + 10, true);
-    const start = view.getUint32(eocd + 16, true);
-    return count > 0 && start + 4 <= view.byteLength && view.getUint32(start, true) === CENTRAL_SIG;
+    const view2 = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const count = view2.getUint16(eocd + 10, true);
+    const start = view2.getUint32(eocd + 16, true);
+    return count > 0 && start + 4 <= view2.byteLength && view2.getUint32(start, true) === CENTRAL_SIG;
   }
   function hasEocdSignature(buf, from) {
     for (let i = from; i + 3 < buf.length; i++) {
@@ -2399,39 +2420,39 @@
     return hasEocdSignature(buf, end) ? buf.subarray(0, end) : buf;
   }
   function directoryStart(buf) {
-    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const view2 = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
     const end = findEocd(buf);
     if (end < 0) throw new Error("ZIP \u6761\u76EE\u65E0\u6548");
-    const offset = view.getUint32(end + 16, true);
-    if (offset !== 4294967295 && view.getUint16(end + 8, true) !== 65535) return offset;
-    const record = view.getUint32(end - 12, true);
-    return view.getUint32(record, true) === ZIP64_EOCD_SIG ? view.getUint32(record + 48, true) : offset;
+    const offset = view2.getUint32(end + 16, true);
+    if (offset !== 4294967295 && view2.getUint16(end + 8, true) !== 65535) return offset;
+    const record = view2.getUint32(end - 12, true);
+    return view2.getUint32(record, true) === ZIP64_EOCD_SIG ? view2.getUint32(record + 48, true) : offset;
   }
-  function localOffset(view, pos) {
-    if (view.getUint32(pos + 20, true) !== 4294967295) return view.getUint32(pos + 42, true);
-    let field = pos + 46 + view.getUint16(pos + 28, true);
-    const end = field + view.getUint16(pos + 30, true);
+  function localOffset(view2, pos) {
+    if (view2.getUint32(pos + 20, true) !== 4294967295) return view2.getUint32(pos + 42, true);
+    let field = pos + 46 + view2.getUint16(pos + 28, true);
+    const end = field + view2.getUint16(pos + 30, true);
     while (field + 4 <= end) {
-      if (view.getUint16(field, true) === 1) {
-        return view.getUint32(field + 20, true) + 4294967296 * view.getUint32(field + 24, true);
+      if (view2.getUint16(field, true) === 1) {
+        return view2.getUint32(field + 20, true) + 4294967296 * view2.getUint32(field + 24, true);
       }
-      field += 4 + view.getUint16(field + 2, true);
+      field += 4 + view2.getUint16(field + 2, true);
     }
     throw new Error("ZIP \u6761\u76EE\u65E0\u6548");
   }
   function directoryCursor(buf) {
-    const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    const view2 = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
     let pos = directoryStart(buf), index = 0;
     return (target, size, originalSize) => {
       while (index < target) {
-        pos += 46 + view.getUint16(pos + 28, true) + view.getUint16(pos + 30, true) + view.getUint16(pos + 32, true);
+        pos += 46 + view2.getUint16(pos + 28, true) + view2.getUint16(pos + 30, true) + view2.getUint16(pos + 32, true);
         index++;
       }
-      const local = localOffset(view, pos);
-      const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      const local = localOffset(view2, pos);
+      const start = local + 30 + view2.getUint16(local + 26, true) + view2.getUint16(local + 28, true);
       const end = start + size;
       if (end > buf.length) throw new Error("ZIP \u6761\u76EE\u65E0\u6548");
-      const check2 = sizeCheck(originalSize, view.getUint32(pos + 16, true));
+      const check2 = sizeCheck(originalSize, view2.getUint32(pos + 16, true));
       const inflater = new globalThis.fflate.Inflate((chunk) => check2.push(chunk));
       for (let p = start; p < end; p += 4096) {
         inflater.push(buf.subarray(p, Math.min(end, p + 4096)), p + 4096 >= end);
@@ -5730,8 +5751,8 @@ ${xlsxRowsToMd(kept)}`);
   function preflightNotice(msg2) {
     setStatus(msg2);
   }
-  setPreflightHook(async (msg2) => {
-    preflightNotice(msg2);
+  setPreflightHook(async (msg2, progress) => {
+    preflightNotice(progress ? () => progress() + " \xB7 " + label(msg2) : msg2);
     await nextPaint();
   });
   var copyRestoreState = /* @__PURE__ */ new WeakMap();
@@ -7098,8 +7119,13 @@ ${xlsxRowsToMd(kept)}`);
   function resultSummary() {
     const count = resultRows.length;
     const partial = resultRows.filter((row) => row.result.meta.integrity?.status === "partial").length;
+    const failed2 = resultRows.filter((row) => !row.success && !row.result.meta.skipped).length;
+    if (resultRows.some((row) => row.file.archive)) {
+      const skipped = resultRows.filter((row) => row.result.meta.skipped).length;
+      const summary = t("{ok} \u6210\u529F / {failed} \u5931\u8D25 / {skipped} \u8DF3\u8FC7", { ok: count - failed2 - skipped, failed: failed2, skipped });
+      return partial ? summary + t("\uFF08{count} \u4E2A\u90E8\u5206\u6210\u529F\uFF09", { count: partial }) : summary;
+    }
     if (!partial) return t("\u5DF2\u5B8C\u6210 {count} \u4E2A\u6587\u4EF6", { count });
-    const failed2 = resultRows.filter((row) => !row.success).length;
     return failed2 ? t("\u5DF2\u5B8C\u6210 {count} \u4E2A\u6587\u4EF6 \xB7 {partial} \u4E2A\u90E8\u5206\u6210\u529F \xB7 {failed} \u4E2A\u5931\u8D25", { count, partial, failed: failed2 }) : t("\u5DF2\u5B8C\u6210 {count} \u4E2A\u6587\u4EF6 \xB7 {partial} \u4E2A\u90E8\u5206\u6210\u529F", { count, partial });
   }
   function updateResultsChrome() {
@@ -7166,7 +7192,7 @@ ${xlsxRowsToMd(kept)}`);
     try {
       await saveAllArtifacts(rows.map((row) => ({
         text: row.text,
-        fileName: row.file.name,
+        fileName: row.saveName,
         assets: row.result?.meta?.assets || [],
         row
       })));
@@ -7290,7 +7316,9 @@ ${xlsxRowsToMd(kept)}`);
     const state3 = { fileName: row.file.name, text: row.text, entry: "convert" };
     if (row.result.meta.type === "image") state3.breaks = true;
     if (assets?.length) {
-      state3.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
+      state3.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.saveName, assets, btn, row);
+    } else if (row.file.archive) {
+      state3.downloadAssets = () => downloadMarkdown(row.text, row.saveName, row);
     }
     openMarkdownViewer(state3, trigger);
   }
@@ -7329,11 +7357,11 @@ ${xlsxRowsToMd(kept)}`);
       addSep();
       const assets = row.result.meta.assets || [];
       if (assets.length) add("\u4E0B\u8F7D .md + \u56FE\u7247\uFF08zip\uFF09", (btn) => {
-        downloadZip(row.text, row.file.name, assets, btn);
+        downloadZip(row.text, row.saveName, assets, btn);
       });
       add(assets.length ? "\u4E0B\u8F7D .md\uFF08\u56FE\u7247\u5185\u5D4C\uFF09" : "\u4E0B\u8F7D .md", (btn) => {
-        if (assets.length) downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
-        else downloadMarkdown(row.text, row.file.name, row);
+        if (assets.length) downloadEmbeddedMarkdown(row.text, row.saveName, assets, btn, row);
+        else downloadMarkdown(row.text, row.saveName, row);
       });
       if (isAndroidRuntime()) {
         add("\u5206\u4EAB .md", () => actOnSavedMarkdown(row, "share"));
@@ -7560,10 +7588,12 @@ ${xlsxRowsToMd(kept)}`);
     let text = "";
     if (success) text = String(result.markdown == null ? "" : result.markdown);
     const card = document.createElement("div");
-    card.className = "card result-row" + (success ? "" : " failed");
+    card.className = "card result-row";
+    if (!success) card.classList.add(result.meta.skipped ? "skipped" : "failed");
     const row = {
       id: nextRowId++,
       file,
+      saveName: file.saveName || file.name,
       result,
       text,
       success,
@@ -9744,7 +9774,13 @@ ${p.text}
   var OCR_CONF_MIN = 60;
   var OCR_CJK_MIN = 20;
   var OCR_LATIN_MAX = 0.4;
+  var archived = /* @__PURE__ */ new WeakMap();
+  function convertEntry(file, progress) {
+    archived.set(file, progress);
+    return convert(file);
+  }
   async function imageConvert(file, buf) {
+    if (archived.has(file)) return tesseractConvert(file, buf);
     const remote = await recognizeByo(file, buf);
     if (remote?.backend) return remote;
     if (!remote?.failure) return tesseractConvert(file, buf);
@@ -9851,12 +9887,12 @@ ${p.text}
     return runOrExplain(file, read.buf, meta, t0, done);
   }
   var PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
-  async function xlsxPreflight(buf) {
+  async function xlsxPreflight(buf, progress) {
     try {
       const hook = preflightHook;
       const dir = buf.file ? buf : zipDirectory(buf);
       if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
-      await hook("\u6B63\u5728\u5904\u7406\u5927\u6587\u4EF6\uFF0C\u8BF7\u7A0D\u5019\u2014\u2014\u53EF\u80FD\u9700\u8981\u4E00\u70B9\u65F6\u95F4\uFF0C\u8BF7\u4FDD\u6301\u5E94\u7528\u5728\u524D\u53F0\u3002");
+      await hook("\u6B63\u5728\u5904\u7406\u5927\u6587\u4EF6\uFF0C\u8BF7\u7A0D\u5019\u2014\u2014\u53EF\u80FD\u9700\u8981\u4E00\u70B9\u65F6\u95F4\uFF0C\u8BF7\u4FDD\u6301\u5E94\u7528\u5728\u524D\u53F0\u3002", progress);
     } catch {
     }
   }
@@ -9864,7 +9900,7 @@ ${p.text}
     const unsupported = unsupportedError(meta.type, meta.ole2Subtype);
     if (unsupported) return done({ error: unsupported });
     try {
-      if (meta.type === "xlsx") await xlsxPreflight(buf);
+      if (meta.type === "xlsx") await xlsxPreflight(buf, archived.get(file));
       return await runConverter(meta.type, file, buf, meta, t0);
     } catch (e) {
       return done({ error: "\u8F6C\u6362\u5931\u8D25\uFF1A" + (e && e.message ? e.message : "\u672A\u77E5\u9519\u8BEF") });
@@ -10067,6 +10103,182 @@ ${p.text}
     window.addEventListener("pagehide", () => receiver.cancel());
   }
 
+  // src/zip-input.js
+  var TOTAL_BYTES = 200 * 1024 * 1024;
+  var INVALID = "ZIP \u4E2D\u592E\u76EE\u5F55\u635F\u574F\u6216\u4E0D\u652F\u6301";
+  var DAMAGED = "ZIP \u6761\u76EE\u635F\u574F";
+  var LIMIT2 = "ZIP \u89E3\u538B\u603B\u91CF\u8D85\u8FC7 200 MB";
+  var NESTED = "\u8DF3\u8FC7\uFF1A\u4E0D\u652F\u6301\u5D4C\u5957 ZIP";
+  function checkFlags(flags, method) {
+    if (flags & 8257 || method === 99) throw new Error("\u4E0D\u652F\u6301\u52A0\u5BC6 ZIP");
+  }
+  function pathOf(bytes) {
+    const name = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    if (!name || /[\\\p{Cc}\p{Bidi_Control}]|^\/|(?:^|\/)(?:\.\.(?:\/|$)|[a-z]:)/iu.test(name)) {
+      throw new Error("ZIP \u5305\u542B\u4E0D\u5B89\u5168\u8DEF\u5F84");
+    }
+    return name;
+  }
+  function skipReason({ name, attrs, size }) {
+    if (name.endsWith("/") || attrs & 16 || attrs >>> 28 === 4) return "\u8DF3\u8FC7\uFF1A\u76EE\u5F55";
+    if (/(^|\/)(__MACOSX|\.DS_Store|Thumbs\.db|desktop\.ini)(\/|$)|(^|\/)\._/i.test(name)) return "\u8DF3\u8FC7\uFF1A\u7CFB\u7EDF\u6587\u4EF6";
+    if (size > MAX_BYTES) return "\u8DF3\u8FC7\uFF1A\u6761\u76EE\u8D85\u8FC7 50 MB";
+    if (/\.zip$/i.test(name)) return NESTED;
+    if (!/\.(?:pdf|docx|xlsx|png|jpe?g|bmp|gif|webp|tiff?|txt|html?)$/i.test(name)) return "\u8DF3\u8FC7\uFF1A\u4E0D\u652F\u6301\u7684\u6587\u4EF6\u7C7B\u578B";
+  }
+  function ranges(file, tail) {
+    const base = file.size - tail.length;
+    return async (at, length) => {
+      if (at < 0 || at + length > file.size) throw new Error(INVALID);
+      if (at >= base) return tail.subarray(at - base, at - base + length);
+      return new Uint8Array(await file.slice(at, at + length).arrayBuffer());
+    };
+  }
+  function view(bytes) {
+    return new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  function directory(tail, base) {
+    const pos = findEocd(tail, base);
+    if (pos < 0) throw new Error(INVALID);
+    const d = view(tail.subarray(pos));
+    const count = d.getUint16(10, true);
+    const start = d.getUint32(16, true);
+    const end = base + pos;
+    if (count > 200) throw new Error("ZIP \u8D85\u8FC7 200 \u4E2A\u6761\u76EE");
+    if (d.getUint32(4, true) || d.getUint16(8, true) !== count || start + d.getUint32(12, true) !== end || pos + 22 + d.getUint16(20, true) !== tail.length) throw new Error(INVALID);
+    if (!count) throw new Error("ZIP \u4E3A\u7A7A");
+    return { start, end, count };
+  }
+  async function central(read, at, end) {
+    const d = view(await read(at, 46));
+    const length = d.getUint16(28, true);
+    const next = at + 46 + length + d.getUint16(30, true) + d.getUint16(32, true);
+    if (d.getUint32(0, true) !== 33639248 || d.getUint16(34, true) || next > end) throw new Error(INVALID);
+    const flags = d.getUint16(8, true), method = d.getUint16(10, true);
+    checkFlags(flags, method);
+    const attrs = d.getUint32(38, true);
+    if (attrs >>> 28 === 10) throw new Error("ZIP \u5305\u542B\u7B26\u53F7\u94FE\u63A5");
+    const name = pathOf(await read(at + 46, length));
+    return {
+      name,
+      next,
+      flags,
+      method,
+      attrs,
+      crc: d.getUint32(16, true),
+      compressed: d.getUint32(20, true),
+      size: d.getUint32(24, true),
+      local: d.getUint32(42, true)
+    };
+  }
+  function localError(d, e) {
+    if (d.getUint16(8, true) !== e.method || d.getUint16(6, true) !== e.flags) return DAMAGED;
+    if (e.flags & 8) return;
+    if (d.getUint32(14, true) !== e.crc) return "ZIP \u6761\u76EE\u6821\u9A8C\u5931\u8D25";
+    if (d.getUint32(18, true) !== e.compressed || d.getUint32(22, true) !== e.size) return "ZIP \u6761\u76EE\u957F\u5EA6\u4E0D\u7B26";
+  }
+  async function locate(read, e, end) {
+    if (e.local + 30 > end) return;
+    const d = view(await read(e.local, 30));
+    if (d.getUint32(0, true) !== 67324752) return;
+    checkFlags(d.getUint16(6, true), d.getUint16(8, true));
+    const length = d.getUint16(26, true);
+    const start = e.local + 30 + length + d.getUint16(28, true);
+    if (e.local + 30 + length > end) return;
+    const name = pathOf(await read(e.local + 30, length));
+    if (name !== e.name || start + e.compressed > end) return;
+    e.error = localError(d, e);
+    if (!e.error) e.start = start;
+  }
+  async function inspectZip(file) {
+    if (file.size > MAX_BYTES) throw new Error("ZIP \u8D85\u8FC7 50 MB");
+    const tail = new Uint8Array(await file.slice(-65557).arrayBuffer());
+    const { start, end, count } = directory(tail, file.size - tail.length);
+    const read = ranges(file, tail);
+    const entries = [];
+    let pos = start, declared = 0, documents = 0;
+    for (let i = 0; i < count; i++) {
+      const e = await central(read, pos, end);
+      pos = e.next;
+      declared += e.size;
+      if (declared > TOTAL_BYTES) throw new Error(LIMIT2);
+      e.skip = skipReason(e);
+      if (!e.skip && ++documents > 20) throw new Error("ZIP \u8D85\u8FC7 20 \u4E2A\u5F85\u8F6C\u6362\u6587\u6863");
+      await locate(read, e, start);
+      entries.push(e);
+    }
+    if (pos !== end) throw new Error(INVALID);
+    return entries;
+  }
+  function compressedStream(blob) {
+    return blob.stream().pipeThrough(new TransformStream({
+      transform(bytes, controller) {
+        for (let i = 0; i < bytes.length; i += 4096) controller.enqueue(bytes.subarray(i, i + 4096));
+      }
+    }));
+  }
+  function openEntry(blob, method, consume) {
+    if (method === 0) return { stream: blob.stream() };
+    if (method !== 8) throw new Error("\u4E0D\u652F\u6301\u8BE5 ZIP \u538B\u7F29\u65B9\u6CD5");
+    const stream = compressedStream(blob);
+    try {
+      return { stream: stream.pipeThrough(new DecompressionStream("deflate-raw")) };
+    } catch {
+      return { stream, inflater: new globalThis.fflate.Inflate(consume) };
+    }
+  }
+  async function expand(blob, method, consume) {
+    const { stream, inflater } = openEntry(blob, method, consume);
+    const reader = stream.getReader();
+    let lastPaint = performance.now();
+    try {
+      for (; ; ) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (inflater) inflater.push(value, false);
+        else consume(value);
+        if (performance.now() - lastPaint >= 16) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          lastPaint = performance.now();
+        }
+      }
+      if (inflater) inflater.push(new Uint8Array(), true);
+    } catch (error) {
+      await reader.cancel().catch(() => {
+      });
+      throw error;
+    }
+  }
+  function zipReader(file) {
+    let remaining = TOTAL_BYTES;
+    return async (e) => {
+      if (e.start === void 0) throw new Error(e.error || DAMAGED);
+      if (remaining < e.size) throw new Error(LIMIT2);
+      if (!e.method && e.size !== e.compressed) throw new Error("ZIP \u6761\u76EE\u957F\u5EA6\u4E0D\u7B26");
+      const blob = file.slice(e.start, e.start + e.compressed);
+      const check2 = sizeCheck(e.size, e.crc);
+      const parts = [];
+      await expand(blob, e.method, (chunk) => {
+        remaining -= chunk.length;
+        if (remaining < 0) throw new Error(LIMIT2);
+        check2.push(chunk);
+        if (e.method) parts.push(new Blob([chunk]));
+      });
+      check2.finish();
+      return new File(e.method ? parts : [blob], e.name.split("/").at(-1));
+    };
+  }
+  function zipError(error, directoryError = false) {
+    if (error instanceof Error && /^(?:ZIP |不支持.*ZIP)/.test(error.message)) return error.message;
+    return directoryError ? INVALID : DAMAGED;
+  }
+  function zipNotice(error, skipped = false) {
+    return { markdown: "", error, meta: { type: "zip", warnings: [], skipped } };
+  }
+  function entryResult(result) {
+    return result.meta.type === "zip" ? zipNotice(NESTED, true) : result;
+  }
+
   // src/app.js
   var busyDepth = 0;
   var busyTotal = 0;
@@ -10074,6 +10286,9 @@ ${p.text}
   var busyOk = 0;
   var busyFailed = 0;
   var busyPartial = 0;
+  var busyZip = false;
+  var busySkipped = 0;
+  var zipNumber = 0;
   function beginBusy(list) {
     busyDepth += 1;
     busyTotal += list.length;
@@ -10082,7 +10297,8 @@ ${p.text}
   }
   function noteBusyResult(result) {
     busyDone += 1;
-    if (result.error) busyFailed += 1;
+    if (result.meta.skipped) busySkipped += 1;
+    else if (result.error) busyFailed += 1;
     else {
       busyOk += 1;
       if (result.meta.integrity?.status === "partial") busyPartial += 1;
@@ -10103,8 +10319,10 @@ ${p.text}
     const total = busyTotal;
     const ok = busyOk;
     const partialCount = busyPartial;
+    const zip = busyZip, skipped = busySkipped;
     setStatus(() => {
       const partial = partialCount ? t("\uFF08{count} \u4E2A\u90E8\u5206\u6210\u529F\uFF09", { count: partialCount }) : "";
+      if (zip) return t("\u5B8C\u6210\uFF1A{ok} \u6210\u529F / {failed} \u5931\u8D25 / {skipped} \u8DF3\u8FC7{partial}\u3002", { ok, failed: failed2, skipped, partial });
       return failed2 === 0 ? t("\u5B8C\u6210\uFF1A\u5171 {count} \u4E2A\u6587\u4EF6{partial}\u3002", { count: total, partial }) : t("\u5B8C\u6210\uFF1A{ok} \u6210\u529F / {failed} \u5931\u8D25\uFF08\u5171 {count} \u4E2A\u6587\u4EF6\uFF09{partial}\u3002", { count: total, ok, failed: failed2, partial });
     }, failed2 > 0, busyPartial ? "warn" : void 0);
     busyTotal = 0;
@@ -10112,6 +10330,8 @@ ${p.text}
     busyOk = 0;
     busyFailed = 0;
     busyPartial = 0;
+    busyZip = false;
+    busySkipped = 0;
   }
   async function handleFiles(files, shareSignal) {
     const list = Array.from(files || []);
@@ -10124,11 +10344,47 @@ ${p.text}
         if (shareSignal.aborted) return;
         for (const { file, result } of staged) commitResult(file, result);
       } else {
-        for (const file of list) commitResult(file, await processOne(file));
+        for (const file of list) {
+          if (/\.zip$/i.test(file.name)) await processZip(file);
+          else commitResult(file, await processOne(file));
+        }
       }
       renderBatchSave();
     } finally {
       if (!shareSignal?.aborted) endBusy();
+    }
+  }
+  async function processZip(file) {
+    busyZip = true;
+    const id = ++zipNumber;
+    let entries;
+    try {
+      entries = await inspectZip(file);
+    } catch (error) {
+      commitResult({ name: file.name, size: file.size, archive: true }, zipNotice(zipError(error, true)));
+      return;
+    }
+    busyTotal += entries.length - 1;
+    const extract = zipReader(file);
+    for (const [index, entry] of entries.entries()) {
+      const number = index + 1;
+      const name = file.name + " \u203A " + entry.name;
+      const progress = msg("\u6B63\u5728\u5904\u7406 {number}/{count}\uFF1A{name}", { number, count: entries.length, name });
+      setStatus(progress);
+      const result = await processEntry(extract, entry, progress);
+      const stem = entry.name.split("/").at(-1).replace(/\.[^.]*$/, "").replace(/[:*?"<>|]/g, "-").slice(0, 64);
+      const prefix = "ZIP" + id + "-" + number;
+      commitResult({ name: prefix + " \xB7 " + name, size: entry.size, archive: true, saveName: prefix + "-" + stem + ".md" }, result);
+      if (number % 10 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+  async function processEntry(extract, entry, progress) {
+    if (entry.skip) return zipNotice(entry.skip, true);
+    try {
+      const file = await extract(entry);
+      return entryResult(await processOne(file, progress));
+    } catch (error) {
+      return zipNotice(zipError(error));
     }
   }
   async function stageShare(list, signal) {
@@ -10158,9 +10414,9 @@ ${p.text}
     renderResult(file, result, () => handleFiles([file]));
     noteBusyResult(result);
   }
-  async function processOne(file) {
+  async function processOne(file, progress) {
     try {
-      return await convert(file);
+      return progress ? await convertEntry(file, progress) : await convert(file);
     } catch (e) {
       return {
         markdown: "",

@@ -2,7 +2,8 @@ import { msg, t } from './i18n.js';
 // 重置文件输入框会清空实时的 FileList。handleFiles 必须在第一次 await 前复制它，否则多选时可能只转换第一份。
 import { listenForShares, readIncoming } from './incoming.js';
 import { initByo } from './ocr-byo.js';
-import { convert, registry, MAX_BYTES } from './convert.js';
+import { entryResult, inspectZip, zipError, zipNotice, zipReader } from './zip-input.js';
+import { convert, convertEntry, registry, MAX_BYTES } from './convert.js';
 import { collapseCjkSpaces } from './cjk.js';
 import { htmlToMarkdown } from './html2md.js';
 import { decodeText, sniff } from './sniff.js';
@@ -21,6 +22,9 @@ let busyDone = 0;
 let busyOk = 0;
 let busyFailed = 0;
 let busyPartial = 0;
+let busyZip = false;
+let busySkipped = 0;
+let zipNumber = 0;
 
 function beginBusy(list) {
   busyDepth += 1;
@@ -31,7 +35,8 @@ function beginBusy(list) {
 
 function noteBusyResult(result) {
   busyDone += 1;
-  if (result.error) busyFailed += 1;
+  if (result.meta.skipped) busySkipped += 1;
+  else if (result.error) busyFailed += 1;
   else {
     busyOk += 1;
     if (result.meta.integrity?.status === 'partial') busyPartial += 1;
@@ -53,8 +58,10 @@ function endBusy() {
   const total = busyTotal;
   const ok = busyOk;
   const partialCount = busyPartial;
+  const zip = busyZip, skipped = busySkipped;
   setStatus(() => {
     const partial = partialCount ? t('（{count} 个部分成功）', { count: partialCount }) : '';
+    if (zip) return t('完成：{ok} 成功 / {failed} 失败 / {skipped} 跳过{partial}。', { ok, failed, skipped, partial });
     return failed === 0
       ? t('完成：共 {count} 个文件{partial}。', { count: total, partial })
       : t('完成：{ok} 成功 / {failed} 失败（共 {count} 个文件）{partial}。', { count: total, ok, failed, partial });
@@ -64,6 +71,8 @@ function endBusy() {
   busyOk = 0;
   busyFailed = 0;
   busyPartial = 0;
+  busyZip = false;
+  busySkipped = 0;
 }
 
 export async function handleFiles(files, shareSignal) {
@@ -77,11 +86,50 @@ export async function handleFiles(files, shareSignal) {
       if (shareSignal.aborted) return;
       for (const { file, result } of staged) commitResult(file, result);
     } else {
-      for (const file of list) commitResult(file, await processOne(file));
+      for (const file of list) {
+        if (/\.zip$/i.test(file.name)) await processZip(file);
+        else commitResult(file, await processOne(file));
+      }
     }
     renderBatchSave();
   } finally {
     if (!shareSignal?.aborted) endBusy();
+  }
+}
+
+async function processZip(file) {
+  busyZip = true;
+  const id = ++zipNumber;
+  let entries;
+  try {
+    entries = await inspectZip(file);
+  } catch (error) {
+    commitResult({ name: file.name, size: file.size, archive: true }, zipNotice(zipError(error, true)));
+    return;
+  }
+  busyTotal += entries.length - 1;
+  const extract = zipReader(file);
+  for (const [index, entry] of entries.entries()) {
+    const number = index + 1;
+    const name = file.name + ' › ' + entry.name;
+    const progress = msg('正在处理 {number}/{count}：{name}', { number, count: entries.length, name });
+    setStatus(progress);
+    const result = await processEntry(extract, entry, progress);
+    // 只保留显示信息。导出名使用独立序号和安全的末级文件名，不传递归档路径。
+    const stem = entry.name.split('/').at(-1).replace(/\.[^.]*$/, '').replace(/[:*?"<>|]/g, '-').slice(0, 64);
+    const prefix = 'ZIP' + id + '-' + number;
+    commitResult({ name: prefix + ' · ' + name, size: entry.size, archive: true, saveName: prefix + '-' + stem + '.md' }, result);
+    if (number % 10 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+  }
+}
+
+async function processEntry(extract, entry, progress) {
+  if (entry.skip) return zipNotice(entry.skip, true);
+  try {
+    const file = await extract(entry);
+    return entryResult(await processOne(file, progress));
+  } catch (error) {
+    return zipNotice(zipError(error));
   }
 }
 
@@ -117,9 +165,9 @@ function commitResult(file, result) {
 }
 
 // 在单个文件内捕获转换异常，后续文件仍能继续处理。
-async function processOne(file) {
+async function processOne(file, progress) {
   try {
-    return await convert(file);
+    return progress ? await convertEntry(file, progress) : await convert(file);
   } catch (e) {
     return {
       markdown: '',
