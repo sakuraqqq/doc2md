@@ -135,8 +135,13 @@ function syncOrionStage(hasResults) {
 function resultSummary() {
   const count = resultRows.length;
   const partial = resultRows.filter(row => row.result.meta.integrity?.status === 'partial').length;
+  const failed = resultRows.filter(row => !row.success && !row.result.meta.skipped).length;
+  if (resultRows.some(row => row.file.archive)) {
+    const skipped = resultRows.filter(row => row.result.meta.skipped).length;
+    const summary = t('{ok} 成功 / {failed} 失败 / {skipped} 跳过', { ok: count - failed - skipped, failed, skipped });
+    return partial ? summary + t('（{count} 个部分成功）', { count: partial }) : summary;
+  }
   if (!partial) return t('已完成 {count} 个文件', { count });
-  const failed = resultRows.filter(row => !row.success).length;
   return failed
     ? t('已完成 {count} 个文件 · {partial} 个部分成功 · {failed} 个失败', { count, partial, failed })
     : t('已完成 {count} 个文件 · {partial} 个部分成功', { count, partial });
@@ -208,7 +213,7 @@ async function saveSelected() {
   try {
     await saveAllArtifacts(rows.map((row) => ({
       text: row.text,
-      fileName: row.file.name,
+      fileName: row.saveName,
       assets: row.result?.meta?.assets || [],
       row,
     })));
@@ -332,7 +337,9 @@ function openResultViewer(row, trigger) {
   // 图片 OCR 输出是逐行纯文本，预览保留行界；复制和下载仍使用原文。
   if (row.result.meta.type === 'image') state.breaks = true;
   if (assets?.length) {
-    state.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
+    state.downloadAssets = (btn) => downloadEmbeddedMarkdown(row.text, row.saveName, assets, btn, row);
+  } else if (row.file.archive) {
+    state.downloadAssets = () => downloadMarkdown(row.text, row.saveName, row);
   }
   openMarkdownViewer(state, trigger);
 }
@@ -373,10 +380,10 @@ function buildRowMenuItems(row) {
     });
     addSep();
     const assets = row.result.meta.assets || [];
-    if (assets.length) add('下载 .md + 图片（zip）', (btn) => { downloadZip(row.text, row.file.name, assets, btn); });
+    if (assets.length) add('下载 .md + 图片（zip）', (btn) => { downloadZip(row.text, row.saveName, assets, btn); });
     add(assets.length ? '下载 .md（图片内嵌）' : '下载 .md', (btn) => {
-      if (assets.length) downloadEmbeddedMarkdown(row.text, row.file.name, assets, btn, row);
-      else downloadMarkdown(row.text, row.file.name, row);
+      if (assets.length) downloadEmbeddedMarkdown(row.text, row.saveName, assets, btn, row);
+      else downloadMarkdown(row.text, row.saveName, row);
     });
     if (isAndroidRuntime()) {
       add('分享 .md', () => actOnSavedMarkdown(row, 'share'));
@@ -602,10 +609,12 @@ function createResultRow(file, result) {
   let text = '';
   if (success) text = String(result.markdown == null ? '' : result.markdown);
   const card = document.createElement('div');
-  card.className = 'card result-row' + (success ? '' : ' failed');
+  card.className = 'card result-row';
+  if (!success) card.classList.add(result.meta.skipped ? 'skipped' : 'failed');
   const row = {
     id: nextRowId++,
     file: file,
+    saveName: file.saveName || file.name,
     result: result,
     text: text,
     success: success,

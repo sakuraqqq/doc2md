@@ -20,8 +20,16 @@ const OCR_CONF_MIN = 60;
 const OCR_CJK_MIN = 20;
 const OCR_LATIN_MAX = 0.4;
 
+// 来源绑定到具体文件，避免并行导入时切换全局 OCR 设置。
+const archived = new WeakMap();
+export function convertEntry(file, progress) {
+  archived.set(file, progress);
+  return convert(file);
+}
+
 /** 外部服务识别失败时回退到本地 OCR，保留失败原因供界面提示。 */
 async function imageConvert(file, buf) {
+  if (archived.has(file)) return tesseractConvert(file, buf);
   const remote = await recognizeByo(file, buf);
   if (remote?.backend) return remote;
   if (!remote?.failure) return tesseractConvert(file, buf);
@@ -147,12 +155,12 @@ export async function convert(file, shareSignal) {
 const PREFLIGHT_MIN_BYTES = 32 * 1024 * 1024;
 
 /** 在开始处理前先给出等待提示，让页面有机会完成绘制。 */
-async function xlsxPreflight(buf) {
+async function xlsxPreflight(buf, progress) {
   try {
     const hook = preflightHook;
     const dir = buf.file ? buf : zipDirectory(buf);
     if (!hook || !dir || dir.uncompBytes < PREFLIGHT_MIN_BYTES) return;
-    await hook('正在处理大文件，请稍候——可能需要一点时间，请保持应用在前台。');
+    await hook('正在处理大文件，请稍候——可能需要一点时间，请保持应用在前台。', progress);
   } catch {
     // 预检失败仍交给转换器解析并报告实际错误。
   }
@@ -162,7 +170,7 @@ async function runOrExplain(file, buf, meta, t0, done) {
   const unsupported = unsupportedError(meta.type, meta.ole2Subtype);
   if (unsupported) return done({ error: unsupported });
   try {
-    if (meta.type === 'xlsx') await xlsxPreflight(buf);
+    if (meta.type === 'xlsx') await xlsxPreflight(buf, archived.get(file));
     return await runConverter(meta.type, file, buf, meta, t0);
   } catch (e) {
     return done({ error: '转换失败：' + (e && e.message ? e.message : '未知错误') });

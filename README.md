@@ -1,6 +1,6 @@
 # doc2md
 
-在浏览器或 Android 上把文档转成 Markdown。默认在设备上完成转换，无需账号。可预览、复制、下载，也可以一次选择多个文件。
+在浏览器或 Android 上把文档转成 Markdown。默认在设备上完成转换，无需账号。可预览、复制、下载，可以一次选择多个文件，也可以直接选择或拖放一个 ZIP。
 
 [打开网页版](https://sakuraqqq.github.io/doc2md/) · [下载发布版本](https://github.com/sakuraqqq/doc2md/releases) · [开发指南](AGENTS.md)
 
@@ -21,6 +21,15 @@ By default, **System** uses the first Chinese or English entry in your device or
 | XLSX | 工作表输出为 Markdown 表格。处理前 5 个工作表，每表最多 1000 行，截断时会提示。数字格式与原表可能不同。 |
 | 图片 | 本地 OCR 支持简体中文和英文。手写、密集表格、低清晰度和形近字容易误识别。 |
 | TXT、HTML | 识别文本编码，提取 HTML 的正文结构。 |
+| ZIP | 在常规选择或拖放时逐个转换包内的上述文档，支持单卷、单层的存储或 Deflate 条目。每个结果可预览、复制或保存，包内图片只用本地 OCR。 |
+
+为了在解压前核对文档数量，ZIP 内只筛选后缀为 `.pdf`、`.docx`、`.xlsx`、`.png`、`.jpg`、`.jpeg`、`.gif`、`.bmp`、`.webp`、`.tif`、`.tiff`、`.txt`、`.htm`、`.html` 的文件，不区分大小写。入选后再按内容识别。无后缀或其他后缀的文件会列为跳过，不解压、不占用 20 个文档名额。可以单独导入这些文件，让应用直接检查内容。
+
+ZIP 文件名标明 UTF-8 时严格按 UTF-8 解码。未标明时优先使用有效的 UTF-8，否则按 CP437 解码。
+
+每个 ZIP 最大 50 MB，最多 200 个条目（含目录和不支持的文件）、20 个待转换文档，解压总量上限 200 MB。声明总量或数量超限、加密、符号链接或不安全路径会导致整包拒绝。解压时按实际输出累计，失败条目也占用预算。
+
+单条超过 50 MB、目录、系统文件、嵌套 ZIP 和不支持的格式会列出跳过原因。损坏条目单独报错，继续处理预算内的其他文档。保存名带有归档和条目的序号，便于区分同名结果。
 
 文件类型主要由内容判断。转换后请检查警告，尤其注意截断、缺失的图片和识别错误。涉及附件时，下载并一起保存压缩包中的 Markdown 与资源目录。
 
@@ -45,7 +54,7 @@ Android 11 及以上无法选择内部存储根目录、受限的 SD 卡根目�
 
 ### 可选的图片 OCR（BYO）
 
-默认使用本地 Tesseract。要使用自己的 OpenAI 兼容视觉服务，在「设置 → 处理 → AI 增强识图」中填写 Base URL（含服务的版本路径）、Model 和按需填写的 Key，保存后打开开关。应用会追加 `/chat/completions`。仅单独导入的图片适用，PDF 等文档仍在本地处理。
+默认使用本地 Tesseract。要使用自己的 OpenAI 兼容视觉服务，在「设置 → 处理 → AI 增强识图」中填写 Base URL（含服务的版本路径）、Model 和按需填写的 Key，保存后打开开关。应用会追加 `/chat/completions`。仅单独导入的图片适用，ZIP 内图片和 PDF 等文档始终在本地处理。
 
 每张图片发送前都会显示目标主机并请求确认。确认后，原图（包括可能含有位置等信息的元数据）只发往指定端点，不跟随重定向。取消或请求失败时改用本地 OCR。关闭开关立即停止后续发送，已经发出的内容无法撤回。
 
@@ -75,4 +84,4 @@ npm test
 
 项目代码采用 [MIT 许可](LICENSE)。第三方库、语言数据、字体与图标按各自许可分发，详见[依赖许可](docs/licenses.md)和[第三方声明](THIRD-PARTY-NOTICES.md)。
 
-**English summary** — Convert PDF, DOCX, XLSX, images, text and HTML to Markdown on your device. Local OCR is the default. Sending a standalone image to a configured OCR service requires opt-in and confirmation for each image.
+**English summary** — Convert PDF, DOCX, XLSX, images, text and HTML to Markdown on your device. Select or drop a single-level ZIP to convert its documents individually. ZIP entries are screened by extension before extraction, then identified by content. Files with missing or unlisted extensions are skipped. Import those separately. Local OCR is the default and is always used for images inside ZIPs. Sending a standalone image to a configured OCR service requires opt-in and confirmation for each image.
